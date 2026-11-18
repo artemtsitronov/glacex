@@ -6,7 +6,7 @@ use crate::painter::Painter;
 use crate::text::{FontError, FontWeight};
 use crate::theme::Theme;
 use crate::widget::{Accessible, FocusId, Widget, is_anonymous};
-use crate::{ImageHandle, TextStyle};
+use crate::{DrawElement, DrawQueue, ImageHandle, Layer, ShapeElement, TextStyle};
 use accesskit::{Node, NodeId};
 use image::ImageError;
 use std::any::Any;
@@ -84,6 +84,8 @@ pub struct Ui {
     pending_tooltip: Option<(String, [f32; 2])>,
     theme: Theme,
     accessibility_nodes: Vec<(NodeId, Node)>,
+    draw_queue: DrawQueue,
+    layer_stack: Vec<Layer>,
 }
 
 impl Ui {
@@ -140,6 +142,8 @@ impl Ui {
             mouse_middle_released_this_frame: false,
             pending_tooltip: None,
             accessibility_nodes: Vec::new(),
+            draw_queue: DrawQueue::default(),
+            layer_stack: Vec::new(),
         }
     }
 
@@ -393,6 +397,10 @@ impl Ui {
         self.dt
     }
 
+    pub fn current_layer(&self) -> Layer {
+        self.layer_stack.last().copied().unwrap_or(Layer::BASE)
+    }
+
     pub fn begin_frame(&mut self) {
         let now = Instant::now();
         let frame_elapsed = now.duration_since(self.last_frame_time).as_secs_f32();
@@ -401,6 +409,7 @@ impl Ui {
 
         self.painter.begin_frame();
         self.focus_order.clear();
+        self.draw_queue.clear();
         self.clip_stack.clear();
         self.input_block_stack.clear();
         self.accessibility_nodes.clear();
@@ -635,7 +644,6 @@ impl Ui {
         self.window.set_title(title);
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn draw_shape(
         &mut self,
         path: MeasurablePath,
@@ -645,16 +653,18 @@ impl Ui {
         sharp: bool,
         rotation: f32,
     ) {
-        let clip = self.current_clip();
-        let shape = Shape { path, fill };
-        self.painter.draw_shape(
-            shape,
+        let element = ShapeElement {
+            path,
+            fill,
             border,
             blur_radius,
-            if sharp { 1.0 } else { 0.0 },
-            clip,
+            sharp,
             rotation,
-        );
+            reveal: 1.0,
+            clip: self.current_clip(),
+        };
+        let layer = self.current_layer();
+        self.draw_queue.push(layer, DrawElement::Shape(element));
     }
 
     #[allow(clippy::too_many_arguments)]
