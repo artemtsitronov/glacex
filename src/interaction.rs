@@ -1,50 +1,181 @@
-use crate::animation::animate_towards;
-use crate::geometry::MeasurablePath;
-use crate::ui::Ui;
-use crate::widget::is_anonymous;
+use crate::geometry::Point;
+use crate::hit_map::HitMap;
+use crate::id::Id;
+use crate::mouse::Mouse;
 
-#[derive(Debug, Clone, Copy, Default)]
+const DRAG_THRESHOLD: f32 = 4.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Interaction {
     pub hovered: bool,
     pub pressed: bool,
     pub clicked: bool,
+    pub double_clicked: bool,
+    pub right_clicked: bool,
+    pub dragging: bool,
+    pub drag_delta: Point,
 }
 
-impl Interaction {
-    pub fn update(shape: &MeasurablePath, ui: &mut Ui) -> Self {
-        let mouse_pos = ui.mouse_position();
-        let blocked = ui.is_input_blocked(mouse_pos);
-        let outside_clip = !ui.point_in_current_clip(mouse_pos);
-        let hovered = !blocked && !outside_clip && shape.contains(mouse_pos);
-        let pressed = hovered && ui.mouse_pressed();
-        let clicked = hovered && ui.mouse_pressed_this_frame();
+#[derive(Default)]
+pub struct Pointer {
+    hovered: Option<Id>,
+    active: Option<Id>,
+    right_active: Option<Id>,
+    press_origin: Point,
+    last_position: Point,
+    dragging: bool,
+    drag_delta: Point,
+    clicked: Option<Id>,
+    double_clicked: bool,
+    right_clicked: Option<Id>,
+}
+
+impl Pointer {
+    /// Once per frame, before update
+    pub fn update(&mut self, mouse: &Mouse, hits: &HitMap) {
+        self.hovered = hits.hit(mouse.position);
+        self.clicked = None;
+        self.right_clicked = None;
+        self.double_clicked = false;
+
+        if mouse.left.pressed {
+            self.active = self.hovered;
+            self.press_origin = mouse.position;
+            self.dragging = false;
+        }
+
+        if self.active.is_some() && mouse.left.held && !self.dragging {
+            let dx = mouse.position.x - self.press_origin.x;
+            let dy = mouse.position.y - self.press_origin.y;
+            if dx * dx + dy * dy > DRAG_THRESHOLD * DRAG_THRESHOLD {
+                self.dragging = true;
+            }
+        }
+
+        self.drag_delta = if self.dragging {
+            Point {
+                x: mouse.position.x - self.last_position.x,
+                y: mouse.position.y - self.last_position.y,
+            }
+        } else {
+            Point::default()
+        };
+
+        if mouse.left.released {
+            if self.active.is_some() && self.active == self.hovered && !self.dragging {
+                self.clicked = self.active;
+                self.double_clicked = mouse.click_count >= 2;
+            }
+            self.active = None;
+            self.dragging = false;
+        }
+
+        if mouse.right.pressed {
+            self.right_active = self.hovered;
+        }
+        if mouse.right.released {
+            if self.right_active.is_some() && self.right_active == self.hovered {
+                self.right_clicked = self.right_active;
+            }
+            self.right_active = None;
+        }
+
+        self.last_position = mouse.position;
+    }
+
+    /// Widget interaction
+    pub fn interaction(&self, id: Id, mouse: &Mouse) -> Interaction {
+        let mine = Some(id);
+        let draggin = self.active == mine && self.dragging; // Draggin'
+
         Interaction {
-            hovered,
-            pressed,
-            clicked,
+            hovered: self.hovered == mine,
+            pressed: self.active == mine && mouse.left.held,
+            clicked: self.clicked == mine,
+            double_clicked: self.clicked == mine && self.double_clicked,
+            right_clicked: self.right_clicked == mine,
+            dragging: draggin,
+            drag_delta: if draggin {
+                self.drag_delta
+            } else {
+                Point::default()
+            },
         }
     }
 }
 
-#[derive(Debug, Clone, Copy, Default)]
-pub struct HoverState {
-    pub hover_t: f32,
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geometry::Rect;
+    use std::time::Instant;
 
-pub fn animate_hover(ui: &mut Ui, id: &str, hovered: bool, motion: f32) -> f32 {
-    let target = if hovered { 1.0 } else { 0.0 };
-    if is_anonymous(id) {
-        return target;
+    fn at(x: f32, y: f32) -> Point {
+        Point { x, y }
     }
-    let dt = ui.dt();
-    let state = ui.widget_state::<HoverState>(id);
-    state.hover_t = animate_towards(state.hover_t, target, dt, motion);
-    state.hover_t
-}
 
-pub fn stored_hover(ui: &mut Ui, id: &str) -> f32 {
-    if is_anonymous(id) {
-        return 0.0;
+    fn setup() -> (Pointer, Mouse, HitMap) {
+        let mut hits = HitMap::new();
+        hits.add(Id::new("a"), Rect::new(0.0, 0.0, 50.0, 50.0));
+        hits.add(Id::new("b"), Rect::new(100.0, 0.0, 50.0, 50.0));
+        (Pointer::default(), Mouse::default(), hits)
     }
-    ui.widget_state::<HoverState>(id).hover_t
+
+    #[test]
+    fn press_and_release_on_the_same_widget_clicks() {
+        let (mut pointer, mut mouse, hits) = setup();
+        let now = Instant::now();
+        let a = Id::new("a");
+
+        mouse.move_to(at(10.0, 10.0));
+        mouse.set_button_left(true, now);
+        pointer.update(&mouse, &hits);
+        assert!(pointer.interaction(a, &mouse).pressed);
+        mouse.end_frame();
+
+        mouse.set_button_left(false, now);
+        pointer.update(&mouse, &hits);
+        assert!(pointer.interaction(a, &mouse).clicked);
+    }
+
+    #[test]
+    fn press_on_one_release_on_another_does_not_click() {
+        let (mut pointer, mut mouse, hits) = setup();
+        let now = Instant::now();
+
+        mouse.move_to(at(10.0, 10.0));
+        mouse.set_button_left(true, now);
+        pointer.update(&mouse, &hits);
+        mouse.end_frame();
+
+        mouse.move_to(at(110.0, 10.0));
+        mouse.set_button_left(false, now);
+        pointer.update(&mouse, &hits);
+        assert!(!pointer.interaction(Id::new("a"), &mouse).clicked);
+        assert!(!pointer.interaction(Id::new("b"), &mouse).clicked);
+    }
+
+    #[test]
+    fn drag_past_threshold_is_not_a_click() {
+        let (mut pointer, mut mouse, hits) = setup();
+        let now = Instant::now();
+        let a = Id::new("a");
+
+        mouse.move_to(at(10.0, 10.0));
+        mouse.set_button_left(true, now);
+        pointer.update(&mouse, &hits);
+        mouse.end_frame();
+
+        mouse.move_to(at(30.0, 10.0));
+        pointer.update(&mouse, &hits);
+        let during = pointer.interaction(a, &mouse);
+        assert!(during.dragging);
+        assert_eq!(during.drag_delta.x, 20.0);
+        mouse.end_frame();
+
+        mouse.move_to(at(10.0, 10.0));
+        mouse.set_button_left(false, now);
+        pointer.update(&mouse, &hits);
+        assert!(!pointer.interaction(a, &mouse).clicked);
+    }
 }
