@@ -1,7 +1,37 @@
 use crate::alignment::{Alignment, to_taffy_align};
+use crate::edges::Edges;
+use crate::length::Length;
 use crate::ui::Ui;
 use crate::widget::{AnyWidget, Measurable, Widget};
 use taffy::prelude::*;
+
+/* 0.3.0 rewrite */
+
+/// What a user asked for in layout terms.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LayoutProps {
+    pub width: Length,
+    pub height: Length,
+    pub padding: Edges,
+    pub margin: Edges,
+    pub visible: bool,
+    pub flex: f32,
+}
+
+impl Default for LayoutProps {
+    fn default() -> LayoutProps {
+        LayoutProps {
+            width: Length::default(),
+            height: Length::default(),
+            padding: Edges::default(),
+            margin: Edges::default(),
+            visible: true,
+            flex: 0.0,
+        }
+    }
+}
+
+/* ~-~ */
 
 #[allow(clippy::too_many_arguments)]
 fn arrange_children(
