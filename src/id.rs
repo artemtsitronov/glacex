@@ -1,14 +1,21 @@
 use std::hash::{Hash, Hasher};
 
-const fn fnv1a(bytes: &[u8]) -> u64 {
-    let mut hash: u64 = 0xcbf29ce484222325;
+const FNV_OFFSET_BASIS: u64 = 0xcbf29ce484222325;
+const FNV_PRIME: u64 = 0x100000001b3;
+
+/// FNV-1a over `bytes`, starting from `hash`.
+const fn fnv1a_from(mut hash: u64, bytes: &[u8]) -> u64 {
     let mut i = 0;
     while i < bytes.len() {
         hash ^= bytes[i] as u64;
-        hash = hash.wrapping_mul(0x100000001b3);
+        hash = hash.wrapping_mul(FNV_PRIME);
         i += 1;
     }
     hash
+}
+
+const fn fnv1a(bytes: &[u8]) -> u64 {
+    fnv1a_from(FNV_OFFSET_BASIS, bytes)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -25,6 +32,11 @@ impl Id {
 
     fn from_hash(hash: u64) -> Id {
         Id { hash }
+    }
+
+    /// Id of the `index`th child of this widget (positional ids).
+    pub(crate) fn child(self, index: usize) -> Id {
+        Id::from_hash(fnv1a_from(self.hash, &(index as u64).to_le_bytes()))
     }
 }
 
@@ -107,5 +119,14 @@ mod tests {
     fn id_into_id_is_itself() {
         let id = Id::new("x");
         assert_eq!(id, id.into_id());
+    }
+
+    #[test]
+    fn child_ids_depend_on_parent_and_index() {
+        let a = Id::new("a");
+        let b = Id::new("b");
+        assert_eq!(a.child(0), a.child(0));
+        assert_ne!(a.child(0), a.child(1));
+        assert_ne!(a.child(0), b.child(0));
     }
 }
