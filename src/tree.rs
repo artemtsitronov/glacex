@@ -33,6 +33,7 @@ mod tests {
     use crate::alignment::{Align, Justify};
     use crate::column::Column;
     use crate::geometry::{Constraints, Size};
+    use crate::hit_map::HitMap;
     use crate::interaction::Pointer;
     use crate::mouse::Mouse;
     use crate::row::Row;
@@ -82,7 +83,8 @@ mod tests {
         let mut store = Store::new();
         let pointer = Pointer::default();
         let mouse = Mouse::default();
-        let mut paint_cx = PaintContext::new(&mut store, &pointer, &mouse, 0.016);
+        let mut hit_map = HitMap::default();
+        let mut paint_cx = PaintContext::new(&mut store, &pointer, &mouse, &mut hit_map, 0.016);
 
         let root = Id::new("root");
         paint_tree(

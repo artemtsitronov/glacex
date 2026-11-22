@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use crate::geometry::{Constraints, Rect, Size};
+use crate::hit_map::HitMap;
 use crate::id::Id;
 use crate::interaction::{Interaction, Pointer};
 use crate::layout::LayoutProps;
@@ -15,6 +16,7 @@ pub struct PaintContext<'a> {
     store: &'a mut Store,
     pointer: &'a Pointer,
     mouse: &'a Mouse,
+    hit_map: &'a mut HitMap,
     id: Id,
     dt: f32,
     pub(crate) wants_frame: bool,
@@ -26,12 +28,14 @@ impl<'a> PaintContext<'a> {
         store: &'a mut Store,
         pointer: &'a Pointer,
         mouse: &'a Mouse,
+        hit_map: &'a mut HitMap,
         dt: f32,
     ) -> Self {
         PaintContext {
             store,
             pointer,
             mouse,
+            hit_map,
             id: Id::new(""),
             dt,
             wants_frame: false,
@@ -51,7 +55,8 @@ impl<'a> PaintContext<'a> {
         self.store.get_or_insert_with(self.id, init)
     }
 
-    pub fn interaction(&self) -> Interaction {
+    pub fn interaction(&mut self, rect: Rect) -> Interaction {
+        self.hit_map.add(self.id, rect);
         self.pointer.interaction(self.id, self.mouse)
     }
 
@@ -112,7 +117,8 @@ mod tests {
         let mut store = Store::new();
         let pointer = Pointer::default();
         let mouse = Mouse::default();
-        let mut cx = PaintContext::new(&mut store, &pointer, &mouse, 0.016);
+        let mut hit_map = HitMap::default();
+        let mut cx = PaintContext::new(&mut store, &pointer, &mouse, &mut hit_map, 0.016);
 
         cx.request_frame_in(Duration::from_millis(500));
         cx.request_frame_in(Duration::from_millis(100));
