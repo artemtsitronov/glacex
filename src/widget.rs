@@ -1,128 +1,120 @@
-use crate::ui::Ui;
-use accesskit::Node;
-use accesskit::{NodeId, Role};
-use std::any::{Any, type_name};
-use std::collections::HashSet;
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
-use std::sync::{LazyLock, Mutex};
-use uuid::Uuid;
+use std::time::Duration;
 
-pub trait Accessible {
-    fn accessibility_id(&self) -> NodeId;
-    fn accessibility_role(&self) -> Role;
-    fn accessibility_label(&self) -> Option<String> {
-        None
+use crate::geometry::{Constraints, Rect, Size};
+use crate::id::Id;
+use crate::interaction::{Interaction, Pointer};
+use crate::layout::LayoutProps;
+use crate::mouse::Mouse;
+use crate::store::Store;
+
+/// Passed to `measure`. Field as layout needs it.
+pub struct LayoutContext {}
+
+/// Passed to `paint`. Holds the painter, clip, hit map, interaction
+pub struct PaintContext<'a> {
+    store: &'a mut Store,
+    pointer: &'a Pointer,
+    mouse: &'a Mouse,
+    id: Id,
+    dt: f32,
+    pub(crate) wants_frame: bool,
+    pub(crate) wake_after: Option<Duration>,
+}
+
+impl<'a> PaintContext<'a> {
+    pub(crate) fn new(
+        store: &'a mut Store,
+        pointer: &'a Pointer,
+        mouse: &'a Mouse,
+        dt: f32,
+    ) -> Self {
+        PaintContext {
+            store,
+            pointer,
+            mouse,
+            id: Id::new(""),
+            dt,
+            wants_frame: false,
+            wake_after: None,
+        }
     }
-    fn accessibility_state(&self, _node: &mut Node) {}
-}
 
-pub fn hash_id(s: &str) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    s.hash(&mut hasher);
-    hasher.finish()
-}
-
-pub fn generate_uuid() -> String {
-    format!("{ANONYMOUS_ID_PREFIX}{}", Uuid::new_v4())
-}
-
-const ANONYMOUS_ID_PREFIX: &str = "__gcx_uuid_";
-
-pub fn is_anonymous(id: &str) -> bool {
-    id.contains(ANONYMOUS_ID_PREFIX)
-}
-
-pub(crate) fn warn_if_anonymous(widget: &str, id: &str) {
-    static WARNED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
-    if !is_anonymous(id) {
-        return;
+    pub(crate) fn set_id(&mut self, id: Id) {
+        self.id = id;
     }
-    let Ok(mut warned) = WARNED.lock() else {
-        return;
-    };
-    if warned.insert(widget.to_string()) {
-        log::warn!(
-            "{widget} has an auto-generated ID. Stateful widgets require a user-defined ID."
-        );
+
+    /// This widget's state, created with `init` if absent
+    pub fn state_or_init<S: 'static>(&mut self, init: impl FnOnce() -> S) -> &mut S {
+        self.store.get_or_insert_with(self.id, init)
+    }
+
+    pub fn interaction(&self) -> Interaction {
+        self.pointer.interaction(self.id, self.mouse)
+    }
+
+    pub fn dt(&self) -> f32 {
+        self.dt
+    }
+
+    /// Paint again next frame (ex. animations)
+    pub fn request_frame(&mut self) {
+        self.wants_frame = true;
+    }
+
+    /// Paint again after a duration (ex. cursor)
+    pub fn request_frame_in(&mut self, delay: Duration) {
+        self.wake_after = Some(match self.wake_after {
+            Some(existing) => existing.min(delay),
+            None => delay,
+        });
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FocusId(u64);
-
-impl FocusId {
-    pub fn as_u64(&self) -> u64 {
-        self.0
-    }
-    pub fn new(id: &str) -> Self {
-        FocusId(hash_id(id))
-    }
-}
+/// Passed to `accessibility`.
+pub struct AccessibilityContext {}
 
 pub trait Widget {
-    type Output;
-    fn ui(&mut self, ui: &mut Ui) -> Self::Output;
-    fn on_start(&mut self, _ui: &mut Ui) {}
-}
+    /// Size
+    fn measure(&self, cx: &mut LayoutContext, constraints: Constraints) -> Size;
 
-pub trait Measurable: Widget {
-    fn measure(&mut self, ui: &mut Ui) -> [f32; 2];
-    fn arrange(&mut self, position: [f32; 2], size: [f32; 2], ui: &mut Ui) -> Self::Output;
-    fn flex(&self) -> f32 {
-        0.0
-    }
-}
+    /// Draw widget inside `rect`
+    fn paint(&self, cx: &mut PaintContext<'_>, rect: Rect);
 
-pub trait AnyWidget {
-    fn measure(&mut self, ui: &mut Ui) -> [f32; 2];
-    fn arrange(&mut self, position: [f32; 2], size: [f32; 2], ui: &mut Ui);
-    fn ui(&mut self, ui: &mut Ui);
-    fn flex(&self) -> f32;
-    fn as_any_mut(&mut self) -> Option<&mut dyn Any>;
-}
-
-impl<T: Measurable> AnyWidget for &mut T {
-    fn measure(&mut self, ui: &mut Ui) -> [f32; 2] {
-        Measurable::measure(*self, ui)
+    /// Children if any
+    fn children(&self) -> &[Box<dyn Widget>] {
+        &[]
     }
 
-    fn arrange(&mut self, position: [f32; 2], size: [f32; 2], ui: &mut Ui) {
-        let _ = Measurable::arrange(*self, position, size, ui);
+    /// Where each child goes inside `rect` (same order as children)
+    /// Leaf widgets keep default
+    fn arrange(&self, _cx: &mut LayoutContext, _rect: Rect) -> Vec<Rect> {
+        Vec::new()
     }
 
-    fn ui(&mut self, ui: &mut Ui) {
-        Widget::ui(*self, ui);
-    }
+    /// Description to screen readers (opt)
+    fn accessibility(&self, _cx: &mut AccessibilityContext) {}
 
-    fn flex(&self) -> f32 {
-        Measurable::flex(&**self)
-    }
-
-    fn as_any_mut(&mut self) -> Option<&mut dyn Any> {
-        None
+    /// Layout setting the parent reads
+    fn layout_props(&self) -> LayoutProps {
+        LayoutProps::default()
     }
 }
 
-pub trait StatefulWidget {
-    type State: Default + 'static;
-    fn state_id(&self) -> &str;
-    fn check_id(&self) {
-        warn_if_anonymous(type_name::<Self>(), self.state_id());
-    }
-    fn initial_state(&self) -> Self::State {
-        Self::State::default()
-    }
-    fn state<'a>(&self, ui: &'a mut Ui) -> &'a mut Self::State {
-        self.check_id();
-        ui.widget_state_or(self.state_id(), self.initial_state())
-    }
-    fn take_state(&self, ui: &mut Ui) -> Self::State {
-        self.check_id();
-        ui.take_widget_state_or(self.state_id(), self.initial_state())
-    }
-    fn put_state(&self, ui: &mut Ui, state: Self::State) {
-        self.check_id();
-        ui.put_widget_state(self.state_id(), state)
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn request_frame_in_keeps_the_shortest() {
+        let mut store = Store::new();
+        let pointer = Pointer::default();
+        let mouse = Mouse::default();
+        let mut cx = PaintContext::new(&mut store, &pointer, &mouse, 0.016);
+
+        cx.request_frame_in(Duration::from_millis(500));
+        cx.request_frame_in(Duration::from_millis(100));
+        cx.request_frame_in(Duration::from_millis(300));
+
+        assert_eq!(cx.wake_after, Some(Duration::from_millis(100)));
     }
 }
