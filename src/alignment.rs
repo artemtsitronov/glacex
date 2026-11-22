@@ -1,18 +1,17 @@
-use taffy::prelude::AlignItems;
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Alignment {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Justify {
+    #[default]
     Start,
     Center,
     End,
-    Stretch, // morning stretching
+    SpaceBetween,
 }
 
-pub fn to_taffy_align(align: Alignment) -> AlignItems {
-    match align {
-        Alignment::Start => AlignItems::START,
-        Alignment::Center => AlignItems::CENTER,
-        Alignment::End => AlignItems::END,
-        Alignment::Stretch => AlignItems::STRETCH,
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Align {
+    #[default]
+    Start,
+    Center,
+    End,
+    Stretch,
 }

@@ -17,6 +17,7 @@ pub mod draw_queue;
 pub mod edges;
 pub mod expanded;
 pub mod fill;
+pub mod flex;
 pub mod geometry;
 pub mod highlight;
 pub mod hit_map;
