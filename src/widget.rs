@@ -42,6 +42,9 @@ impl<'a> PaintContext<'a> {
     pub(crate) fn set_id(&mut self, id: Id) {
         self.id = id;
     }
+    pub(crate) fn id(&self) -> Id {
+        self.id
+    }
 
     /// This widget's state, created with `init` if absent
     pub fn state_or_init<S: 'static>(&mut self, init: impl FnOnce() -> S) -> &mut S {

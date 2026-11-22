@@ -16,6 +16,7 @@ mod length;
 mod mouse;
 mod row;
 mod store;
+mod tree;
 mod widget;
 
 #[cfg(test)]
