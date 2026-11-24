@@ -42,7 +42,7 @@ impl Mouse {
     }
 
     /// Window layer calls this on button events (left). Also responsible for click_count
-    pub fn set_button_left(&mut self, held: bool, now: Instant) {
+    pub fn set_left(&mut self, held: bool, now: Instant) {
         if self.left.set(held) {
             let is_repeat = match self.last_press {
                 Some((last_time, last_position)) => {
@@ -59,13 +59,13 @@ impl Mouse {
     }
 
     /// Window layer calls this on button events (middle)
-    pub fn set_middle(&mut self, held: bool) -> bool {
-        self.middle.set(held)
+    pub fn set_middle(&mut self, held: bool) {
+        self.middle.set(held);
     }
 
     /// Window layer calls this on button events (right)
-    pub fn set_right(&mut self, held: bool) -> bool {
-        self.right.set(held)
+    pub fn set_right(&mut self, held: bool) {
+        self.right.set(held);
     }
 
     /// Clears pressed and released, keeps held
@@ -84,8 +84,8 @@ mod tests {
     /// Full click
     fn click(mouse: &mut Mouse, at: Point, when: Instant) {
         mouse.move_to(at);
-        mouse.set_button_left(true, when);
-        mouse.set_button_left(false, when);
+        mouse.set_left(true, when);
+        mouse.set_left(false, when);
     }
 
     #[test]
@@ -119,8 +119,8 @@ mod tests {
     fn quick_click_survives_until_end_frame() {
         let mut mouse = Mouse::default();
         let now = Instant::now();
-        mouse.set_button_left(true, now);
-        mouse.set_button_left(false, now);
+        mouse.set_left(true, now);
+        mouse.set_left(false, now);
 
         assert!(mouse.left.pressed && mouse.left.released && !mouse.left.held);
 

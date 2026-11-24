@@ -1,0 +1,141 @@
+use std::time::Duration;
+
+use crate::geometry::{Point, Rect, Size};
+use crate::hit_map::HitMap;
+use crate::id::Id;
+use crate::interaction::Pointer;
+use crate::mouse::Mouse;
+use crate::store::Store;
+use crate::tree::paint_tree;
+use crate::widget::{LayoutContext, PaintContext, Widget};
+
+const ROOT: Id = Id::new("root");
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct FrameRequest {
+    /// Paint again immediately (ex. animations)
+    pub wants_frame: bool,
+    /// Paint again after a duration of time (ex. blinking cursor)
+    pub wake_after: Option<Duration>,
+}
+
+/// Everything that survives between frames
+#[derive(Default)]
+pub(crate) struct Engine {
+    store: Store,
+    pointer: Pointer,
+    mouse: Mouse,
+    hit_map: HitMap,
+}
+
+impl Engine {
+    pub(crate) fn paint_frame(&mut self, root: &dyn Widget, window: Size, dt: f32) -> FrameRequest {
+        let mut next_hit_map = HitMap::new();
+        let mut paint_cx = PaintContext::new(
+            &mut self.store,
+            &self.pointer,
+            &self.mouse,
+            &mut next_hit_map,
+            dt,
+        );
+
+        let area = Rect {
+            origin: Point { x: 0.0, y: 0.0 },
+            size: window,
+        };
+        paint_tree(root, ROOT, area, &mut LayoutContext {}, &mut paint_cx);
+
+        let request = FrameRequest {
+            wants_frame: paint_cx.wants_frame,
+            wake_after: paint_cx.wake_after,
+        };
+
+        self.hit_map = next_hit_map;
+        self.mouse.end_frame();
+        request
+    }
+
+    pub(crate) fn begin_frame(&mut self) {
+        self.pointer.update(&self.mouse, &self.hit_map);
+    }
+
+    pub(crate) fn mouse_mut(&mut self) -> &mut Mouse {
+        &mut self.mouse
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geometry::Constraints;
+    use crate::interaction::Interaction;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::time::Instant;
+
+    type Seen = Rc<RefCell<Vec<Interaction>>>;
+
+    /// Fills the whole window and records the Interaction it gets each frame.
+    struct Spy {
+        seen: Seen,
+    }
+
+    impl Widget for Spy {
+        fn measure(&self, _cx: &mut LayoutContext, constraints: Constraints) -> Size {
+            constraints.max
+        }
+        fn paint(&self, cx: &mut PaintContext<'_>, rect: Rect) {
+            let interaction = cx.interaction(rect);
+            self.seen.borrow_mut().push(interaction);
+        }
+    }
+
+    const WINDOW: Size = Size {
+        width: 50.0,
+        height: 50.0,
+    };
+
+    fn spy() -> (Spy, Seen) {
+        let seen: Seen = Rc::new(RefCell::new(Vec::new()));
+        (Spy { seen: seen.clone() }, seen)
+    }
+
+    fn run_frame(engine: &mut Engine, spy: &Spy) {
+        engine.begin_frame();
+        engine.paint_frame(spy, WINDOW, 0.016);
+    }
+
+    #[test]
+    fn hover_shows_up_one_frame_late() {
+        let (spy, seen) = spy();
+        let mut engine = Engine::default();
+        engine.mouse.move_to(Point { x: 10.0, y: 10.0 });
+
+        run_frame(&mut engine, &spy);
+        run_frame(&mut engine, &spy);
+
+        let seen = seen.borrow();
+        assert!(!seen[0].hovered); // no hit map yet
+        assert!(seen[1].hovered); // frame 1 filled it
+    }
+
+    #[test]
+    fn a_click_lasts_exactly_one_frame() {
+        let (spy, seen) = spy();
+        let mut engine = Engine::default();
+        let now = Instant::now();
+        engine.mouse.move_to(Point { x: 10.0, y: 10.0 });
+
+        run_frame(&mut engine, &spy); // 0: hit map gets filled
+        engine.mouse.set_left(true, now);
+        run_frame(&mut engine, &spy); // 1: pressed
+        engine.mouse.set_left(false, now);
+        run_frame(&mut engine, &spy); // 2: released on the same widget
+        run_frame(&mut engine, &spy); // 3: nothing happens any more
+
+        let seen = seen.borrow();
+        assert!(seen[1].pressed && !seen[1].clicked);
+        assert!(seen[2].clicked);
+        assert!(!seen[3].clicked);
+    }
+}

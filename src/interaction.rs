@@ -128,12 +128,12 @@ mod tests {
         let a = Id::new("a");
 
         mouse.move_to(at(10.0, 10.0));
-        mouse.set_button_left(true, now);
+        mouse.set_left(true, now);
         pointer.update(&mouse, &hits);
         assert!(pointer.interaction(a, &mouse).pressed);
         mouse.end_frame();
 
-        mouse.set_button_left(false, now);
+        mouse.set_left(false, now);
         pointer.update(&mouse, &hits);
         assert!(pointer.interaction(a, &mouse).clicked);
     }
@@ -144,12 +144,12 @@ mod tests {
         let now = Instant::now();
 
         mouse.move_to(at(10.0, 10.0));
-        mouse.set_button_left(true, now);
+        mouse.set_left(true, now);
         pointer.update(&mouse, &hits);
         mouse.end_frame();
 
         mouse.move_to(at(110.0, 10.0));
-        mouse.set_button_left(false, now);
+        mouse.set_left(false, now);
         pointer.update(&mouse, &hits);
         assert!(!pointer.interaction(Id::new("a"), &mouse).clicked);
         assert!(!pointer.interaction(Id::new("b"), &mouse).clicked);
@@ -162,7 +162,7 @@ mod tests {
         let a = Id::new("a");
 
         mouse.move_to(at(10.0, 10.0));
-        mouse.set_button_left(true, now);
+        mouse.set_left(true, now);
         pointer.update(&mouse, &hits);
         mouse.end_frame();
 
@@ -174,7 +174,7 @@ mod tests {
         mouse.end_frame();
 
         mouse.move_to(at(10.0, 10.0));
-        mouse.set_button_left(false, now);
+        mouse.set_left(false, now);
         pointer.update(&mouse, &hits);
         assert!(!pointer.interaction(a, &mouse).clicked);
     }
