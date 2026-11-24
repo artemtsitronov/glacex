@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use wgpu::Color;
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseButton, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
@@ -8,6 +9,7 @@ use winit::window::{Window, WindowId};
 
 use crate::engine::Engine;
 use crate::geometry::{Point, Size};
+use crate::gpu::Gpu;
 use crate::widget::Widget;
 
 type View = Box<dyn FnMut() -> Box<dyn Widget>>;
@@ -17,6 +19,7 @@ struct Runner {
     engine: Engine,
     view: View,
     last_frame: Instant,
+    gpu: Option<Gpu>,
 }
 
 /// Temporary (app struct will replace this)
@@ -36,6 +39,7 @@ pub fn run_view(view: impl FnMut() -> Box<dyn Widget> + 'static) {
         engine: Engine::default(),
         view: Box::new(view),
         last_frame: Instant::now(),
+        gpu: None,
     };
     if let Err(error) = event_loop.run_app(&mut runner) {
         eprintln!("OOPS. event loop exited with an error: {error}")
@@ -57,8 +61,10 @@ impl ApplicationHandler for Runner {
         }
         match event_loop.create_window(Window::default_attributes()) {
             Ok(window) => {
+                let window = Arc::new(window);
+                self.gpu = Some(pollster::block_on(Gpu::new(window.clone())));
                 window.request_redraw();
-                self.window = Some(Arc::new(window));
+                self.window = Some(window);
             }
             Err(error) => {
                 eprintln!("WHAT A SHAME! failed to create window: {error}");
@@ -111,7 +117,13 @@ impl ApplicationHandler for Runner {
                 }
                 window.request_redraw();
             }
-            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+            WindowEvent::ScaleFactorChanged { .. } => {
+                window.request_redraw();
+            }
+            WindowEvent::Resized(size) => {
+                if let Some(gpu) = &mut self.gpu {
+                    gpu.resize(size.width, size.height);
+                }
                 window.request_redraw();
             }
             WindowEvent::RedrawRequested => {
@@ -124,6 +136,14 @@ impl ApplicationHandler for Runner {
                 let request = self
                     .engine
                     .paint_frame(root.as_ref(), logical_size(&window), dt);
+                if let Some(gpu) = &self.gpu {
+                    gpu.clear(Color {
+                        r: 0.10,
+                        g: 0.10,
+                        b: 0.12,
+                        a: 1.0,
+                    });
+                }
 
                 if request.wants_frame {
                     window.request_redraw();
