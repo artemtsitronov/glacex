@@ -11,6 +11,7 @@ use winit::window::Window;
 
 use super::shape_pass::ShapePass;
 use super::text_layer::TextLayer;
+use crate::draw_queue::{DrawElement, DrawQueue, Layer};
 use crate::geometry::Shape;
 use crate::style::{Border, Color, ImageHandle};
 use crate::text::TextStyle;
@@ -217,6 +218,48 @@ impl Painter {
         bounds: [f32; 4],
     ) {
         self.text.draw_overlay(text, style, position, bounds);
+    }
+
+    pub(crate) fn draw(&mut self, queue: &DrawQueue) {
+        for (layer, element) in queue.iter() {
+            let overlay = *layer >= Layer::OVERLAY;
+            match element {
+                DrawElement::Shape(s) => {
+                    let shape = Shape {
+                        path: s.path.clone(),
+                        fill: s.fill.clone(),
+                    };
+                    let sharp = if s.sharp { 1.0 } else { 0.0 };
+                    if overlay {
+                        self.draw_overlay_shape(
+                            shape,
+                            s.border,
+                            s.blur_radius,
+                            sharp,
+                            s.clip,
+                            s.rotation,
+                        );
+                    } else {
+                        self.draw_open_shape(
+                            shape,
+                            s.border,
+                            s.blur_radius,
+                            sharp,
+                            s.clip,
+                            s.rotation,
+                            s.reveal,
+                        );
+                    }
+                }
+                DrawElement::Text(t) => {
+                    if overlay {
+                        self.draw_overlay_text(&t.text, &t.style, t.position, t.bounds);
+                    } else {
+                        self.draw_text(&t.text, &t.style, t.position, t.bounds);
+                    }
+                }
+            }
+        }
     }
 
     // presenting

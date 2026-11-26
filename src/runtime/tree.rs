@@ -30,15 +30,16 @@ pub(crate) fn paint_tree(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::{Align, Justify};
-    use crate::widget::Column;
+    use crate::draw_queue::DrawQueue;
     use crate::geometry::{Constraints, Size};
     use crate::input::HitMap;
-    use crate::input::Pointer;
     use crate::input::Mouse;
-    use crate::widget::Row;
+    use crate::input::Pointer;
+    use crate::layout::{Align, Justify};
     use crate::store::Store;
     use crate::test_util::rect;
+    use crate::widget::Column;
+    use crate::widget::Row;
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -84,7 +85,15 @@ mod tests {
         let pointer = Pointer::default();
         let mouse = Mouse::default();
         let mut hit_map = HitMap::default();
-        let mut paint_cx = PaintContext::new(&mut store, &pointer, &mouse, &mut hit_map, 0.016);
+        let mut draw_queue = DrawQueue::default();
+        let mut paint_cx = PaintContext::new(
+            &mut store,
+            &pointer,
+            &mouse,
+            &mut hit_map,
+            &mut draw_queue,
+            0.016,
+        );
 
         let root = Id::new("root");
         paint_tree(

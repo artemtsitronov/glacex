@@ -1,12 +1,13 @@
 use std::time::Duration;
 
-use crate::geometry::{Point, Rect, Size};
-use crate::input::HitMap;
-use crate::id::Id;
-use crate::input::Pointer;
-use crate::input::Mouse;
-use crate::store::Store;
 use super::tree::paint_tree;
+use crate::draw_queue::DrawQueue;
+use crate::geometry::{Point, Rect, Size};
+use crate::id::Id;
+use crate::input::HitMap;
+use crate::input::Mouse;
+use crate::input::Pointer;
+use crate::store::Store;
 use crate::widget::{LayoutContext, PaintContext, Widget};
 
 const ROOT: Id = Id::new("root");
@@ -26,6 +27,7 @@ pub(crate) struct Engine {
     pointer: Pointer,
     mouse: Mouse,
     hit_map: HitMap,
+    draw_queue: DrawQueue,
 }
 
 impl Engine {
@@ -36,6 +38,7 @@ impl Engine {
             &self.pointer,
             &self.mouse,
             &mut next_hit_map,
+            &mut self.draw_queue,
             dt,
         );
 
@@ -61,6 +64,10 @@ impl Engine {
 
     pub(crate) fn mouse_mut(&mut self) -> &mut Mouse {
         &mut self.mouse
+    }
+
+    pub(crate) fn draw_queue(&self) -> &DrawQueue {
+        &self.draw_queue
     }
 }
 

@@ -1,5 +1,6 @@
 use glacex::{
-    Align, Column, Constraints, LayoutContext, PaintContext, Rect, Size, Widget, run_view,
+    Align, Color, Column, Constraints, Fill, LayoutContext, MeasurablePath, PaintContext, Rect,
+    ShapeElement, Size, Widget, run_view,
 };
 
 struct HoverBox;
@@ -29,6 +30,18 @@ impl Widget for HoverBox {
                 }
             );
         }
+
+        let color = if interaction.hovered {
+            Color::linear_rgb(0.9, 0.5, 0.2)
+        } else {
+            Color::linear_rgb(0.3, 0.3, 0.4)
+        };
+        let path = MeasurablePath::rect(
+            [rect.origin.x, rect.origin.y],
+            [rect.size.width, rect.size.height],
+            [12.0; 4],
+        );
+        cx.draw_shape(ShapeElement::new(path, Fill::Solid(color)));
     }
 }
 

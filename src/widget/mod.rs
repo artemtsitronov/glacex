@@ -7,6 +7,7 @@ pub use row::Row;
 
 use std::time::Duration;
 
+use crate::draw_queue::{DrawElement, DrawQueue, Layer, ShapeElement};
 use crate::geometry::{Constraints, Rect, Size};
 use crate::id::Id;
 use crate::input::HitMap;
@@ -24,6 +25,7 @@ pub struct PaintContext<'a> {
     pointer: &'a Pointer,
     mouse: &'a Mouse,
     hit_map: &'a mut HitMap,
+    draw_queue: &'a mut DrawQueue,
     id: Id,
     dt: f32,
     pub(crate) wants_frame: bool,
@@ -36,6 +38,7 @@ impl<'a> PaintContext<'a> {
         pointer: &'a Pointer,
         mouse: &'a Mouse,
         hit_map: &'a mut HitMap,
+        draw_queue: &'a mut DrawQueue,
         dt: f32,
     ) -> Self {
         PaintContext {
@@ -43,6 +46,7 @@ impl<'a> PaintContext<'a> {
             pointer,
             mouse,
             hit_map,
+            draw_queue,
             id: Id::new(""),
             dt,
             wants_frame: false,
@@ -82,6 +86,11 @@ impl<'a> PaintContext<'a> {
             Some(existing) => existing.min(delay),
             None => delay,
         });
+    }
+
+    pub fn draw_shape(&mut self, element: ShapeElement) {
+        self.draw_queue
+            .push(Layer::BASE, DrawElement::Shape(element))
     }
 }
 
@@ -125,7 +134,15 @@ mod tests {
         let pointer = Pointer::default();
         let mouse = Mouse::default();
         let mut hit_map = HitMap::default();
-        let mut cx = PaintContext::new(&mut store, &pointer, &mouse, &mut hit_map, 0.016);
+        let mut draw_queue = DrawQueue::default();
+        let mut cx = PaintContext::new(
+            &mut store,
+            &pointer,
+            &mouse,
+            &mut hit_map,
+            &mut draw_queue,
+            0.016,
+        );
 
         cx.request_frame_in(Duration::from_millis(500));
         cx.request_frame_in(Duration::from_millis(100));

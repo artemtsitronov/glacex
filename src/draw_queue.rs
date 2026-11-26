@@ -1,4 +1,6 @@
-use crate::{Border, Fill, MeasurablePath, TextStyle};
+use crate::geometry::MeasurablePath;
+use crate::style::{Border, Fill};
+use crate::text::TextStyle;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Layer(pub i16);
@@ -18,6 +20,21 @@ pub struct ShapeElement {
     pub rotation: f32,
     pub reveal: f32,
     pub clip: [f32; 4],
+}
+
+impl ShapeElement {
+    pub fn new(path: MeasurablePath, fill: Fill) -> Self {
+        ShapeElement {
+            path,
+            fill,
+            border: Border::NONE,
+            blur_radius: 0.0,
+            sharp: false,
+            rotation: 0.0,
+            reveal: 1.0,
+            clip: [0.0, 0.0, f32::MAX, f32::MAX],
+        }
+    }
 }
 
 #[derive(Debug, Clone)]

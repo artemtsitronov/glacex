@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 
+mod draw_queue;
 mod geometry;
 mod id;
 mod input;
@@ -21,3 +22,8 @@ pub use input::{ButtonState, Interaction};
 pub use layout::{Align, Edges, IntoEdges, Justify, LayoutProps, Length};
 pub use runtime::run_view;
 pub use widget::{AccessibilityContext, Column, LayoutContext, PaintContext, Row, Widget};
+
+// temp for example
+pub use draw_queue::ShapeElement;
+pub use geometry::MeasurablePath;
+pub use style::{Color, Fill};

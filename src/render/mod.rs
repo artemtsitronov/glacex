@@ -1,4 +1,3 @@
-mod gpu;
 mod gradient_atlas;
 mod image_atlas;
 mod painter;
@@ -9,5 +8,4 @@ mod shapes;
 mod tessellate;
 mod text_layer;
 
-pub(crate) use gpu::Gpu;
-pub(crate) use painter::*;
+pub(crate) use painter::Painter;

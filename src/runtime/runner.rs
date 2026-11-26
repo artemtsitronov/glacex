@@ -149,6 +149,7 @@ impl ApplicationHandler for Runner {
                     .engine
                     .paint_frame(root.as_ref(), logical_size(&window), dt);
                 if let Some(painter) = &mut self.painter {
+                    painter.draw(self.engine.draw_queue());
                     painter.present();
                 }
 
