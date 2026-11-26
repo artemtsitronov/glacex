@@ -1,9 +1,9 @@
-use crate::border::Border;
-use crate::style::Color;
-use crate::fill::Fill;
+use super::border::Border;
+use super::fill::Fill;
+use super::shadow::ShadowStyle;
 use crate::geometry::Path;
 use crate::scrolling::ScrollConfig;
-use crate::shadow::ShadowStyle;
+use crate::style::Color;
 use crate::text::TextStyle;
 use winit::window::CursorIcon;
 
@@ -419,58 +419,6 @@ impl StyleOverrides {
         }
     }
 }
-
-macro_rules! style_overrides {
-    ($widget:ty) => {
-        impl $widget {
-            pub fn fill(
-                mut self,
-                fill: impl Into<$crate::stateful::Stateful<$crate::fill::Fill>>,
-            ) -> Self {
-                self.overrides.fill = Some(fill.into());
-                self
-            }
-
-            pub fn border(
-                mut self,
-                border: impl Into<$crate::stateful::Stateful<$crate::border::Border>>,
-            ) -> Self {
-                self.overrides.border = Some(border.into());
-                self.overrides.border_color = None;
-                self.overrides.border_width = None;
-                self
-            }
-
-            #[deprecated(since = "0.2.3", note = "use `.border(..)` instead")]
-            pub fn border_color(
-                mut self,
-                color: impl Into<$crate::stateful::Stateful<$crate::style::Color>>,
-            ) -> Self {
-                self.overrides.border_color = Some(color.into());
-                self
-            }
-
-            #[deprecated(since = "0.2.3", note = "use `.border(..)` instead")]
-            pub fn border_width(
-                mut self,
-                width: impl Into<$crate::stateful::Stateful<f32>>,
-            ) -> Self {
-                self.overrides.border_width = Some(width.into());
-                self
-            }
-
-            pub fn shadow(
-                mut self,
-                shadow: impl Into<$crate::stateful::Stateful<Option<$crate::shadow::ShadowStyle>>>,
-            ) -> Self {
-                self.overrides.shadow = Some(shadow.into());
-                self
-            }
-        }
-    };
-}
-
-pub(crate) use style_overrides;
 
 #[cfg(test)]
 mod tests {

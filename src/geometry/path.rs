@@ -1,4 +1,4 @@
-use crate::fill::Fill;
+use crate::style::Fill;
 use kurbo::{BezPath, Ellipse, Point, RoundedRect, Shape as KurboShape};
 use std::sync::Arc;
 

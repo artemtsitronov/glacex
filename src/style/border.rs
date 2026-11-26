@@ -1,5 +1,5 @@
+use super::stateful::Stateful;
 use crate::style::Color;
-use crate::stateful::Stateful;
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Border {
