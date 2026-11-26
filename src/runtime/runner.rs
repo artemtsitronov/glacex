@@ -1,7 +1,6 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use wgpu::Color;
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseButton, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
@@ -9,7 +8,8 @@ use winit::window::{Window, WindowId};
 
 use super::engine::Engine;
 use crate::geometry::{Point, Size};
-use crate::render::Gpu;
+use crate::render::Painter;
+use crate::style::Color;
 use crate::widget::Widget;
 
 type View = Box<dyn FnMut() -> Box<dyn Widget>>;
@@ -19,7 +19,7 @@ struct Runner {
     engine: Engine,
     view: View,
     last_frame: Instant,
-    gpu: Option<Gpu>,
+    painter: Option<Painter>,
 }
 
 /// Temporary (app struct will replace this)
@@ -39,7 +39,7 @@ pub fn run_view(view: impl FnMut() -> Box<dyn Widget> + 'static) {
         engine: Engine::default(),
         view: Box::new(view),
         last_frame: Instant::now(),
-        gpu: None,
+        painter: None,
     };
     if let Err(error) = event_loop.run_app(&mut runner) {
         eprintln!("OOPS. event loop exited with an error: {error}")
@@ -62,7 +62,10 @@ impl ApplicationHandler for Runner {
         match event_loop.create_window(Window::default_attributes()) {
             Ok(window) => {
                 let window = Arc::new(window);
-                self.gpu = Some(pollster::block_on(Gpu::new(window.clone())));
+                let mut painter = pollster::block_on(Painter::new(window.clone()));
+                painter.set_background(Color::linear_rgb(0.1, 0.1, 0.12));
+                self.painter = Some(painter);
+
                 window.request_redraw();
                 self.window = Some(window);
             }
@@ -117,12 +120,17 @@ impl ApplicationHandler for Runner {
                 }
                 window.request_redraw();
             }
-            WindowEvent::ScaleFactorChanged { .. } => {
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                if let Some(painter) = &mut self.painter {
+                    painter.set_scale_factor(scale_factor);
+                }
                 window.request_redraw();
             }
             WindowEvent::Resized(size) => {
-                if let Some(gpu) = &mut self.gpu {
-                    gpu.resize(size.width, size.height);
+                if size.width > 0 && size.height > 0 {
+                    if let Some(painter) = &mut self.painter {
+                        painter.resize(size.width, size.height);
+                    }
                 }
                 window.request_redraw();
             }
@@ -131,18 +139,17 @@ impl ApplicationHandler for Runner {
                 let dt = now.duration_since(self.last_frame).as_secs_f32();
                 self.last_frame = now;
 
+                if let Some(painter) = &mut self.painter {
+                    painter.begin_frame();
+                }
+
                 self.engine.begin_frame();
                 let root = (self.view)();
                 let request = self
                     .engine
                     .paint_frame(root.as_ref(), logical_size(&window), dt);
-                if let Some(gpu) = &self.gpu {
-                    gpu.clear(Color {
-                        r: 0.10,
-                        g: 0.10,
-                        b: 0.12,
-                        a: 1.0,
-                    });
+                if let Some(painter) = &mut self.painter {
+                    painter.present();
                 }
 
                 if request.wants_frame {
