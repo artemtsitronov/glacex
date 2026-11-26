@@ -1,4 +1,4 @@
-use crate::color::Color;
+use crate::style::Color;
 use glyphon::{Family, Weight};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

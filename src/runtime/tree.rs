@@ -30,13 +30,13 @@ pub(crate) fn paint_tree(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::alignment::{Align, Justify};
-    use crate::column::Column;
+    use crate::layout::{Align, Justify};
+    use crate::widget::Column;
     use crate::geometry::{Constraints, Size};
-    use crate::hit_map::HitMap;
-    use crate::interaction::Pointer;
-    use crate::mouse::Mouse;
-    use crate::row::Row;
+    use crate::input::HitMap;
+    use crate::input::Pointer;
+    use crate::input::Mouse;
+    use crate::widget::Row;
     use crate::store::Store;
     use crate::test_util::rect;
     use std::cell::RefCell;

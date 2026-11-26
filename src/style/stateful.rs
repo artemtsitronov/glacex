@@ -1,5 +1,5 @@
 use crate::border::Border;
-use crate::color::Color;
+use crate::style::Color;
 use crate::fill::Fill;
 use crate::geometry::Path;
 use crate::scrolling::ScrollConfig;
@@ -444,7 +444,7 @@ macro_rules! style_overrides {
             #[deprecated(since = "0.2.3", note = "use `.border(..)` instead")]
             pub fn border_color(
                 mut self,
-                color: impl Into<$crate::stateful::Stateful<$crate::color::Color>>,
+                color: impl Into<$crate::stateful::Stateful<$crate::style::Color>>,
             ) -> Self {
                 self.overrides.border_color = Some(color.into());
                 self

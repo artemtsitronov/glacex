@@ -1,5 +1,5 @@
-use crate::edges::Edges;
-use crate::length::Length;
+use crate::layout::Edges;
+use crate::layout::Length;
 
 /// What a user asked for in layout terms.
 #[derive(Clone, Copy, Debug, PartialEq)]

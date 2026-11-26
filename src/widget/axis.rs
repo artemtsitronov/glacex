@@ -1,5 +1,5 @@
-use crate::alignment::{Align, Justify};
-use crate::flex::{FlexItem, align, distribute, justify};
+use crate::layout::{Align, Justify};
+use crate::layout::{FlexItem, align, distribute, justify};
 use crate::geometry::{Constraints, Point, Rect, Size};
 use crate::widget::{LayoutContext, Widget};
 

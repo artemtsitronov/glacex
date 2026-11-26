@@ -1,12 +1,12 @@
 use std::time::Duration;
 
 use crate::geometry::{Point, Rect, Size};
-use crate::hit_map::HitMap;
+use crate::input::HitMap;
 use crate::id::Id;
-use crate::interaction::Pointer;
-use crate::mouse::Mouse;
+use crate::input::Pointer;
+use crate::input::Mouse;
 use crate::store::Store;
-use crate::tree::paint_tree;
+use super::tree::paint_tree;
 use crate::widget::{LayoutContext, PaintContext, Widget};
 
 const ROOT: Id = Id::new("root");
@@ -68,7 +68,7 @@ impl Engine {
 mod tests {
     use super::*;
     use crate::geometry::Constraints;
-    use crate::interaction::Interaction;
+    use crate::input::Interaction;
     use std::cell::RefCell;
     use std::rc::Rc;
     use std::time::Instant;

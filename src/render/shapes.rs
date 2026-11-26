@@ -1,4 +1,4 @@
-use crate::color::Color;
+use crate::style::Color;
 use wgpu::{BufferAddress, VertexBufferLayout, VertexStepMode, vertex_attr_array};
 
 // unit quad corner, every rect instance reuses these six vertices

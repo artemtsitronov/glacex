@@ -7,9 +7,9 @@ use winit::event::{ElementState, MouseButton, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
-use crate::engine::Engine;
+use super::engine::Engine;
 use crate::geometry::{Point, Size};
-use crate::gpu::Gpu;
+use crate::render::Gpu;
 use crate::widget::Widget;
 
 type View = Box<dyn FnMut() -> Box<dyn Widget>>;

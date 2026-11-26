@@ -1,4 +1,4 @@
-use crate::sdf::{bake_open_sdf, bake_sdf};
+use super::sdf::{bake_open_sdf, bake_sdf};
 use kurbo::{BezPath, Rect, Shape};
 use std::{
     collections::HashMap,

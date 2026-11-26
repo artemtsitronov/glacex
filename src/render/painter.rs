@@ -1,9 +1,9 @@
 use crate::border::Border;
-use crate::color::Color;
+use crate::style::Color;
 use crate::fill::{Fill, Gradient, GradientHandle, GradientKind, GradientStop};
-use crate::path_sdf_atlas::{PathSdfAtlas, ShelfPacker};
-use crate::shapes::{QUAD_VERTICES, QuadVertex, ShapeInstance};
-use crate::tessellate::{FLATTEN_TOLERANCE, flatten_polyline};
+use super::path_sdf_atlas::{PathSdfAtlas, ShelfPacker};
+use super::shapes::{QUAD_VERTICES, QuadVertex, ShapeInstance};
+use super::tessellate::{FLATTEN_TOLERANCE, flatten_polyline};
 use crate::text::{FontError, FontFamily, FontWeight};
 use crate::{ImageHandle, MeasurablePath, Shape, TextStyle};
 use glyphon::{

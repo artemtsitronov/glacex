@@ -1,7 +1,7 @@
 use crate::geometry::Point;
-use crate::hit_map::HitMap;
+use crate::input::HitMap;
 use crate::id::Id;
-use crate::mouse::Mouse;
+use crate::input::Mouse;
 
 const DRAG_THRESHOLD: f32 = 4.0;
 

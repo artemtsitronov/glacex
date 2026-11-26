@@ -1,4 +1,4 @@
-use crate::alignment::{Align, Justify};
+use crate::layout::{Align, Justify};
 
 /// One child along the main axis.
 #[derive(Clone, Copy, Debug)]

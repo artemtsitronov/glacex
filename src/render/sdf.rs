@@ -1,4 +1,4 @@
-use crate::tessellate::{FLATTEN_TOLERANCE, flatten_contours};
+use super::tessellate::{FLATTEN_TOLERANCE, flatten_contours};
 use kurbo::{BezPath, Point, Rect, Shape};
 
 fn segment_distance(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {

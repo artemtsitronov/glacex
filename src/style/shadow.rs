@@ -1,4 +1,4 @@
-use crate::{Border, Color, Fill, Path, Theme, Ui};
+use super::Color;
 
 // single shadow layer
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -17,10 +17,6 @@ impl ShadowStyle {
             offset,
             spread: 0.0,
         }
-    }
-
-    pub fn from_theme(theme: &Theme) -> Self {
-        ShadowStyle::new(theme.shadow_key, 8.0, [0.0, 2.0])
     }
 
     pub fn color(mut self, color: Color) -> Self {
@@ -69,47 +65,6 @@ impl ShadowStyle {
 
 impl Default for ShadowStyle {
     fn default() -> Self {
-        ShadowStyle::from_theme(&Theme::default())
+        ShadowStyle::new(Color::rgba(0, 0, 0, 0.5), 8.0, [0.0, 2.0])
     }
-}
-
-// one shadow layer behind a surface
-pub fn draw_shadow(
-    style: &ShadowStyle,
-    position: [f32; 2],
-    size: [f32; 2],
-    path: &Path,
-    ui: &mut Ui,
-) {
-    if style.color.a < 0.001 {
-        return;
-    }
-    let shadow_position = [
-        position[0] + style.offset[0] - style.spread,
-        position[1] + style.offset[1] - style.spread,
-    ];
-    let shadow_size = [
-        (size[0] + style.spread * 2.0).max(0.0),
-        (size[1] + style.spread * 2.0).max(0.0),
-    ];
-    ui.draw_shape(
-        path(shadow_position, shadow_size),
-        Fill::Solid(style.color),
-        Border::NONE,
-        style.blur_radius,
-        false,
-        0.0,
-    );
-}
-
-// ambient + key shadow
-pub fn draw_shadow_layers(
-    layers: &[ShadowStyle; 2],
-    position: [f32; 2],
-    size: [f32; 2],
-    path: &Path,
-    ui: &mut Ui,
-) {
-    draw_shadow(&layers[0], position, size, path, ui);
-    draw_shadow(&layers[1], position, size, path, ui);
 }

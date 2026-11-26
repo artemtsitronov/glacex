@@ -1,4 +1,4 @@
-use crate::color::Color;
+use crate::style::Color;
 use crate::stateful::Stateful;
 
 #[derive(Copy, Clone, Debug, PartialEq)]

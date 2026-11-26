@@ -1,4 +1,4 @@
-use crate::color::Color;
+use crate::style::Color;
 
 #[derive(Debug, Clone, Copy)]
 pub struct GradientStop {
