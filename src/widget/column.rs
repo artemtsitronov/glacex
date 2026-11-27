@@ -1,7 +1,7 @@
-use crate::layout::{Align, Justify};
 use super::axis::{Axis, arrange_flex, measure_flex};
 use crate::geometry::{Constraints, Rect, Size};
 use crate::layout::LayoutProps;
+use crate::layout::{Align, Justify};
 use crate::widget::{LayoutContext, PaintContext, Widget};
 
 #[derive(Default)]
@@ -115,7 +115,7 @@ mod tests {
             .child(fixed(60.0, 30.0));
 
         let size = column.measure(
-            &mut LayoutContext {},
+            &mut LayoutContext::new(&mut FakeText::new()),
             Constraints::loose(Size {
                 width: 200.0,
                 height: 200.0,
@@ -136,7 +136,10 @@ mod tests {
             .child(fixed(40.0, 20.0))
             .child(fixed(60.0, 30.0));
 
-        let rects = column.arrange(&mut LayoutContext {}, rect(5.0, 5.0, 100.0, 200.0));
+        let rects = column.arrange(
+            &mut LayoutContext::new(&mut FakeText::new()),
+            rect(5.0, 5.0, 100.0, 200.0),
+        );
 
         // first:  x = 5 + (100 - 40) / 2 = 35, y = 5
         // second: x = 5 + (100 - 60) / 2 = 25, y = 5 + 20 + 10 = 35
@@ -154,7 +157,10 @@ mod tests {
             .child(fixed(30.0, 20.0))
             .child(flexible(30.0, 1.0));
 
-        let rects = column.arrange(&mut LayoutContext {}, rect(0.0, 0.0, 100.0, 200.0));
+        let rects = column.arrange(
+            &mut LayoutContext::new(&mut FakeText::new()),
+            rect(0.0, 0.0, 100.0, 200.0),
+        );
 
         // leftover = 200 - 20 - one gap of 10 = 170, so the flex child is 170 high,
         // and it starts at y = 20 + 10 = 30.

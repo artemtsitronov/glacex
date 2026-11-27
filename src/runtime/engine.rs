@@ -8,6 +8,7 @@ use crate::input::HitMap;
 use crate::input::Mouse;
 use crate::input::Pointer;
 use crate::store::Store;
+use crate::text::TextMeasurer;
 use crate::widget::{LayoutContext, PaintContext, Widget};
 
 const ROOT: Id = Id::new("root");
@@ -31,7 +32,15 @@ pub(crate) struct Engine {
 }
 
 impl Engine {
-    pub(crate) fn paint_frame(&mut self, root: &dyn Widget, window: Size, dt: f32) -> FrameRequest {
+    pub(crate) fn paint_frame(
+        &mut self,
+        root: &dyn Widget,
+        window: Size,
+        dt: f32,
+        text: &mut dyn TextMeasurer,
+    ) -> FrameRequest {
+        self.draw_queue.clear();
+
         let mut next_hit_map = HitMap::new();
         let mut paint_cx = PaintContext::new(
             &mut self.store,
@@ -46,7 +55,13 @@ impl Engine {
             origin: Point { x: 0.0, y: 0.0 },
             size: window,
         };
-        paint_tree(root, ROOT, area, &mut LayoutContext {}, &mut paint_cx);
+        paint_tree(
+            root,
+            ROOT,
+            area,
+            &mut LayoutContext::new(text),
+            &mut paint_cx,
+        );
 
         let request = FrameRequest {
             wants_frame: paint_cx.wants_frame,
@@ -76,6 +91,7 @@ mod tests {
     use super::*;
     use crate::geometry::Constraints;
     use crate::input::Interaction;
+    use crate::test_util::FakeText;
     use std::cell::RefCell;
     use std::rc::Rc;
     use std::time::Instant;
@@ -109,7 +125,7 @@ mod tests {
 
     fn run_frame(engine: &mut Engine, spy: &Spy) {
         engine.begin_frame();
-        engine.paint_frame(spy, WINDOW, 0.016);
+        engine.paint_frame(spy, WINDOW, 0.016, &mut FakeText::new());
     }
 
     #[test]

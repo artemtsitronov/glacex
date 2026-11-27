@@ -102,3 +102,12 @@ pub enum FontError {
     Io(std::io::Error),
     Invalid,
 }
+
+/// Measures text for layout
+pub(crate) trait TextMeasurer {
+    /// Width of the text (logical pixels)
+    fn measure(&mut self, text: &str, style: &TextStyle) -> f32;
+
+    /// Line height (logical pixels)
+    fn line_height(&self) -> f32;
+}

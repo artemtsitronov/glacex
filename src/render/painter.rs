@@ -14,7 +14,7 @@ use super::text_layer::TextLayer;
 use crate::draw_queue::{DrawElement, DrawQueue, Layer};
 use crate::geometry::Shape;
 use crate::style::{Border, Color, ImageHandle};
-use crate::text::TextStyle;
+use crate::text::{TextMeasurer, TextStyle};
 
 /// Owns the GPU and turns one frame of draw calls into pixels.
 pub(crate) struct Painter {
@@ -118,14 +118,6 @@ impl Painter {
         self.text
             .load_font_bytes(data)
             .expect("failed to load font bytes")
-    }
-
-    pub(crate) fn line_height(&self) -> f32 {
-        self.text.line_height()
-    }
-
-    pub(crate) fn measure_text(&mut self, text: &str, style: &TextStyle) -> f32 {
-        self.text.measure(text, style)
     }
 
     // drawing
@@ -340,5 +332,15 @@ impl Painter {
             self.surface_config.height,
             self.scale_factor,
         );
+    }
+}
+
+impl TextMeasurer for Painter {
+    fn measure(&mut self, text: &str, style: &TextStyle) -> f32 {
+        self.text.measure(text, style)
+    }
+
+    fn line_height(&self) -> f32 {
+        self.text.line_height()
     }
 }

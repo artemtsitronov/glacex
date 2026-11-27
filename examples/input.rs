@@ -1,6 +1,6 @@
 use glacex::{
-    Align, Color, Column, Constraints, Fill, LayoutContext, MeasurablePath, PaintContext, Rect,
-    ShapeElement, Size, Widget, run_view,
+    Align, Color, Column, Constraints, Fill, Label, LayoutContext, MeasurablePath, PaintContext,
+    Rect, ShapeElement, Size, Widget, run_view,
 };
 
 struct HoverBox;
@@ -46,5 +46,12 @@ impl Widget for HoverBox {
 }
 
 fn main() {
-    run_view(|| Box::new(Column::new().align(Align::Start).child(HoverBox)));
+    run_view(|| {
+        Box::new(
+            Column::new()
+                .align(Align::Start)
+                .child(HoverBox)
+                .child(Label::new("HELLO!")),
+        )
+    });
 }

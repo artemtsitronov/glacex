@@ -37,7 +37,8 @@ mod tests {
     use crate::input::Pointer;
     use crate::layout::{Align, Justify};
     use crate::store::Store;
-    use crate::test_util::rect;
+    use crate::test_util::{FakeText, rect};
+    use crate::text::TextMeasurer;
     use crate::widget::Column;
     use crate::widget::Row;
     use std::cell::RefCell;
@@ -100,7 +101,7 @@ mod tests {
             &tree,
             root,
             rect(0.0, 0.0, 300.0, 100.0),
-            &mut LayoutContext {},
+            &mut LayoutContext::new(&mut FakeText::new()),
             &mut paint_cx,
         );
 

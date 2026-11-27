@@ -1,0 +1,92 @@
+use super::{LayoutContext, PaintContext, Widget};
+use crate::draw_queue::TextElement;
+use crate::geometry::{Constraints, Rect, Size};
+use crate::text::TextStyle;
+
+/// A single line text widget
+pub struct Label {
+    text: String,
+    style: TextStyle,
+}
+
+impl Label {
+    pub fn new(text: impl Into<String>) -> Self {
+        Label {
+            text: text.into(),
+            style: TextStyle::default(),
+        }
+    }
+
+    pub fn style(mut self, style: TextStyle) -> Self {
+        self.style = style;
+        self
+    }
+
+    pub fn set_style(&mut self, style: TextStyle) {
+        self.style = style;
+    }
+}
+
+impl Widget for Label {
+    fn measure(&self, cx: &mut LayoutContext, constraints: Constraints) -> Size {
+        let width = cx.measure(&self.text, &self.style);
+        constraints.constrain(Size {
+            width,
+            height: cx.line_height(),
+        })
+    }
+
+    fn paint(&self, cx: &mut PaintContext<'_>, rect: Rect) {
+        let left = rect.origin.x;
+        let top = rect.origin.y;
+        cx.draw_text(TextElement {
+            text: self.text.clone(),
+            style: self.style.clone(),
+            position: [left, top],
+            bounds: [left, top, left + rect.size.width, top + rect.size.height],
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_util::FakeText;
+
+    #[test]
+    fn size_comes_from_measurer_and_clamped_by_constraints() {
+        let mut fake = FakeText::new(); // 10 wide per character, 20 tall
+        let mut cx = LayoutContext::new(&mut fake);
+        let label = Label::new("hello");
+
+        let roomy = label.measure(
+            &mut cx,
+            Constraints::loose(Size {
+                width: 500.0,
+                height: 500.0,
+            }),
+        );
+        assert_eq!(
+            roomy,
+            Size {
+                width: 50.0,
+                height: 20.0
+            }
+        );
+
+        let tight = label.measure(
+            &mut cx,
+            Constraints::loose(Size {
+                width: 30.0,
+                height: 500.0,
+            }),
+        );
+        assert_eq!(
+            tight,
+            Size {
+                width: 30.0,
+                height: 20.0
+            }
+        );
+    }
+}

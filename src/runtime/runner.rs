@@ -135,23 +135,22 @@ impl ApplicationHandler for Runner {
                 window.request_redraw();
             }
             WindowEvent::RedrawRequested => {
+                let Some(painter) = &mut self.painter else {
+                    return;
+                };
+
                 let now = Instant::now();
                 let dt = now.duration_since(self.last_frame).as_secs_f32();
                 self.last_frame = now;
 
-                if let Some(painter) = &mut self.painter {
-                    painter.begin_frame();
-                }
-
+                painter.begin_frame();
                 self.engine.begin_frame();
                 let root = (self.view)();
-                let request = self
-                    .engine
-                    .paint_frame(root.as_ref(), logical_size(&window), dt);
-                if let Some(painter) = &mut self.painter {
-                    painter.draw(self.engine.draw_queue());
-                    painter.present();
-                }
+                let request =
+                    self.engine
+                        .paint_frame(root.as_ref(), logical_size(&window), dt, painter);
+                painter.draw(self.engine.draw_queue());
+                painter.present();
 
                 if request.wants_frame {
                     window.request_redraw();

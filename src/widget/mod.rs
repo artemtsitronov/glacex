@@ -1,13 +1,15 @@
 mod axis;
 mod column;
+mod label;
 mod row;
 
 pub use column::Column;
+pub use label::Label;
 pub use row::Row;
 
 use std::time::Duration;
 
-use crate::draw_queue::{DrawElement, DrawQueue, Layer, ShapeElement};
+use crate::draw_queue::{DrawElement, DrawQueue, Layer, ShapeElement, TextElement};
 use crate::geometry::{Constraints, Rect, Size};
 use crate::id::Id;
 use crate::input::HitMap;
@@ -15,9 +17,28 @@ use crate::input::Mouse;
 use crate::input::{Interaction, Pointer};
 use crate::layout::LayoutProps;
 use crate::store::Store;
+use crate::text::{TextMeasurer, TextStyle};
 
 /// Passed to `measure`. Field as layout needs it.
-pub struct LayoutContext {}
+pub struct LayoutContext<'a> {
+    text: &'a mut dyn TextMeasurer,
+}
+
+impl<'a> LayoutContext<'a> {
+    pub(crate) fn new(text: &'a mut dyn TextMeasurer) -> Self {
+        LayoutContext { text }
+    }
+
+    /// Width of text (logical pixels)
+    pub fn measure(&mut self, text: &str, style: &TextStyle) -> f32 {
+        self.text.measure(text, style)
+    }
+
+    /// Line height (logical pixels)
+    pub fn line_height(&self) -> f32 {
+        self.text.line_height()
+    }
+}
 
 /// Passed to `paint`. Holds the painter, clip, hit map, interaction
 pub struct PaintContext<'a> {
@@ -86,6 +107,11 @@ impl<'a> PaintContext<'a> {
             Some(existing) => existing.min(delay),
             None => delay,
         });
+    }
+
+    pub fn draw_text(&mut self, element: TextElement) {
+        self.draw_queue
+            .push(Layer::BASE, DrawElement::Text(element));
     }
 
     pub fn draw_shape(&mut self, element: ShapeElement) {

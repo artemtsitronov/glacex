@@ -1,6 +1,32 @@
 use crate::geometry::{Constraints, Point, Rect, Size};
 use crate::layout::LayoutProps;
+use crate::text::{TextMeasurer, TextStyle};
 use crate::widget::{LayoutContext, PaintContext, Widget};
+
+/// Text measurer for tests
+pub(crate) struct FakeText {
+    pub(crate) char_width: f32,
+    pub(crate) line_height: f32,
+}
+
+impl FakeText {
+    pub(crate) fn new() -> Self {
+        FakeText {
+            char_width: 10.0,
+            line_height: 20.0,
+        }
+    }
+}
+
+impl TextMeasurer for FakeText {
+    fn measure(&mut self, text: &str, _style: &TextStyle) -> f32 {
+        text.chars().count() as f32 * self.char_width
+    }
+
+    fn line_height(&self) -> f32 {
+        self.line_height
+    }
+}
 
 /// A sample widget with fixed size (tests only)
 pub(crate) struct Fixed {

@@ -21,7 +21,7 @@ pub use id::{Id, IntoId};
 pub use input::{ButtonState, Interaction};
 pub use layout::{Align, Edges, IntoEdges, Justify, LayoutProps, Length};
 pub use runtime::run_view;
-pub use widget::{AccessibilityContext, Column, LayoutContext, PaintContext, Row, Widget};
+pub use widget::{AccessibilityContext, Column, Label, LayoutContext, PaintContext, Row, Widget};
 
 // temp for example
 pub use draw_queue::ShapeElement;
