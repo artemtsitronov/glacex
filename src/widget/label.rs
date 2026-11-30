@@ -21,31 +21,60 @@ impl Label {
         self.style = style;
         self
     }
-
-    pub fn set_style(&mut self, style: TextStyle) {
-        self.style = style;
-    }
 }
 
 impl Widget for Label {
-    fn measure(&self, cx: &mut LayoutContext, constraints: Constraints) -> Size {
-        let width = cx.measure(&self.text, &self.style);
-        constraints.constrain(Size {
-            width,
-            height: cx.line_height(),
-        })
+    fn measure(&self, cx: &mut LayoutContext<'_>, constraints: Constraints) -> Size {
+        measure_line(cx, &self.text, &self.style, constraints)
     }
 
     fn paint(&self, cx: &mut PaintContext<'_>, rect: Rect) {
-        let left = rect.origin.x;
-        let top = rect.origin.y;
-        cx.draw_text(TextElement {
-            text: self.text.clone(),
-            style: self.style.clone(),
-            position: [left, top],
-            bounds: [left, top, left + rect.size.width, top + rect.size.height],
-        });
+        paint_line(cx, &self.text, &self.style, rect);
     }
+}
+
+impl Widget for &'static str {
+    fn measure(&self, cx: &mut LayoutContext<'_>, constraints: Constraints) -> Size {
+        measure_line(cx, self, &TextStyle::default(), constraints)
+    }
+
+    fn paint(&self, cx: &mut PaintContext<'_>, rect: Rect) {
+        paint_line(cx, self, &TextStyle::default(), rect);
+    }
+}
+
+impl Widget for String {
+    fn measure(&self, cx: &mut LayoutContext<'_>, constraints: Constraints) -> Size {
+        measure_line(cx, self, &TextStyle::default(), constraints)
+    }
+
+    fn paint(&self, cx: &mut PaintContext<'_>, rect: Rect) {
+        paint_line(cx, self, &TextStyle::default(), rect);
+    }
+}
+
+fn measure_line(
+    cx: &mut LayoutContext<'_>,
+    text: &str,
+    style: &TextStyle,
+    constraints: Constraints,
+) -> Size {
+    let width = cx.measure(text, style);
+    constraints.constrain(Size {
+        width,
+        height: cx.line_height(),
+    })
+}
+
+fn paint_line(cx: &mut PaintContext<'_>, text: &str, style: &TextStyle, rect: Rect) {
+    let left = rect.origin.x;
+    let top = rect.origin.y;
+    cx.draw_text(TextElement {
+        text: String::from(text),
+        style: style.clone(),
+        position: [left, top],
+        bounds: [left, top, left + rect.size.width, top + rect.size.height],
+    });
 }
 
 #[cfg(test)]

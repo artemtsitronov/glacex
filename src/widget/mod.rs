@@ -1,10 +1,13 @@
 mod axis;
+mod button;
 mod column;
 mod label;
 mod row;
 
+pub use button::{Button, ButtonStyle};
 pub use column::Column;
 pub use label::Label;
+
 pub use row::Row;
 
 use std::time::Duration;
@@ -19,7 +22,7 @@ use crate::layout::LayoutProps;
 use crate::store::Store;
 use crate::text::{TextMeasurer, TextStyle};
 
-/// Passed to `measure`. Field as layout needs it.
+/// Passed to `measure` and `arrange`. Field as layout needs it.
 pub struct LayoutContext<'a> {
     text: &'a mut dyn TextMeasurer,
 }
@@ -40,7 +43,6 @@ impl<'a> LayoutContext<'a> {
     }
 }
 
-/// Passed to `paint`. Holds the painter, clip, hit map, interaction
 pub struct PaintContext<'a> {
     store: &'a mut Store,
     pointer: &'a Pointer,
@@ -116,7 +118,7 @@ impl<'a> PaintContext<'a> {
 
     pub fn draw_shape(&mut self, element: ShapeElement) {
         self.draw_queue
-            .push(Layer::BASE, DrawElement::Shape(element))
+            .push(Layer::BASE, DrawElement::Shape(element));
     }
 }
 

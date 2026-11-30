@@ -1,5 +1,5 @@
 use glacex::{
-    Align, Color, Column, Constraints, Fill, Label, LayoutContext, MeasurablePath, PaintContext,
+    Align, Button, Color, Column, Constraints, Fill, LayoutContext, MeasurablePath, PaintContext,
     Rect, ShapeElement, Size, Widget, run_view,
 };
 
@@ -51,7 +51,8 @@ fn main() {
             Column::new()
                 .align(Align::Start)
                 .child(HoverBox)
-                .child(Label::new("HELLO!")),
+                .child("HELLO!!!")
+                .child(Button::new("HELL !!!")),
         )
     });
 }
