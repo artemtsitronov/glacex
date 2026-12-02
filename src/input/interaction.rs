@@ -1,6 +1,8 @@
+use crate::MouseButton;
+use crate::MouseEvent;
 use crate::geometry::Point;
-use crate::input::HitMap;
 use crate::id::Id;
+use crate::input::HitMap;
 use crate::input::Mouse;
 
 const DRAG_THRESHOLD: f32 = 4.0;
@@ -28,27 +30,69 @@ pub struct Pointer {
     clicked: Option<Id>,
     double_clicked: bool,
     right_clicked: Option<Id>,
+    pressed_on: Option<Id>,
+    press_count: u32,
 }
 
 impl Pointer {
     /// Once per frame, before update
     pub fn update(&mut self, mouse: &Mouse, hits: &HitMap) {
+        self.pressed_on = None;
         self.hovered = hits.hit(mouse.position);
         self.clicked = None;
         self.right_clicked = None;
         self.double_clicked = false;
 
-        if mouse.left.pressed {
-            self.active = self.hovered;
-            self.press_origin = mouse.position;
-            self.dragging = false;
-        }
-
-        if self.active.is_some() && mouse.left.held && !self.dragging {
+        if self.active.is_some() && mouse.is_held(MouseButton::Left) && !self.dragging {
             let dx = mouse.position.x - self.press_origin.x;
             let dy = mouse.position.y - self.press_origin.y;
             if dx * dx + dy * dy > DRAG_THRESHOLD * DRAG_THRESHOLD {
                 self.dragging = true;
+            }
+        }
+
+        for event in mouse.events() {
+            match *event {
+                MouseEvent::Pressed {
+                    button: MouseButton::Left,
+                    position,
+                    click_count,
+                } => {
+                    self.active = hits.hit(position);
+                    self.press_origin = position;
+                    self.press_count = click_count;
+                    self.dragging = false;
+                    self.pressed_on = self.active;
+                }
+                MouseEvent::Released {
+                    button: MouseButton::Left,
+                    position,
+                } => {
+                    if self.active.is_some() && self.active == hits.hit(position) && !self.dragging
+                    {
+                        self.clicked = self.active;
+                        self.double_clicked = self.press_count >= 2;
+                    }
+                    self.active = None;
+                    self.dragging = false;
+                }
+                MouseEvent::Pressed {
+                    button: MouseButton::Right,
+                    position,
+                    ..
+                } => {
+                    self.right_active = hits.hit(position);
+                }
+                MouseEvent::Released {
+                    button: MouseButton::Right,
+                    position,
+                } => {
+                    if self.right_active.is_some() && self.right_active == hits.hit(position) {
+                        self.right_clicked = self.right_active;
+                    }
+                    self.right_active = None;
+                }
+                _ => {}
             }
         }
 
@@ -61,25 +105,6 @@ impl Pointer {
             Point::default()
         };
 
-        if mouse.left.released {
-            if self.active.is_some() && self.active == self.hovered && !self.dragging {
-                self.clicked = self.active;
-                self.double_clicked = mouse.click_count >= 2;
-            }
-            self.active = None;
-            self.dragging = false;
-        }
-
-        if mouse.right.pressed {
-            self.right_active = self.hovered;
-        }
-        if mouse.right.released {
-            if self.right_active.is_some() && self.right_active == self.hovered {
-                self.right_clicked = self.right_active;
-            }
-            self.right_active = None;
-        }
-
         self.last_position = mouse.position;
     }
 
@@ -90,7 +115,8 @@ impl Pointer {
 
         Interaction {
             hovered: self.hovered == mine,
-            pressed: self.active == mine && mouse.left.held,
+            pressed: (self.active == mine && mouse.is_held(MouseButton::Left))
+                || self.pressed_on == mine,
             clicked: self.clicked == mine,
             double_clicked: self.clicked == mine && self.double_clicked,
             right_clicked: self.right_clicked == mine,
@@ -177,5 +203,40 @@ mod tests {
         mouse.set_left(false, now);
         pointer.update(&mouse, &hits);
         assert!(!pointer.interaction(a, &mouse).clicked);
+    }
+
+    #[test]
+    fn a_tap_is_pressed_and_clicked_in_the_same_frame() {
+        let (mut pointer, mut mouse, hits) = setup();
+        let now = Instant::now();
+        let a = Id::new("a");
+
+        mouse.move_to(at(10.0, 10.0));
+        mouse.set_left(true, now);
+        mouse.set_left(false, now);
+        pointer.update(&mouse, &hits);
+        let tap = pointer.interaction(a, &mouse);
+        assert!(tap.pressed && tap.clicked);
+        mouse.end_frame();
+
+        pointer.update(&mouse, &hits);
+        assert!(!pointer.interaction(a, &mouse).pressed);
+    }
+
+    #[test]
+    fn two_fast_clicks_in_one_frame_are_a_double_click() {
+        let (mut pointer, mut mouse, hits) = setup();
+        let now = Instant::now();
+        let a = Id::new("a");
+
+        mouse.move_to(at(10.0, 10.0));
+        for _ in 0..2 {
+            mouse.set_left(true, now);
+            mouse.set_left(false, now);
+        }
+        pointer.update(&mouse, &hits);
+
+        let result = pointer.interaction(a, &mouse);
+        assert!(result.clicked && result.double_clicked);
     }
 }

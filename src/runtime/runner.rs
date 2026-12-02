@@ -19,6 +19,7 @@ struct Runner {
     engine: Engine,
     view: View,
     last_frame: Instant,
+    continuing: bool,
     painter: Option<Painter>,
 }
 
@@ -39,6 +40,7 @@ pub fn run_view(view: impl FnMut() -> Box<dyn Widget> + 'static) {
         engine: Engine::default(),
         view: Box::new(view),
         last_frame: Instant::now(),
+        continuing: false,
         painter: None,
     };
     if let Err(error) = event_loop.run_app(&mut runner) {
@@ -52,6 +54,14 @@ fn logical_size(window: &Window) -> Size {
         width: size.width,
         height: size.height,
     }
+}
+
+fn frame_time(window: &Window) -> f32 {
+    window
+        .current_monitor()
+        .and_then(|monitor| monitor.refresh_rate_millihertz())
+        .map(|mz| 1000.0 / mz as f32)
+        .unwrap_or(1.0 / 60.0)
 }
 
 impl ApplicationHandler for Runner {
@@ -140,7 +150,12 @@ impl ApplicationHandler for Runner {
                 };
 
                 let now = Instant::now();
-                let dt = now.duration_since(self.last_frame).as_secs_f32();
+                let elapsed = now.duration_since(self.last_frame).as_secs_f32();
+                let dt = if self.continuing {
+                    elapsed.min(0.1)
+                } else {
+                    frame_time(&window)
+                };
                 self.last_frame = now;
 
                 painter.begin_frame();
@@ -149,6 +164,7 @@ impl ApplicationHandler for Runner {
                 let request =
                     self.engine
                         .paint_frame(root.as_ref(), logical_size(&window), dt, painter);
+                self.continuing = request.wants_frame;
                 painter.draw(self.engine.draw_queue());
                 painter.present();
 

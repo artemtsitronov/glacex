@@ -4,36 +4,33 @@ use std::time::{Duration, Instant};
 const DOUBLE_CLICK_TIME: Duration = Duration::from_millis(400);
 const DOUBLE_CLICK_DISTANCE: f32 = 5.0;
 
-/// One button state this frame
-#[derive(Clone, Copy, Debug, Default)]
-pub struct ButtonState {
-    pub held: bool,
-    pub pressed: bool,
-    pub released: bool,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MouseButton {
+    Left,
+    Middle,
+    Right,
 }
 
-impl ButtonState {
-    fn set(&mut self, held: bool) -> bool {
-        let went_down = held && !self.held;
-        if went_down {
-            self.pressed = true;
-        }
-        if !held && self.held {
-            self.released = true;
-        }
-        self.held = held;
-        went_down
-    }
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MouseEvent {
+    Pressed {
+        button: MouseButton,
+        position: Point,
+        click_count: u32,
+    },
+    Released {
+        button: MouseButton,
+        position: Point,
+    },
 }
 
 #[derive(Default)]
 pub struct Mouse {
     pub position: Point,
-    pub left: ButtonState,
-    pub middle: ButtonState,
-    pub right: ButtonState,
-    pub click_count: u32,
+    held: [bool; 3], // Indexed by MouseButton: Left, Middle, Right
+    click_count: u32,
     last_press: Option<(Instant, Point)>,
+    events: Vec<MouseEvent>,
 }
 
 impl Mouse {
@@ -41,9 +38,27 @@ impl Mouse {
         self.position = position;
     }
 
+    pub fn is_held(&self, button: MouseButton) -> bool {
+        self.held[button as usize]
+    }
+
+    fn set_button(&mut self, button: MouseButton, held: bool, click_count: u32) {
+        let was_held = std::mem::replace(&mut self.held[button as usize], held);
+        let position = self.position;
+        if held && !was_held {
+            self.events.push(MouseEvent::Pressed {
+                button,
+                position,
+                click_count,
+            });
+        } else if !held && was_held {
+            self.events.push(MouseEvent::Released { button, position })
+        }
+    }
+
     /// Window layer calls this on button events (left). Also responsible for click_count
     pub fn set_left(&mut self, held: bool, now: Instant) {
-        if self.left.set(held) {
+        if held && !self.is_held(MouseButton::Left) {
             let is_repeat = match self.last_press {
                 Some((last_time, last_position)) => {
                     let dx = self.position.x - last_position.x;
@@ -56,24 +71,26 @@ impl Mouse {
             self.click_count = if is_repeat { self.click_count + 1 } else { 1 };
             self.last_press = Some((now, self.position));
         }
+        self.set_button(MouseButton::Left, held, self.click_count);
     }
 
     /// Window layer calls this on button events (middle)
     pub fn set_middle(&mut self, held: bool) {
-        self.middle.set(held);
+        self.set_button(MouseButton::Middle, held, 1);
     }
 
     /// Window layer calls this on button events (right)
     pub fn set_right(&mut self, held: bool) {
-        self.right.set(held);
+        self.set_button(MouseButton::Right, held, 1);
     }
 
-    /// Clears pressed and released, keeps held
+    /// Clears the event list, held state stays.
     pub fn end_frame(&mut self) {
-        for button in [&mut self.left, &mut self.middle, &mut self.right] {
-            button.pressed = false;
-            button.released = false;
-        }
+        self.events.clear();
+    }
+
+    pub fn events(&self) -> &[MouseEvent] {
+        &self.events
     }
 }
 
@@ -116,15 +133,38 @@ mod tests {
     }
 
     #[test]
-    fn quick_click_survives_until_end_frame() {
+    fn two_clicks_in_one_frame_keep_every_event_in_order() {
         let mut mouse = Mouse::default();
         let now = Instant::now();
+        let at = mouse.position;
+
+        mouse.set_left(true, now);
+        mouse.set_left(false, now);
         mouse.set_left(true, now);
         mouse.set_left(false, now);
 
-        assert!(mouse.left.pressed && mouse.left.released && !mouse.left.held);
-
-        mouse.end_frame();
-        assert!(!mouse.left.pressed && !mouse.left.released);
+        assert_eq!(
+            mouse.events(),
+            &[
+                MouseEvent::Pressed {
+                    button: MouseButton::Left,
+                    position: at,
+                    click_count: 1
+                },
+                MouseEvent::Released {
+                    button: MouseButton::Left,
+                    position: at
+                },
+                MouseEvent::Pressed {
+                    button: MouseButton::Left,
+                    position: at,
+                    click_count: 2
+                },
+                MouseEvent::Released {
+                    button: MouseButton::Left,
+                    position: at
+                },
+            ]
+        );
     }
 }

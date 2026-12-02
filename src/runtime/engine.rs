@@ -64,7 +64,7 @@ impl Engine {
         );
 
         let request = FrameRequest {
-            wants_frame: paint_cx.wants_frame,
+            wants_frame: paint_cx.wants_frame || !self.mouse.events().is_empty(),
             wake_after: paint_cx.wake_after,
         };
 
@@ -160,5 +160,20 @@ mod tests {
         assert!(seen[1].pressed && !seen[1].clicked);
         assert!(seen[2].clicked);
         assert!(!seen[3].clicked);
+    }
+
+    #[test]
+    fn a_frame_that_consumed_mouse_events_asks_for_one_more() {
+        let (spy, _) = spy();
+        let mut engine = Engine::default();
+        engine.mouse.set_left(true, Instant::now());
+
+        engine.begin_frame();
+        let first = engine.paint_frame(&spy, WINDOW, 0.016, &mut FakeText::new());
+        assert!(first.wants_frame);
+
+        engine.begin_frame();
+        let second = engine.paint_frame(&spy, WINDOW, 0.016, &mut FakeText::new());
+        assert!(!second.wants_frame);
     }
 }

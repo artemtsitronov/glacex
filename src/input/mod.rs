@@ -4,4 +4,4 @@ mod mouse;
 
 pub use hit_map::HitMap;
 pub use interaction::{Interaction, Pointer};
-pub use mouse::{ButtonState, Mouse};
+pub use mouse::{Mouse, MouseButton, MouseEvent};
