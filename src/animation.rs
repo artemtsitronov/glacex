@@ -1,6 +1,43 @@
+/// A 0-to-1 weight that eases toward on or off (hover and press fades).
+/// `Fade::holding(seconds)` keeps it on for at least that long after
+/// `active` turns false, so a quick tap is still visible.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Fade {
+    value: f32,
+    target: f32,
+    active: bool,
+    hold: f32,
+    minimum_on: f32,
+}
+
+impl Fade {
+    pub(crate) fn holding(minimum_on: f32) -> Self {
+        Fade {
+            minimum_on,
+            ..Default::default()
+        }
+    }
+
+    pub(crate) fn update(&mut self, active: bool, dt: f32, half_life: f32) -> f32 {
+        self.active = active;
+        self.hold = if active {
+            self.minimum_on
+        } else {
+            (self.hold - dt).max(0.0)
+        };
+        self.target = if active || self.hold > 0.0 { 1.0 } else { 0.0 };
+        self.value = animate_towards(self.value, self.target, dt, half_life);
+        self.value
+    }
+
+    pub(crate) fn is_settled(&self) -> bool {
+        self.value == self.target && (self.active || self.hold <= 0.0)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ease {
-    // Take it easey  (get it, ease -> easey? haha)
+    // Take it easey  (get it, ease -> easey? ...ik im not funny)
     Linear,
     EaseOutQuad,
     EaseInOutQuad,
@@ -220,5 +257,45 @@ mod tests {
     #[test]
     fn new_spring_is_settled() {
         assert!(Spring::new(3.0).is_settled());
+    }
+
+    #[test]
+    fn a_one_frame_press_stays_on_for_the_minimum_time() {
+        let mut fade = Fade::holding(0.08);
+        fade.update(true, 0.01, Motion::SNAPPY); // the tap frame
+
+        let mut previous = fade.value;
+        for _ in 0..7 {
+            // 70 ms later it is still inside the hold, so it keeps rising
+            let value = fade.update(false, 0.01, Motion::SNAPPY);
+            assert!(value > previous);
+            previous = value;
+        }
+
+        for _ in 0..3 {
+            fade.update(false, 0.01, Motion::SNAPPY); // the hold runs out here
+        }
+        let before = fade.value;
+        let after = fade.update(false, 0.01, Motion::SNAPPY);
+        assert!(after < before); // now it is falling
+    }
+
+    #[test]
+    fn a_held_fade_settles_and_a_released_one_settles_back_at_zero() {
+        let mut fade = Fade::holding(0.08);
+
+        for _ in 0..200 {
+            fade.update(true, 0.016, Motion::SNAPPY);
+        }
+        assert!(fade.is_settled()); // held and arrived: no more frames needed
+
+        fade.update(false, 0.016, Motion::SNAPPY);
+        assert!(!fade.is_settled()); // released: still has to hold and fade out
+
+        for _ in 0..200 {
+            fade.update(false, 0.016, Motion::SNAPPY);
+        }
+        assert!(fade.is_settled());
+        assert_eq!(fade.value, 0.0);
     }
 }

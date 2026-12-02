@@ -1,6 +1,5 @@
-use glyphon::cosmic_text::skrifa::raw::tables::stat::Stat;
-
 use super::{LayoutContext, PaintContext, Widget};
+use crate::animation::{Fade, Motion};
 use crate::draw_queue::ShapeElement;
 use crate::geometry::{Constraints, MeasurablePath, Point, Rect, Size};
 use crate::style::{Color, Fill, StateWeights, Stateful};
@@ -8,10 +7,18 @@ use crate::style::{Color, Fill, StateWeights, Stateful};
 const PADDING_X: f32 = 12.0;
 const PADDING_Y: f32 = 6.0;
 const CORNER_RADIUS: f32 = 4.0;
+const MIN_PRESS_SECONDS: f32 = 0.08;
+
+#[derive(Debug, Clone)]
+struct ButtonState {
+    hover: Fade,
+    press: Fade,
+}
 
 #[derive(Debug, Clone)]
 pub struct ButtonStyle {
     fill: Stateful<Fill>,
+    offset: Stateful<[f32; 2]>,
 }
 
 impl ButtonStyle {
@@ -22,11 +29,17 @@ impl ButtonStyle {
             fill: Stateful::new(idle.clone())
                 .hovered(idle.lighten(0.10))
                 .pressed(idle.darken(0.25)),
+            offset: Stateful::new([0.0, 0.0]).pressed([0.0, 2.0]),
         }
     }
 
     pub fn fill(mut self, fill: impl Into<Stateful<Fill>>) -> Self {
         self.fill = fill.into();
+        self
+    }
+
+    pub fn offset(mut self, offset: impl Into<Stateful<[f32; 2]>>) -> Self {
+        self.offset = offset.into();
         self
     }
 }
@@ -68,13 +81,23 @@ impl Widget for Button {
     fn paint(&self, cx: &mut PaintContext<'_>, rect: Rect) {
         let interaction = cx.interaction(rect);
 
-        let weights = StateWeights::IDLE
-            .hovered(StateWeights::when(interaction.hovered))
-            .pressed(StateWeights::when(interaction.pressed));
-        let fill = self.style.fill.resolve(weights);
+        let dt = cx.dt();
+        let state = cx.state_or_init(|| ButtonState {
+            hover: Fade::default(),
+            press: Fade::holding(MIN_PRESS_SECONDS),
+        });
+        let hover_t = state.hover.update(interaction.hovered, dt, Motion::SNAPPY);
+        let press_t = state.press.update(interaction.pressed, dt, Motion::SNAPPY);
+        let settled = state.hover.is_settled() && state.press.is_settled();
+        if !settled {
+            cx.request_frame();
+        }
 
+        let weights = StateWeights::IDLE.hovered(hover_t).pressed(press_t);
+        let fill = self.style.fill.resolve(weights);
+        let offset = self.style.offset.resolve(weights);
         let path = MeasurablePath::rect(
-            [rect.origin.x, rect.origin.y],
+            [rect.origin.x + offset[0], rect.origin.y + offset[1]],
             [rect.size.width, rect.size.height],
             [CORNER_RADIUS; 4],
         );
