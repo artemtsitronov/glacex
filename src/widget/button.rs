@@ -1,7 +1,7 @@
 use super::{LayoutContext, PaintContext, Widget};
 use crate::animation::{Fade, Motion};
 use crate::draw_queue::ShapeElement;
-use crate::geometry::{Constraints, MeasurablePath, Point, Rect, Size};
+use crate::geometry::{Constraints, MeasurablePath, Point, Rect, Size, snap_to_device_pixel};
 use crate::style::{Color, Fill, StateWeights, Stateful};
 
 const PADDING_X: f32 = 12.0;
@@ -82,6 +82,7 @@ impl Widget for Button {
         let interaction = cx.interaction(rect);
 
         let dt = cx.dt();
+        let scale = cx.scale_factor();
         let state = cx.state_or_init(|| ButtonState {
             hover: Fade::default(),
             press: Fade::holding(MIN_PRESS_SECONDS),
@@ -95,7 +96,12 @@ impl Widget for Button {
 
         let weights = StateWeights::IDLE.hovered(hover_t).pressed(press_t);
         let fill = self.style.fill.resolve(weights);
-        let offset = self.style.offset.resolve(weights);
+        let offset = self
+            .style
+            .offset
+            .resolve(weights)
+            .map(|v| snap_to_device_pixel(v, scale));
+        cx.offset_children(offset);
         let path = MeasurablePath::rect(
             [rect.origin.x + offset[0], rect.origin.y + offset[1]],
             [rect.size.width, rect.size.height],

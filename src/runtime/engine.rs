@@ -37,6 +37,7 @@ impl Engine {
         root: &dyn Widget,
         window: Size,
         dt: f32,
+        scale_factor: f32,
         text: &mut dyn TextMeasurer,
     ) -> FrameRequest {
         self.draw_queue.clear();
@@ -49,6 +50,7 @@ impl Engine {
             &mut next_hit_map,
             &mut self.draw_queue,
             dt,
+            scale_factor,
         );
 
         let area = Rect {
@@ -125,7 +127,7 @@ mod tests {
 
     fn run_frame(engine: &mut Engine, spy: &Spy) {
         engine.begin_frame();
-        engine.paint_frame(spy, WINDOW, 0.016, &mut FakeText::new());
+        engine.paint_frame(spy, WINDOW, 0.016, 1.0, &mut FakeText::new());
     }
 
     #[test]
@@ -169,11 +171,11 @@ mod tests {
         engine.mouse.set_left(true, Instant::now());
 
         engine.begin_frame();
-        let first = engine.paint_frame(&spy, WINDOW, 0.016, &mut FakeText::new());
+        let first = engine.paint_frame(&spy, WINDOW, 0.016, 1.0, &mut FakeText::new());
         assert!(first.wants_frame);
 
         engine.begin_frame();
-        let second = engine.paint_frame(&spy, WINDOW, 0.016, &mut FakeText::new());
+        let second = engine.paint_frame(&spy, WINDOW, 0.016, 1.0, &mut FakeText::new());
         assert!(!second.wants_frame);
     }
 }

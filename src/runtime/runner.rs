@@ -156,14 +156,19 @@ impl ApplicationHandler for Runner {
                 } else {
                     frame_time(&window)
                 };
+                let scale_factor = window.scale_factor() as f32;
                 self.last_frame = now;
 
                 painter.begin_frame();
                 self.engine.begin_frame();
                 let root = (self.view)();
-                let request =
-                    self.engine
-                        .paint_frame(root.as_ref(), logical_size(&window), dt, painter);
+                let request = self.engine.paint_frame(
+                    root.as_ref(),
+                    logical_size(&window),
+                    dt,
+                    scale_factor,
+                    painter,
+                );
                 self.continuing = request.wants_frame;
                 painter.draw(self.engine.draw_queue());
                 painter.present();

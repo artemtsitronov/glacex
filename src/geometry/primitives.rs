@@ -1,3 +1,5 @@
+const SNAP_TOLERANCE: f32 = 0.001;
+
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct Point {
     pub x: f32,
@@ -76,6 +78,27 @@ impl Rect {
             (self.width() + amount * 2.0).max(0.0),
             (self.height() + amount * 2.0).max(0.0),
         )
+    }
+}
+
+/// Nearest whole device pixel
+pub(crate) fn snap_to_device_pixel(value: f32, scale_factor: f32) -> f32 {
+    (value * scale_factor).round() / scale_factor
+}
+
+/// Origin to the nearest device pixel, size rounded UP to whole device pixels.
+pub(crate) fn snap_rect_to_device_pixels(rect: Rect, scale_factor: f32) -> Rect {
+    let snap_size_up =
+        |size: f32| ((size * scale_factor) - SNAP_TOLERANCE).ceil().max(0.0) / scale_factor;
+    Rect {
+        origin: Point {
+            x: snap_to_device_pixel(rect.origin.x, scale_factor),
+            y: snap_to_device_pixel(rect.origin.y, scale_factor),
+        },
+        size: Size {
+            width: snap_size_up(rect.size.width),
+            height: snap_size_up(rect.size.height),
+        },
     }
 }
 
@@ -209,5 +232,25 @@ mod tests {
     fn infinite_height_only() {
         let c = Constraints::loose(size(100.0, f32::INFINITY));
         assert_eq!(c.constrain(size(300.0, 9000.0)), size(100.0, 9000.0));
+    }
+
+    #[test]
+    fn snap_rect_with_scale_factor() {
+        assert_eq!(
+            snap_rect_to_device_pixels(Rect::new(10.3, 4.8, 20.2, 7.1), 2.0),
+            Rect::new(10.5, 5.0, 20.5, 7.5)
+        );
+    }
+
+    #[test]
+    fn snap_size_ignores_float_noise() {
+        let snapped = snap_rect_to_device_pixels(Rect::new(0.0, 0.0, 20.00001, 10.0), 2.0);
+        assert_eq!(
+            snapped.size,
+            Size {
+                width: 20.0,
+                height: 10.0
+            }
+        );
     }
 }

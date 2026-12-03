@@ -53,6 +53,8 @@ pub struct PaintContext<'a> {
     dt: f32,
     pub(crate) wants_frame: bool,
     pub(crate) wake_after: Option<Duration>,
+    child_offset: [f32; 2],
+    scale_factor: f32,
 }
 
 impl<'a> PaintContext<'a> {
@@ -63,6 +65,7 @@ impl<'a> PaintContext<'a> {
         hit_map: &'a mut HitMap,
         draw_queue: &'a mut DrawQueue,
         dt: f32,
+        scale_factor: f32,
     ) -> Self {
         PaintContext {
             store,
@@ -72,8 +75,10 @@ impl<'a> PaintContext<'a> {
             draw_queue,
             id: Id::new(""),
             dt,
+            scale_factor,
             wants_frame: false,
             wake_after: None,
+            child_offset: [0.0, 0.0],
         }
     }
 
@@ -82,6 +87,18 @@ impl<'a> PaintContext<'a> {
     }
     pub(crate) fn id(&self) -> Id {
         self.id
+    }
+
+    pub fn offset_children(&mut self, offset: [f32; 2]) {
+        self.child_offset = offset;
+    }
+
+    pub(crate) fn take_child_offset(&mut self) -> [f32; 2] {
+        std::mem::take(&mut self.child_offset)
+    }
+
+    pub fn scale_factor(&self) -> f32 {
+        self.scale_factor
     }
 
     /// This widget's state, created with `init` if absent
@@ -170,6 +187,7 @@ mod tests {
             &mut hit_map,
             &mut draw_queue,
             0.016,
+            1.0,
         );
 
         cx.request_frame_in(Duration::from_millis(500));
