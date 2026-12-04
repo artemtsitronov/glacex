@@ -11,6 +11,7 @@ use winit::window::Window;
 
 use super::shape_pass::ShapePass;
 use super::text_layer::TextLayer;
+use crate::Error;
 use crate::draw_queue::{DrawElement, DrawQueue, Layer};
 use crate::geometry::Shape;
 use crate::style::{Border, Color, ImageHandle};
@@ -31,21 +32,23 @@ pub(crate) struct Painter {
 }
 
 impl Painter {
-    pub(crate) async fn new(window: Arc<Window>) -> Painter {
+    pub(crate) async fn new(window: Arc<Window>) -> Result<Painter, Error> {
         let instance = Instance::default();
 
-        let surface = instance.create_surface(Arc::clone(&window)).unwrap();
+        let surface = instance
+            .create_surface(Arc::clone(&window))
+            .map_err(|e| Error::Gpu(Box::from(e)))?;
         let adapter = instance
             .request_adapter(&RequestAdapterOptions {
                 compatible_surface: Some(&surface),
                 ..Default::default()
             })
             .await
-            .unwrap();
+            .map_err(|e| Error::Gpu(Box::from(e)))?;
         let (device, queue) = adapter
             .request_device(&DeviceDescriptor::default())
             .await
-            .unwrap();
+            .map_err(|e| Error::Gpu(Box::from(e)))?;
 
         let scale = window.scale_factor();
         let physical = window.inner_size();
@@ -54,7 +57,7 @@ impl Painter {
         let capabilities = surface.get_capabilities(&adapter);
         let mut surface_config = surface
             .get_default_config(&adapter, physical.width, physical.height)
-            .unwrap();
+            .ok_or_else(|| Error::Gpu(Box::from("no suitable adapter found")))?;
         // the shader writes colors as-is, so it needs a non-sRGB target
         if let Some(format) = [
             wgpu::TextureFormat::Bgra8Unorm,
@@ -75,7 +78,7 @@ impl Painter {
         );
         let text = TextLayer::new(&device, &queue, surface_config.format);
 
-        Painter {
+        Ok(Painter {
             surface,
             surface_config,
             device,
@@ -84,7 +87,7 @@ impl Painter {
             text,
             scale_factor: scale as f32,
             background: wgpu::Color::BLACK,
-        }
+        })
     }
 
     pub(crate) fn begin_frame(&mut self) {

@@ -2,4 +2,4 @@ mod engine;
 mod runner;
 mod tree;
 
-pub use runner::run_view;
+pub(crate) use runner::run_app;

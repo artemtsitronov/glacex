@@ -2,50 +2,55 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use winit::application::ApplicationHandler;
+use winit::dpi::LogicalSize;
 use winit::event::{ElementState, MouseButton, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
 use super::engine::Engine;
+use crate::error::Error;
 use crate::geometry::{Point, Size};
 use crate::render::Painter;
 use crate::style::Color;
-use crate::widget::Widget;
+use crate::{App, Ui};
 
-type View = Box<dyn FnMut() -> Box<dyn Widget>>;
-
-struct Runner {
+struct Runner<A: App> {
+    app: A,
+    ui: Ui,
     window: Option<Arc<Window>>,
     engine: Engine,
-    view: View,
     last_frame: Instant,
     continuing: bool,
     painter: Option<Painter>,
+    error: Option<Error>,
 }
 
-/// Temporary (app struct will replace this)
-#[doc(hidden)]
-pub fn run_view(view: impl FnMut() -> Box<dyn Widget> + 'static) {
-    let event_loop = match EventLoop::new() {
-        Ok(event_loop) => event_loop,
-        Err(error) => {
-            eprintln!("OH NO! failed to crate event loop: {error}");
-            return;
-        }
-    };
+impl<A: App> Runner<A> {
+    fn fail(&mut self, event_loop: &ActiveEventLoop, error: Error) {
+        self.error = Some(error);
+        event_loop.exit();
+    }
+}
+
+pub(crate) fn run_app<A: App>(app: A) -> Result<(), Error> {
+    let event_loop = EventLoop::new().map_err(|err| Error::EventLoop(Box::from(err)))?;
     event_loop.set_control_flow(ControlFlow::Wait);
 
     let mut runner = Runner {
+        app,
+        ui: Ui::default(),
         window: None,
         engine: Engine::default(),
-        view: Box::new(view),
         last_frame: Instant::now(),
         continuing: false,
         painter: None,
+        error: None,
     };
-    if let Err(error) = event_loop.run_app(&mut runner) {
-        eprintln!("OOPS. event loop exited with an error: {error}")
+    let result = event_loop.run_app(&mut runner);
+    if let Some(error) = runner.error.take() {
+        return Err(error);
     }
+    result.map_err(|err| Error::EventLoop(Box::from(err)))
 }
 
 fn logical_size(window: &Window) -> Size {
@@ -64,25 +69,42 @@ fn frame_time(window: &Window) -> f32 {
         .unwrap_or(1.0 / 60.0)
 }
 
-impl ApplicationHandler for Runner {
+impl<A: App> ApplicationHandler for Runner<A> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_some() {
             return;
         }
-        match event_loop.create_window(Window::default_attributes()) {
-            Ok(window) => {
-                let window = Arc::new(window);
-                let mut painter = pollster::block_on(Painter::new(window.clone()));
-                painter.set_background(Color::linear_rgb(0.1, 0.1, 0.12));
-                self.painter = Some(painter);
+        self.app.on_start(&mut self.ui);
 
-                window.request_redraw();
-                self.window = Some(window);
-            }
-            Err(error) => {
-                eprintln!("WHAT A SHAME! failed to create window: {error}");
-            }
+        let requests = std::mem::take(&mut self.ui.output);
+        let mut attributes = Window::default_attributes();
+        if let Some(title) = requests.title {
+            attributes = attributes.with_title(title);
         }
+        if let Some([width, height]) = requests.size {
+            attributes = attributes.with_inner_size(LogicalSize::new(width, height));
+        }
+
+        let window = match event_loop.create_window(attributes) {
+            Ok(window) => Arc::new(window),
+            Err(error) => {
+                self.fail(event_loop, Error::Window(Box::from(error)));
+                return;
+            }
+        };
+
+        let mut painter = match pollster::block_on(Painter::new(window.clone())) {
+            Ok(painter) => painter,
+            Err(error) => {
+                self.fail(event_loop, error);
+                return;
+            }
+        };
+        painter.set_background(Color::linear_rgb(0.1, 0.1, 0.12));
+        self.painter = Some(painter);
+
+        window.request_redraw();
+        self.window = Some(window);
     }
 
     fn new_events(&mut self, _event_loop: &ActiveEventLoop, cause: StartCause) {
@@ -104,7 +126,11 @@ impl ApplicationHandler for Runner {
         };
 
         match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::CloseRequested => {
+                if self.app.on_close(&mut self.ui) {
+                    event_loop.exit();
+                }
+            }
             WindowEvent::CursorMoved { position, .. } => {
                 let logical = position.to_logical::<f32>(window.scale_factor());
                 self.engine.mouse_mut().move_to(Point {
@@ -161,17 +187,24 @@ impl ApplicationHandler for Runner {
 
                 painter.begin_frame();
                 self.engine.begin_frame();
-                let root = (self.view)();
-                let request = self.engine.paint_frame(
-                    root.as_ref(),
-                    logical_size(&window),
-                    dt,
-                    scale_factor,
-                    painter,
-                );
+                self.app.update(&mut self.ui);
+                let request = {
+                    let root = self.app.view(&self.ui);
+                    self.engine
+                        .paint_frame(&root, logical_size(&window), dt, scale_factor, painter)
+                };
                 self.continuing = request.wants_frame;
                 painter.draw(self.engine.draw_queue());
                 painter.present();
+                let requests = std::mem::take(&mut self.ui.output);
+                if let Some(title) = requests.title {
+                    if window.title() != title {
+                        window.set_title(&title);
+                    }
+                }
+                if let Some([width, height]) = requests.size {
+                    let _ = window.request_inner_size(LogicalSize::new(width, height));
+                }
 
                 if request.wants_frame {
                     window.request_redraw();
