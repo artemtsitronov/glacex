@@ -137,12 +137,21 @@ impl<'a> PaintContext<'a> {
         self.draw_queue
             .push(Layer::BASE, DrawElement::Shape(element));
     }
+
+    /// Makes the current widget hit-testable, for explicit ids that never call `interaction`
+    pub(crate) fn register_hit(&mut self, rect: Rect) {
+        self.hit_map.add(self.id, rect);
+    }
 }
 
 /// Passed to `accessibility`.
 pub struct AccessibilityContext {}
 
 pub trait Widget {
+    /// The id the app gave this widget with `.id(..)`, if any
+    fn explicit_id(&self) -> Option<Id> {
+        None
+    }
     /// Size
     fn measure(&self, cx: &mut LayoutContext, constraints: Constraints) -> Size;
 

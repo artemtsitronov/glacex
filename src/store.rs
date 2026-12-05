@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use crate::id::Id;
 
 #[derive(Default)]
-pub struct Store {
+pub(crate) struct Store {
     map: HashMap<(Id, TypeId), Box<dyn Any>>,
 }
 
@@ -32,6 +32,13 @@ impl Store {
     /// Remove every state associated with the ID
     pub fn remove(&mut self, id: Id) {
         self.map.retain(|(key_id, _), _| *key_id != id);
+    }
+
+    /// Keep only the states of type `S` whose id passes `keep`; other types are untouched
+    pub(crate) fn retain_type<S: 'static>(&mut self, keep: impl Fn(Id) -> bool) {
+        let wanted = TypeId::of::<S>();
+        self.map
+            .retain(|(id, type_id), _| *type_id != wanted || keep(*id));
     }
 }
 
@@ -79,5 +86,19 @@ mod tests {
         assert!(store.get::<i32>(Id::new("a")).is_none());
         assert!(store.get::<&str>(Id::new("a")).is_none());
         assert_eq!(store.get::<i32>(Id::new("b")), Some(&mut 2));
+    }
+
+    #[test]
+    fn retain_type_keeps_only_the_wanted_ids_of_that_type() {
+        let mut store = Store::new();
+        store.get_or_insert_with(Id::new("a"), || 1i32);
+        store.get_or_insert_with(Id::new("b"), || 2i32);
+        store.get_or_insert_with(Id::new("b"), || "other");
+
+        store.retain_type::<i32>(|id| id == Id::new("a"));
+
+        assert_eq!(store.get::<i32>(Id::new("a")), Some(&mut 1));
+        assert!(store.get::<i32>(Id::new("b")).is_none());
+        assert_eq!(store.get::<&str>(Id::new("b")), Some(&mut "other"));
     }
 }

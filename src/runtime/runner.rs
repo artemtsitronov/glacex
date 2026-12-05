@@ -103,6 +103,11 @@ impl<A: App> ApplicationHandler for Runner<A> {
         painter.set_background(Color::linear_rgb(0.1, 0.1, 0.12));
         self.painter = Some(painter);
 
+        {
+            let root = self.app.view(&self.ui);
+            Engine::declare(&root, &self.ui.store);
+        }
+
         window.request_redraw();
         self.window = Some(window);
     }
@@ -186,7 +191,7 @@ impl<A: App> ApplicationHandler for Runner<A> {
                 self.last_frame = now;
 
                 painter.begin_frame();
-                self.engine.begin_frame();
+                self.engine.begin_frame(self.ui.store.get_mut());
                 self.app.update(&mut self.ui);
                 let request = {
                     let root = self.app.view(&self.ui);

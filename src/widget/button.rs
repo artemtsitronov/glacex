@@ -2,6 +2,7 @@ use super::{LayoutContext, PaintContext, Widget};
 use crate::animation::{Fade, Motion};
 use crate::draw_queue::ShapeElement;
 use crate::geometry::{Constraints, MeasurablePath, Point, Rect, Size, snap_to_device_pixel};
+use crate::id::{Id, IntoId};
 use crate::style::{Color, Fill, StateWeights, Stateful};
 
 const PADDING_X: f32 = 12.0;
@@ -51,6 +52,7 @@ impl Default for ButtonStyle {
 }
 
 pub struct Button {
+    id: Option<Id>,
     style: ButtonStyle,
     children: Vec<Box<dyn Widget>>, // always exactly one
 }
@@ -58,9 +60,15 @@ pub struct Button {
 impl Button {
     pub fn new(content: impl Widget + 'static) -> Self {
         Button {
+            id: None,
             style: ButtonStyle::new(),
             children: vec![Box::new(content)],
         }
+    }
+
+    pub fn id(mut self, id: impl IntoId) -> Self {
+        self.id = Some(id.into_id());
+        self
     }
 
     pub fn style(mut self, style: ButtonStyle) -> Self {
@@ -70,6 +78,10 @@ impl Button {
 }
 
 impl Widget for Button {
+    fn explicit_id(&self) -> Option<Id> {
+        self.id
+    }
+
     fn measure(&self, cx: &mut LayoutContext, constraints: Constraints) -> Size {
         let content = self.children[0].measure(cx, constraints);
         constraints.constrain(Size {
@@ -87,8 +99,12 @@ impl Widget for Button {
             hover: Fade::default(),
             press: Fade::holding(MIN_PRESS_SECONDS),
         });
-        let hover_t = state.hover.update(interaction.hovered, dt, Motion::SNAPPY);
-        let press_t = state.press.update(interaction.pressed, dt, Motion::SNAPPY);
+        let hover_t = state
+            .hover
+            .update(interaction.hovered(), dt, Motion::SNAPPY);
+        let press_t = state
+            .press
+            .update(interaction.pressed(), dt, Motion::SNAPPY);
         let settled = state.hover.is_settled() && state.press.is_settled();
         if !settled {
             cx.request_frame();

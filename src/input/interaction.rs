@@ -9,17 +9,47 @@ const DRAG_THRESHOLD: f32 = 4.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Interaction {
-    pub hovered: bool,
-    pub pressed: bool,
-    pub clicked: bool,
-    pub double_clicked: bool,
-    pub right_clicked: bool,
-    pub dragging: bool,
-    pub drag_delta: Point,
+    hovered: bool,
+    pressed: bool,
+    clicked: bool,
+    double_clicked: bool,
+    right_clicked: bool,
+    dragging: bool,
+    drag_delta: Point,
+}
+
+impl Interaction {
+    pub fn hovered(&self) -> bool {
+        self.hovered
+    }
+
+    pub fn pressed(&self) -> bool {
+        self.pressed
+    }
+
+    pub fn clicked(&self) -> bool {
+        self.clicked
+    }
+
+    pub fn double_clicked(&self) -> bool {
+        self.double_clicked
+    }
+
+    pub fn right_clicked(&self) -> bool {
+        self.right_clicked
+    }
+
+    pub fn dragging(&self) -> bool {
+        self.dragging
+    }
+
+    pub fn drag_delta(&self) -> Point {
+        self.drag_delta
+    }
 }
 
 #[derive(Default)]
-pub struct Pointer {
+pub(crate) struct Pointer {
     hovered: Option<Id>,
     active: Option<Id>,
     right_active: Option<Id>,

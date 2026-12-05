@@ -21,6 +21,9 @@ impl HitMap {
 
     /// Add a widget
     pub fn add(&mut self, id: Id, rect: Rect) {
+        if self.entries.last() == Some(&(id, rect)) {
+            return;
+        }
         self.entries.push((id, rect));
     }
 
@@ -31,6 +34,11 @@ impl HitMap {
             .rev()
             .find(|(_, rect)| rect.contains(point))
             .map(|(id, _)| *id)
+    }
+
+    /// Every id registered this frame, in paint order
+    pub(crate) fn ids(&self) -> impl Iterator<Item = Id> + '_ {
+        self.entries.iter().map(|(id, _)| *id)
     }
 }
 
@@ -61,5 +69,14 @@ mod tests {
 
         assert_eq!(map.hit(at(10.0, 5.0)), Some(Id::new("right")));
         assert_eq!(map.hit(at(9.9, 5.0)), Some(Id::new("left")));
+    }
+
+    #[test]
+    fn registering_the_same_widget_twice_in_a_row_keeps_one_entry() {
+        let mut map = HitMap::new();
+        let rect = Rect::new(0.0, 0.0, 10.0, 10.0);
+        map.add(Id::new("a"), rect);
+        map.add(Id::new("a"), rect);
+        assert_eq!(map.ids().count(), 1);
     }
 }

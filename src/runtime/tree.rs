@@ -1,5 +1,7 @@
+use crate::Interaction;
 use crate::geometry::{Point, Rect, snap_rect_to_device_pixels};
 use crate::id::Id;
+use crate::store::Store;
 use crate::widget::{LayoutContext, PaintContext, Widget};
 
 /// Paints widget and eveyrthing below it. Parents are painted before children
@@ -10,8 +12,14 @@ pub(crate) fn paint_tree(
     layout_cx: &mut LayoutContext,
     paint_cx: &mut PaintContext<'_>,
 ) {
+    let explicit = widget.explicit_id();
+    let id = explicit.unwrap_or(id);
+
     let rect = snap_rect_to_device_pixels(rect, paint_cx.scale_factor());
     paint_cx.set_id(id);
+    if explicit.is_some() {
+        paint_cx.register_hit(rect);
+    }
     widget.paint(paint_cx, rect);
     let [dx, dy] = paint_cx.take_child_offset();
 
@@ -37,14 +45,24 @@ pub(crate) fn paint_tree(
     }
 }
 
+/// Registers what the app can look up by name, without layout or painting.
+pub(crate) fn declare_tree(widget: &dyn Widget, id: Id, store: &mut Store) {
+    let explicit = widget.explicit_id();
+    let id = explicit.unwrap_or(id);
+    if explicit.is_some() {
+        store.get_or_insert_with(id, Interaction::default);
+    }
+    for (index, child) in widget.children().iter().enumerate() {
+        declare_tree(child.as_ref(), id.child(index), store);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::draw_queue::DrawQueue;
     use crate::geometry::{Constraints, Size};
-    use crate::input::HitMap;
-    use crate::input::Mouse;
-    use crate::input::Pointer;
+    use crate::input::{HitMap, Mouse, Pointer};
     use crate::layout::{Align, Justify};
     use crate::store::Store;
     use crate::test_util::{FakeText, rect};
