@@ -4,17 +4,18 @@ use std::time::{Duration, Instant};
 const SPAWN_INTERVAL: Duration = Duration::from_secs(1);
 
 struct Demo {
-    col_children: Vec<String>,
+    buttons: Vec<String>,
     start: Instant,
-    last_button: Instant,
+    last_spawn: Instant,
 }
 
 impl Demo {
     fn new() -> Self {
+        let now = Instant::now();
         Demo {
-            col_children: Vec::new(),
-            start: Instant::now(),
-            last_button: Instant::now(),
+            buttons: Vec::new(),
+            start: now,
+            last_spawn: now,
         }
     }
 }
@@ -24,7 +25,17 @@ impl App for Demo {
         ui.set_title("Glacex 0.3.0 demo");
         ui.set_size([800, 600]);
 
-        self.start = Instant::now();
+        let now = Instant::now();
+        self.start = now;
+        self.last_spawn = now;
+    }
+
+    fn update(&mut self, ui: &mut Ui) {
+        if self.last_spawn.elapsed() >= SPAWN_INTERVAL {
+            self.buttons.push("Button!".to_string());
+            self.last_spawn = Instant::now();
+        }
+        ui.request_frame_in(SPAWN_INTERVAL.saturating_sub(self.last_spawn.elapsed()));
     }
 
     fn view(&self, _ui: &Ui) -> impl Widget {
@@ -39,14 +50,7 @@ impl App for Demo {
                     .child("Hello World!")
                     .child("This is Glacex 0.3.0!"),
             ))
-            .children(self.col_children.iter().map(|val| Button::new(val.clone())))
-    }
-
-    fn update(&mut self, _ui: &mut Ui) {
-        if self.last_button.elapsed() >= SPAWN_INTERVAL {
-            self.col_children.push("Button!".to_string());
-            self.last_button = Instant::now();
-        }
+            .children(self.buttons.iter().map(|label| Button::new(label.clone())))
     }
 }
 

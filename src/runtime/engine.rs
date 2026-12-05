@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::time::Duration;
 
 use super::tree::paint_tree;
@@ -24,7 +25,6 @@ pub(crate) struct FrameRequest {
 /// Everything that survives between frames
 #[derive(Default)]
 pub(crate) struct Engine {
-    store: Store,
     pointer: Pointer,
     mouse: Mouse,
     hit_map: HitMap,
@@ -35,6 +35,7 @@ impl Engine {
     pub(crate) fn paint_frame(
         &mut self,
         root: &dyn Widget,
+        store: &RefCell<Store>,
         window: Size,
         dt: f32,
         scale_factor: f32,
@@ -43,8 +44,9 @@ impl Engine {
         self.draw_queue.clear();
 
         let mut next_hit_map = HitMap::new();
+        let mut store = store.borrow_mut();
         let mut paint_cx = PaintContext::new(
-            &mut self.store,
+            &mut store,
             &self.pointer,
             &self.mouse,
             &mut next_hit_map,
@@ -114,6 +116,17 @@ mod tests {
             self.seen.borrow_mut().push(interaction);
         }
     }
+    /// Writes a state while painting.
+    struct Writer;
+
+    impl Widget for Writer {
+        fn measure(&self, _cx: &mut LayoutContext, constraints: Constraints) -> Size {
+            constraints.max
+        }
+        fn paint(&self, cx: &mut PaintContext<'_>, _rect: Rect) {
+            *cx.state_or_init(|| 0i32) += 7;
+        }
+    }
 
     const WINDOW: Size = Size {
         width: 50.0,
@@ -126,8 +139,9 @@ mod tests {
     }
 
     fn run_frame(engine: &mut Engine, spy: &Spy) {
+        let mut store = RefCell::from(Store::new());
         engine.begin_frame();
-        engine.paint_frame(spy, WINDOW, 0.016, 1.0, &mut FakeText::new());
+        engine.paint_frame(spy, &mut store, WINDOW, 0.016, 1.0, &mut FakeText::new());
     }
 
     #[test]
@@ -169,13 +183,25 @@ mod tests {
         let (spy, _) = spy();
         let mut engine = Engine::default();
         engine.mouse.set_left(true, Instant::now());
+        let mut store = RefCell::from(Store::new());
 
         engine.begin_frame();
-        let first = engine.paint_frame(&spy, WINDOW, 0.016, 1.0, &mut FakeText::new());
+        let first = engine.paint_frame(&spy, &mut store, WINDOW, 0.016, 1.0, &mut FakeText::new());
         assert!(first.wants_frame);
 
         engine.begin_frame();
-        let second = engine.paint_frame(&spy, WINDOW, 0.016, 1.0, &mut FakeText::new());
+        let second = engine.paint_frame(&spy, &mut store, WINDOW, 0.016, 1.0, &mut FakeText::new());
         assert!(!second.wants_frame);
+    }
+
+    #[test]
+    fn painting_writes_into_the_store_it_was_given() {
+        let store = RefCell::new(Store::new());
+        let mut engine = Engine::default();
+
+        engine.begin_frame();
+        engine.paint_frame(&Writer, &store, WINDOW, 0.016, 1.0, &mut FakeText::new());
+
+        assert_eq!(store.borrow_mut().get::<i32>(ROOT), Some(&mut 7));
     }
 }

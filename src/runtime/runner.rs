@@ -190,8 +190,14 @@ impl<A: App> ApplicationHandler for Runner<A> {
                 self.app.update(&mut self.ui);
                 let request = {
                     let root = self.app.view(&self.ui);
-                    self.engine
-                        .paint_frame(&root, logical_size(&window), dt, scale_factor, painter)
+                    self.engine.paint_frame(
+                        &root,
+                        &self.ui.store,
+                        logical_size(&window),
+                        dt,
+                        scale_factor,
+                        painter,
+                    )
                 };
                 self.continuing = request.wants_frame;
                 painter.draw(self.engine.draw_queue());
@@ -209,7 +215,12 @@ impl<A: App> ApplicationHandler for Runner<A> {
                 if request.wants_frame {
                     window.request_redraw();
                 }
-                event_loop.set_control_flow(match request.wake_after {
+
+                let wake_after = match (request.wake_after, requests.wake_after) {
+                    (Some(engine), Some(app)) => Some(engine.min(app)),
+                    (engine, app) => engine.or(app),
+                };
+                event_loop.set_control_flow(match wake_after {
                     Some(delay) => ControlFlow::WaitUntil(Instant::now() + delay),
                     None => ControlFlow::Wait,
                 });
