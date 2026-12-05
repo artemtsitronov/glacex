@@ -3,9 +3,11 @@ use crate::geometry::{Constraints, Rect, Size};
 use crate::layout::LayoutProps;
 use crate::layout::{Align, Justify};
 use crate::widget::{LayoutContext, PaintContext, Widget};
+use crate::{Id, IntoId};
 
 #[derive(Default)]
 pub struct Row {
+    id: Option<Id>,
     children: Vec<Box<dyn Widget>>,
     gap: f32,
     align: Align,
@@ -18,48 +20,34 @@ impl Row {
         Row::default()
     }
 
-    pub fn add_children<W: Widget + 'static>(&mut self, children: impl IntoIterator<Item = W>) {
+    pub fn id(mut self, id: impl IntoId) -> Self {
+        self.id = Some(id.into_id());
+        self
+    }
+
+    pub fn children<W: Widget + 'static>(mut self, children: impl IntoIterator<Item = W>) -> Self {
         self.children
             .extend(children.into_iter().map(|c| Box::new(c) as Box<dyn Widget>));
-    }
-    pub fn set_children<W: Widget + 'static>(&mut self, children: impl IntoIterator<Item = W>) {
-        self.children.clear();
-        self.add_children(children);
-    }
-    pub fn children<W: Widget + 'static>(mut self, children: impl IntoIterator<Item = W>) -> Row {
-        self.add_children(children);
         self
     }
 
-    pub fn add_child(&mut self, child: impl Widget + 'static) {
+    pub fn child(mut self, child: impl Widget + 'static) -> Self {
         self.children.push(Box::from(child));
-    }
-    pub fn child(mut self, child: impl Widget + 'static) -> Row {
-        self.add_child(child);
         self
     }
 
-    pub fn set_gap(&mut self, gap: f32) {
+    pub fn gap(mut self, gap: f32) -> Self {
         self.gap = gap;
-    }
-    pub fn gap(mut self, gap: f32) -> Row {
-        self.set_gap(gap);
         self
     }
 
-    pub fn set_align(&mut self, align: Align) {
+    pub fn align(mut self, align: Align) -> Self {
         self.align = align;
-    }
-    pub fn align(mut self, align: Align) -> Row {
-        self.set_align(align);
         self
     }
 
-    pub fn set_justify(&mut self, justify: Justify) {
+    pub fn justify(mut self, justify: Justify) -> Self {
         self.justify = justify;
-    }
-    pub fn justify(mut self, justify: Justify) -> Row {
-        self.set_justify(justify);
         self
     }
 }
