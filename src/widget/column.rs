@@ -3,9 +3,8 @@ use crate::geometry::{Constraints, Rect, Size};
 use crate::layout::LayoutProps;
 use crate::layout::{Align, Justify};
 use crate::widget::{LayoutContext, PaintContext, Widget};
-use crate::{Id, IntoId};
+use crate::{Id, IntoId, Metrics};
 
-#[derive(Default)]
 pub struct Column {
     id: Option<Id>,
     children: Vec<Box<dyn Widget>>,
@@ -13,6 +12,19 @@ pub struct Column {
     align: Align,
     justify: Justify,
     layout: LayoutProps,
+}
+
+impl Default for Column {
+    fn default() -> Self {
+        Self {
+            id: None,
+            children: Vec::new(),
+            gap: Metrics::default().space_2,
+            align: Align::default(),
+            justify: Justify::default(),
+            layout: LayoutProps::default(),
+        }
+    }
 }
 
 impl Column {
@@ -83,7 +95,7 @@ impl Widget for Column {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_util::*;
+    use crate::{Theme, test_util::*};
 
     fn flexible(width: f32, flex: f32) -> Fixed {
         Fixed {
@@ -100,7 +112,7 @@ mod tests {
             .child(fixed(60.0, 30.0));
 
         let size = column.measure(
-            &mut LayoutContext::new(&mut FakeText::new()),
+            &mut LayoutContext::new(&mut FakeText::new(), Theme::default()),
             Constraints::loose(Size {
                 width: 200.0,
                 height: 200.0,
@@ -122,7 +134,7 @@ mod tests {
             .child(fixed(60.0, 30.0));
 
         let rects = column.arrange(
-            &mut LayoutContext::new(&mut FakeText::new()),
+            &mut LayoutContext::new(&mut FakeText::new(), Theme::default()),
             rect(5.0, 5.0, 100.0, 200.0),
         );
 
@@ -143,7 +155,7 @@ mod tests {
             .child(flexible(30.0, 1.0));
 
         let rects = column.arrange(
-            &mut LayoutContext::new(&mut FakeText::new()),
+            &mut LayoutContext::new(&mut FakeText::new(), Theme::default()),
             rect(0.0, 0.0, 100.0, 200.0),
         );
 

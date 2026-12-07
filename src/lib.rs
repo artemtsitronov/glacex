@@ -13,6 +13,7 @@ mod scrolling;
 mod store;
 mod style;
 mod text;
+mod theme;
 mod ui;
 mod widget;
 
@@ -24,6 +25,7 @@ pub use geometry::*;
 pub use id::*;
 pub use input::*;
 pub use layout::*;
+pub use theme::*;
 pub use ui::*;
 pub use widget::*;
 

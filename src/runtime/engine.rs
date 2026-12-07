@@ -3,7 +3,6 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use super::tree::paint_tree;
-use crate::Interaction;
 use crate::draw_queue::DrawQueue;
 use crate::geometry::{Point, Rect, Size};
 use crate::id::Id;
@@ -13,6 +12,7 @@ use crate::input::Pointer;
 use crate::store::Store;
 use crate::text::TextMeasurer;
 use crate::widget::{LayoutContext, PaintContext, Widget};
+use crate::{Interaction, Theme};
 
 const ROOT: Id = Id::new("root");
 
@@ -42,6 +42,7 @@ impl Engine {
         dt: f32,
         scale_factor: f32,
         text: &mut dyn TextMeasurer,
+        theme: Theme,
     ) -> FrameRequest {
         self.draw_queue.clear();
 
@@ -55,6 +56,7 @@ impl Engine {
             &mut self.draw_queue,
             dt,
             scale_factor,
+            theme,
         );
 
         let area = Rect {
@@ -65,7 +67,7 @@ impl Engine {
             root,
             ROOT,
             area,
-            &mut LayoutContext::new(text),
+            &mut LayoutContext::new(text, theme),
             &mut paint_cx,
         );
 
@@ -169,7 +171,15 @@ mod tests {
     fn run_frame(engine: &mut Engine, spy: &Spy) {
         let mut store = RefCell::from(Store::new());
         engine.begin_frame(store.get_mut());
-        engine.paint_frame(spy, &mut store, WINDOW, 0.016, 1.0, &mut FakeText::new());
+        engine.paint_frame(
+            spy,
+            &mut store,
+            WINDOW,
+            0.016,
+            1.0,
+            &mut FakeText::new(),
+            Theme::default(),
+        );
     }
 
     #[test]
@@ -214,11 +224,27 @@ mod tests {
         let mut store = RefCell::from(Store::new());
 
         engine.begin_frame(store.get_mut());
-        let first = engine.paint_frame(&spy, &mut store, WINDOW, 0.016, 1.0, &mut FakeText::new());
+        let first = engine.paint_frame(
+            &spy,
+            &mut store,
+            WINDOW,
+            0.016,
+            1.0,
+            &mut FakeText::new(),
+            Theme::default(),
+        );
         assert!(first.wants_frame);
 
         engine.begin_frame(store.get_mut());
-        let second = engine.paint_frame(&spy, &mut store, WINDOW, 0.016, 1.0, &mut FakeText::new());
+        let second = engine.paint_frame(
+            &spy,
+            &mut store,
+            WINDOW,
+            0.016,
+            1.0,
+            &mut FakeText::new(),
+            Theme::default(),
+        );
         assert!(!second.wants_frame);
     }
 
@@ -228,7 +254,15 @@ mod tests {
         let mut engine = Engine::default();
 
         engine.begin_frame(store.get_mut());
-        engine.paint_frame(&Writer, &store, WINDOW, 0.016, 1.0, &mut FakeText::new());
+        engine.paint_frame(
+            &Writer,
+            &store,
+            WINDOW,
+            0.016,
+            1.0,
+            &mut FakeText::new(),
+            Theme::default(),
+        );
 
         assert_eq!(store.borrow_mut().get::<i32>(ROOT), Some(&mut 7));
     }
@@ -245,7 +279,15 @@ mod tests {
 
         for root in [&a, &a, &b, &b] {
             engine.begin_frame(&mut store.borrow_mut());
-            engine.paint_frame(root, &store, WINDOW, 0.016, 1.0, &mut FakeText::new());
+            engine.paint_frame(
+                root,
+                &store,
+                WINDOW,
+                0.016,
+                1.0,
+                &mut FakeText::new(),
+                Theme::default(),
+            );
         }
 
         let mut store = store.borrow_mut();
@@ -264,7 +306,15 @@ mod tests {
             seen: seen.clone(),
         };
         engine.begin_frame(&mut store.borrow_mut());
-        engine.paint_frame(&plain, &store, WINDOW, 0.016, 1.0, &mut FakeText::new());
+        engine.paint_frame(
+            &plain,
+            &store,
+            WINDOW,
+            0.016,
+            1.0,
+            &mut FakeText::new(),
+            Theme::default(),
+        );
         assert_eq!(seen.get(), Some(ROOT));
 
         let named = IdSpy {
@@ -272,7 +322,15 @@ mod tests {
             seen: seen.clone(),
         };
         engine.begin_frame(&mut store.borrow_mut());
-        engine.paint_frame(&named, &store, WINDOW, 0.016, 1.0, &mut FakeText::new());
+        engine.paint_frame(
+            &named,
+            &store,
+            WINDOW,
+            0.016,
+            1.0,
+            &mut FakeText::new(),
+            Theme::default(),
+        );
         assert_eq!(seen.get(), Some(Id::new("x")));
     }
 
@@ -285,8 +343,15 @@ mod tests {
             seen: Rc::new(Cell::new(None)),
         };
 
-        // warm-up paint, then the start of frame 1, which comes before `update`
-        engine.paint_frame(&named, &store, WINDOW, 0.0, 1.0, &mut FakeText::new());
+        engine.paint_frame(
+            &named,
+            &store,
+            WINDOW,
+            0.0,
+            1.0,
+            &mut FakeText::new(),
+            Theme::default(),
+        );
         engine.begin_frame(&mut store.borrow_mut());
 
         assert!(

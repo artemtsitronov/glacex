@@ -10,6 +10,10 @@ impl Ui {
                 .map_or(delay, |current| current.min(delay)),
         );
     }
+
+    pub fn request_redraw(&mut self) {
+        self.request_frame_in(Duration::ZERO);
+    }
 }
 
 #[cfg(test)]

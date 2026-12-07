@@ -1,13 +1,11 @@
 use super::{LayoutContext, PaintContext, Widget};
+use crate::Theme;
 use crate::animation::{Fade, Motion};
 use crate::draw_queue::ShapeElement;
 use crate::geometry::{Constraints, MeasurablePath, Point, Rect, Size, snap_to_device_pixel};
 use crate::id::{Id, IntoId};
-use crate::style::{Color, Fill, StateWeights, Stateful};
+use crate::style::{Border, Fill, ShadowStyle, StateWeights, Stateful};
 
-const PADDING_X: f32 = 12.0;
-const PADDING_Y: f32 = 6.0;
-const CORNER_RADIUS: f32 = 4.0;
 const MIN_PRESS_SECONDS: f32 = 0.08;
 
 #[derive(Debug, Clone)]
@@ -19,23 +17,36 @@ struct ButtonState {
 #[derive(Debug, Clone)]
 pub struct ButtonStyle {
     fill: Stateful<Fill>,
+    border: Stateful<Border>,
+    shadow: Stateful<Option<ShadowStyle>>,
     offset: Stateful<[f32; 2]>,
 }
 
 impl ButtonStyle {
-    pub fn new() -> Self {
-        let idle: Fill = Color::rgb(50, 50, 40).into();
-
+    pub fn from_theme(t: Theme) -> Self {
         ButtonStyle {
-            fill: Stateful::new(idle.clone())
-                .hovered(idle.lighten(0.10))
-                .pressed(idle.darken(0.25)),
+            fill: Stateful::new(Fill::Solid(t.idle))
+                .hovered(Fill::Solid(t.hovered))
+                .pressed(Fill::Solid(t.pressed)),
+            border: Stateful::new(Border::new(t.metrics.border_width, t.border))
+                .hovered(Border::new(t.metrics.border_width, t.border_strong))
+                .pressed(Border::new(t.metrics.border_width, t.border_strong)),
+            shadow: Stateful::new(Some(t.shadow_xs())),
             offset: Stateful::new([0.0, 0.0]).pressed([0.0, 2.0]),
         }
     }
 
     pub fn fill(mut self, fill: impl Into<Stateful<Fill>>) -> Self {
         self.fill = fill.into();
+        self
+    }
+
+    pub fn border(mut self, border: impl Into<Stateful<Border>>) -> Self {
+        self.border = border.into();
+        self
+    }
+    pub fn shadow(mut self, shadow: impl Into<Stateful<Option<ShadowStyle>>>) -> Self {
+        self.shadow = shadow.into();
         self
     }
 
@@ -47,7 +58,7 @@ impl ButtonStyle {
 
 impl Default for ButtonStyle {
     fn default() -> Self {
-        Self::new()
+        Self::from_theme(Theme::default())
     }
 }
 
@@ -61,7 +72,7 @@ impl Button {
     pub fn new(content: impl Widget + 'static) -> Self {
         Button {
             id: None,
-            style: ButtonStyle::new(),
+            style: ButtonStyle::default(),
             children: vec![Box::new(content)],
         }
     }
@@ -83,14 +94,17 @@ impl Widget for Button {
     }
 
     fn measure(&self, cx: &mut LayoutContext, constraints: Constraints) -> Size {
+        let m = cx.theme().metrics;
+
         let content = self.children[0].measure(cx, constraints);
         constraints.constrain(Size {
-            width: content.width + PADDING_X * 2.0,
-            height: content.height + PADDING_Y * 2.0,
+            width: content.width + m.control_pad_x * 2.0,
+            height: content.height + m.control_pad_y * 2.0,
         })
     }
 
     fn paint(&self, cx: &mut PaintContext<'_>, rect: Rect) {
+        let t = cx.theme();
         let interaction = cx.interaction(rect);
 
         let dt = cx.dt();
@@ -118,12 +132,31 @@ impl Widget for Button {
             .resolve(weights)
             .map(|v| snap_to_device_pixel(v, scale));
         cx.offset_children(offset);
-        let path = MeasurablePath::rect(
-            [rect.origin.x + offset[0], rect.origin.y + offset[1]],
-            [rect.size.width, rect.size.height],
-            [CORNER_RADIUS; 4],
-        );
-        cx.draw_shape(ShapeElement::new(path, fill));
+
+        let origin = [rect.origin.x + offset[0], rect.origin.y + offset[1]];
+        let size = [rect.size.width, rect.size.height];
+        let radius = [t.metrics.radius_sm; 4];
+
+        if let Some(s) = self.style.shadow.resolve(weights) {
+            let path = MeasurablePath::rect(
+                [
+                    origin[0] + s.offset[0] - s.spread,
+                    origin[1] + s.offset[1] - s.spread,
+                ],
+                [
+                    (size[0] + s.spread * 2.0).max(0.0),
+                    (size[1] + s.spread * 2.0).max(0.0),
+                ],
+                radius,
+            );
+            let mut shadow = ShapeElement::new(path, Fill::Solid(s.color));
+            shadow.blur_radius = s.blur_radius;
+            cx.draw_shape(shadow);
+        }
+
+        let mut shape = ShapeElement::new(MeasurablePath::rect(origin, size, radius), fill);
+        shape.border = self.style.border.resolve(weights);
+        cx.draw_shape(shape);
     }
 
     fn arrange(&self, cx: &mut LayoutContext<'_>, rect: Rect) -> Vec<Rect> {

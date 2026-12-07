@@ -1,4 +1,5 @@
 use super::{LayoutContext, PaintContext, Widget};
+use crate::Typography;
 use crate::draw_queue::TextElement;
 use crate::geometry::{Constraints, Rect, Size};
 use crate::text::TextStyle;
@@ -13,7 +14,7 @@ impl Label {
     pub fn new(text: impl Into<String>) -> Self {
         Label {
             text: text.into(),
-            style: TextStyle::default(),
+            style: Typography::default().label,
         }
     }
 
@@ -80,12 +81,12 @@ fn paint_line(cx: &mut PaintContext<'_>, text: &str, style: &TextStyle, rect: Re
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_util::FakeText;
+    use crate::{Theme, test_util::FakeText};
 
     #[test]
     fn size_comes_from_measurer_and_clamped_by_constraints() {
         let mut fake = FakeText::new(); // 10 wide per character, 20 tall
-        let mut cx = LayoutContext::new(&mut fake);
+        let mut cx = LayoutContext::new(&mut fake, Theme::default());
         let label = Label::new("hello");
 
         let roomy = label.measure(

@@ -12,7 +12,7 @@ use crate::error::Error;
 use crate::geometry::{Point, Size};
 use crate::render::Painter;
 use crate::style::Color;
-use crate::{App, Ui};
+use crate::{App, Theme, Ui};
 
 struct Runner<A: App> {
     app: A,
@@ -100,7 +100,7 @@ impl<A: App> ApplicationHandler for Runner<A> {
                 return;
             }
         };
-        painter.set_background(Color::linear_rgb(0.1, 0.1, 0.12));
+        painter.set_background(self.ui.theme().bg_canvas);
         {
             let root = self.app.view(&self.ui);
             let scale_factor = window.scale_factor() as f32;
@@ -111,6 +111,7 @@ impl<A: App> ApplicationHandler for Runner<A> {
                 0.0,
                 scale_factor,
                 &mut painter,
+                self.ui.theme(),
             );
         }
         self.painter = Some(painter);
@@ -200,6 +201,7 @@ impl<A: App> ApplicationHandler for Runner<A> {
                 painter.begin_frame();
                 self.engine.begin_frame(self.ui.store.get_mut());
                 self.app.update(&mut self.ui);
+                painter.set_background(self.ui.theme().bg_canvas);
                 let request = {
                     let root = self.app.view(&self.ui);
                     self.engine.paint_frame(
@@ -209,6 +211,7 @@ impl<A: App> ApplicationHandler for Runner<A> {
                         dt,
                         scale_factor,
                         painter,
+                        self.ui.theme(),
                     )
                 };
                 self.continuing = request.wants_frame;

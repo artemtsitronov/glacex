@@ -60,6 +60,7 @@ pub(crate) fn declare_tree(widget: &dyn Widget, id: Id, store: &mut Store) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Theme;
     use crate::draw_queue::DrawQueue;
     use crate::geometry::{Constraints, Size};
     use crate::input::{HitMap, Mouse, Pointer};
@@ -122,6 +123,7 @@ mod tests {
             &mut draw_queue,
             0.016,
             1.0,
+            Theme::default(),
         );
 
         let root = Id::new("root");
@@ -129,7 +131,7 @@ mod tests {
             &tree,
             root,
             rect(0.0, 0.0, 300.0, 100.0),
-            &mut LayoutContext::new(&mut FakeText::new()),
+            &mut LayoutContext::new(&mut FakeText::new(), Theme::default()),
             &mut paint_cx,
         );
 
@@ -169,7 +171,8 @@ mod tests {
             &mut hit_map,
             &mut draw_queue,
             0.016,
-            2.0, // scale factor
+            2.0, // scale factor,
+            Theme::default(),
         );
 
         let root = Id::new("root");
@@ -177,7 +180,7 @@ mod tests {
             &probe,
             root,
             rect(10.3, 4.8, 20.2, 7.1),
-            &mut LayoutContext::new(&mut FakeText::new()),
+            &mut LayoutContext::new(&mut FakeText::new(), Theme::default()),
             &mut paint_cx,
         );
 

@@ -12,6 +12,7 @@ pub use row::Row;
 
 use std::time::Duration;
 
+use crate::Theme;
 use crate::draw_queue::{DrawElement, DrawQueue, Layer, ShapeElement, TextElement};
 use crate::geometry::{Constraints, Rect, Size};
 use crate::id::Id;
@@ -25,11 +26,12 @@ use crate::text::{TextMeasurer, TextStyle};
 /// Passed to `measure` and `arrange`. Field as layout needs it.
 pub struct LayoutContext<'a> {
     text: &'a mut dyn TextMeasurer,
+    theme: Theme,
 }
 
 impl<'a> LayoutContext<'a> {
-    pub(crate) fn new(text: &'a mut dyn TextMeasurer) -> Self {
-        LayoutContext { text }
+    pub(crate) fn new(text: &'a mut dyn TextMeasurer, theme: Theme) -> Self {
+        LayoutContext { text, theme }
     }
 
     /// Width of text (logical pixels)
@@ -40,6 +42,10 @@ impl<'a> LayoutContext<'a> {
     /// Line height (logical pixels)
     pub fn line_height(&self) -> f32 {
         self.text.line_height()
+    }
+
+    pub fn theme(&self) -> Theme {
+        self.theme
     }
 }
 
@@ -55,6 +61,7 @@ pub struct PaintContext<'a> {
     pub(crate) wake_after: Option<Duration>,
     child_offset: [f32; 2],
     scale_factor: f32,
+    theme: Theme,
 }
 
 impl<'a> PaintContext<'a> {
@@ -66,6 +73,7 @@ impl<'a> PaintContext<'a> {
         draw_queue: &'a mut DrawQueue,
         dt: f32,
         scale_factor: f32,
+        theme: Theme,
     ) -> Self {
         PaintContext {
             store,
@@ -79,7 +87,12 @@ impl<'a> PaintContext<'a> {
             wants_frame: false,
             wake_after: None,
             child_offset: [0.0, 0.0],
+            theme,
         }
+    }
+
+    pub fn theme(&self) -> Theme {
+        self.theme
     }
 
     pub(crate) fn set_id(&mut self, id: Id) {
@@ -197,6 +210,7 @@ mod tests {
             &mut draw_queue,
             0.016,
             1.0,
+            Theme::default(),
         );
 
         cx.request_frame_in(Duration::from_millis(500));

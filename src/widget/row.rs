@@ -3,9 +3,8 @@ use crate::geometry::{Constraints, Rect, Size};
 use crate::layout::LayoutProps;
 use crate::layout::{Align, Justify};
 use crate::widget::{LayoutContext, PaintContext, Widget};
-use crate::{Id, IntoId};
+use crate::{Id, IntoId, Metrics};
 
-#[derive(Default)]
 pub struct Row {
     id: Option<Id>,
     children: Vec<Box<dyn Widget>>,
@@ -13,6 +12,19 @@ pub struct Row {
     align: Align,
     justify: Justify,
     layout: LayoutProps,
+}
+
+impl Default for Row {
+    fn default() -> Self {
+        Self {
+            id: None,
+            children: Vec::new(),
+            gap: Metrics::default().space_2,
+            align: Align::default(),
+            justify: Justify::default(),
+            layout: LayoutProps::default(),
+        }
+    }
 }
 
 impl Row {
@@ -83,7 +95,7 @@ impl Widget for Row {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_util::*;
+    use crate::{Theme, test_util::*};
 
     /// No width of its own, so any width it gets comes from flex.
     fn flexible(height: f32, flex: f32) -> Fixed {
@@ -101,7 +113,7 @@ mod tests {
             .child(fixed(60.0, 30.0));
 
         let size = row.measure(
-            &mut LayoutContext::new(&mut FakeText::new()),
+            &mut LayoutContext::new(&mut FakeText::new(), Theme::default()),
             Constraints::loose(Size {
                 width: 200.0,
                 height: 200.0,
@@ -123,7 +135,7 @@ mod tests {
             .child(fixed(30.0, 60.0));
 
         let rects = row.arrange(
-            &mut LayoutContext::new(&mut FakeText::new()),
+            &mut LayoutContext::new(&mut FakeText::new(), Theme::default()),
             rect(5.0, 5.0, 200.0, 100.0),
         );
 
@@ -144,7 +156,7 @@ mod tests {
             .child(flexible(30.0, 1.0));
 
         let rects = row.arrange(
-            &mut LayoutContext::new(&mut FakeText::new()),
+            &mut LayoutContext::new(&mut FakeText::new(), Theme::default()),
             rect(0.0, 0.0, 200.0, 100.0),
         );
 
