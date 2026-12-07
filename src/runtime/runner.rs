@@ -101,12 +101,19 @@ impl<A: App> ApplicationHandler for Runner<A> {
             }
         };
         painter.set_background(Color::linear_rgb(0.1, 0.1, 0.12));
-        self.painter = Some(painter);
-
         {
             let root = self.app.view(&self.ui);
-            Engine::declare(&root, &self.ui.store);
+            let scale_factor = window.scale_factor() as f32;
+            self.engine.paint_frame(
+                &root,
+                &self.ui.store,
+                logical_size(&window),
+                0.0,
+                scale_factor,
+                &mut painter,
+            );
         }
+        self.painter = Some(painter);
 
         window.request_redraw();
         self.window = Some(window);

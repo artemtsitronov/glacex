@@ -10,7 +10,6 @@ use crate::id::Id;
 use crate::input::HitMap;
 use crate::input::Mouse;
 use crate::input::Pointer;
-use crate::runtime::tree::declare_tree;
 use crate::store::Store;
 use crate::text::TextMeasurer;
 use crate::widget::{LayoutContext, PaintContext, Widget};
@@ -97,10 +96,6 @@ impl Engine {
 
     pub(crate) fn draw_queue(&self) -> &DrawQueue {
         &self.draw_queue
-    }
-
-    pub(crate) fn declare(root: &dyn Widget, store: &RefCell<Store>) {
-        declare_tree(root, ROOT, &mut store.borrow_mut());
     }
 }
 
@@ -282,21 +277,23 @@ mod tests {
     }
 
     #[test]
-    fn declare_creates_an_interaction_for_explicit_ids_before_any_frame() {
-        let spy = |explicit| IdSpy {
-            explicit,
+    fn one_warm_up_frame_makes_explicit_ids_readable_before_the_first_update() {
+        let store = RefCell::new(Store::new());
+        let mut engine = Engine::default();
+        let named = IdSpy {
+            explicit: Some(Id::new("x")),
             seen: Rc::new(Cell::new(None)),
         };
 
-        let store = RefCell::new(Store::new());
-        Engine::declare(&spy(Some(Id::new("x"))), &store);
-        assert_eq!(
-            store.borrow_mut().get::<Interaction>(Id::new("x")),
-            Some(&mut Interaction::default())
-        );
+        // warm-up paint, then the start of frame 1, which comes before `update`
+        engine.paint_frame(&named, &store, WINDOW, 0.0, 1.0, &mut FakeText::new());
+        engine.begin_frame(&mut store.borrow_mut());
 
-        let store = RefCell::new(Store::new());
-        Engine::declare(&spy(None), &store);
-        assert!(store.borrow_mut().get::<Interaction>(ROOT).is_none());
+        assert!(
+            store
+                .borrow_mut()
+                .get::<Interaction>(Id::new("x"))
+                .is_some()
+        );
     }
 }
