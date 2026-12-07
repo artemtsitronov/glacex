@@ -64,7 +64,7 @@ impl Default for ButtonStyle {
 
 pub struct Button {
     id: Option<Id>,
-    style: ButtonStyle,
+    style: Option<ButtonStyle>,     // if None, use the current theme
     children: Vec<Box<dyn Widget>>, // always exactly one
 }
 
@@ -72,7 +72,7 @@ impl Button {
     pub fn new(content: impl Widget + 'static) -> Self {
         Button {
             id: None,
-            style: ButtonStyle::default(),
+            style: None,
             children: vec![Box::new(content)],
         }
     }
@@ -83,7 +83,7 @@ impl Button {
     }
 
     pub fn style(mut self, style: ButtonStyle) -> Self {
-        self.style = style;
+        self.style = Some(style);
         self
     }
 }
@@ -105,6 +105,15 @@ impl Widget for Button {
 
     fn paint(&self, cx: &mut PaintContext<'_>, rect: Rect) {
         let t = cx.theme();
+        let themed;
+        let style = match &self.style {
+            Some(style) => style,
+            None => {
+                themed = ButtonStyle::from_theme(t);
+                &themed
+            }
+        };
+
         let interaction = cx.interaction(rect);
 
         let dt = cx.dt();
@@ -125,9 +134,8 @@ impl Widget for Button {
         }
 
         let weights = StateWeights::IDLE.hovered(hover_t).pressed(press_t);
-        let fill = self.style.fill.resolve(weights);
-        let offset = self
-            .style
+        let fill = style.fill.resolve(weights);
+        let offset = style
             .offset
             .resolve(weights)
             .map(|v| snap_to_device_pixel(v, scale));
@@ -137,7 +145,7 @@ impl Widget for Button {
         let size = [rect.size.width, rect.size.height];
         let radius = [t.metrics.radius_sm; 4];
 
-        if let Some(s) = self.style.shadow.resolve(weights) {
+        if let Some(s) = style.shadow.resolve(weights) {
             let path = MeasurablePath::rect(
                 [
                     origin[0] + s.offset[0] - s.spread,
@@ -155,7 +163,7 @@ impl Widget for Button {
         }
 
         let mut shape = ShapeElement::new(MeasurablePath::rect(origin, size, radius), fill);
-        shape.border = self.style.border.resolve(weights);
+        shape.border = style.border.resolve(weights);
         cx.draw_shape(shape);
     }
 

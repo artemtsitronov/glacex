@@ -1,4 +1,4 @@
-use glacex::{Align, App, Button, Column, Interaction, Justify, Ui, Widget};
+use glacex::{Align, App, Button, Column, Interaction, Justify, Theme, Ui, Widget};
 
 struct Demo {
     buttons: Vec<String>,
@@ -9,6 +9,16 @@ impl Demo {
         Demo {
             buttons: Vec::new(),
         }
+    }
+
+    fn change_theme(&mut self, ui: &mut Ui) {
+        let all = Theme::all();
+        let current = ui.theme();
+        let next = all
+            .iter()
+            .position(|theme| theme.name == current.name)
+            .map_or(0, |i| (i + 1) % all.len());
+        ui.set_theme(all[next]);
     }
 }
 
@@ -21,6 +31,7 @@ impl App for Demo {
     fn update(&mut self, ui: &mut Ui) {
         if ui.expect::<Interaction>("add").clicked() {
             self.buttons.push("Hellow!".to_string());
+            self.change_theme(ui);
         }
     }
 

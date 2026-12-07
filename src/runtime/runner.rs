@@ -11,8 +11,7 @@ use super::engine::Engine;
 use crate::error::Error;
 use crate::geometry::{Point, Size};
 use crate::render::Painter;
-use crate::style::Color;
-use crate::{App, Theme, Ui};
+use crate::{App, Ui};
 
 struct Runner<A: App> {
     app: A,
