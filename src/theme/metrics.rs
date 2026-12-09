@@ -93,8 +93,8 @@ impl Metrics {
         icon_stroke: 1.5,
         icon_gap: 8.0,
 
-        checkbox_size: 16.0,
-        radio_size: 16.0,
+        checkbox_size: 18.0,
+        radio_size: 18.0,
         radio_dot: 6.0,
 
         switch_width: 36.0,

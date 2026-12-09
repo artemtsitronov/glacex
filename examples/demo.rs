@@ -1,4 +1,5 @@
-use glacex::{Align, App, Button, Column, Interaction, Justify, Theme, Ui, Widget};
+use accesskit::Role::CheckBox;
+use glacex::{Align, App, Button, Checkbox, Column, Interaction, Justify, Row, Theme, Ui, Widget};
 
 struct Demo {
     buttons: Vec<String>,
@@ -50,7 +51,12 @@ impl App for Demo {
                 )
                 .id("add"),
             )
-            .children(self.buttons.iter().map(|label| Button::new(label.clone())))
+            .children(self.buttons.iter().map(|label| {
+                Row::new()
+                    .align(Align::Center)
+                    .child(Button::new(label.clone()))
+                    .child(Checkbox::new())
+            }))
     }
 }
 

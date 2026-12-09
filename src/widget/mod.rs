@@ -1,13 +1,14 @@
 mod axis;
 mod button;
+mod checkbox;
 mod column;
 mod label;
 mod row;
 
 pub use button::{Button, ButtonStyle};
+pub use checkbox::Checkbox;
 pub use column::Column;
 pub use label::Label;
-
 pub use row::Row;
 
 use std::time::Duration;
