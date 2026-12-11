@@ -1,22 +1,24 @@
-# Security Policy
+# Security policy
 
-## Supported Versions
+Security bugs are bugs with a worse blast radius. Please report them privately.
 
-Security fixes are applied to the latest released version of Glacex. The project is still evolving, so older releases may not receive backported fixes. If you are using the Git version, report the exact commit you are running.
+## Supported versions
 
-## Reporting a Vulnerability
+Security fixes target the latest release. Older releases are not guaranteed to receive backports. If you build from Git, include the exact commit.
 
-Please do not report security vulnerabilities in public issues or pull requests.
+## Report a vulnerability
+
+Do not open a public issue or pull request for a suspected vulnerability.
 
 Email **artemtsitronov@gmail.com** with:
 
-- A description of the vulnerability and its potential impact.
-- The affected Glacex version or commit.
-- Steps to reproduce the issue or a minimal proof of concept.
-- Any relevant platform, GPU, driver, or dependency details.
+- What you found and what an attacker could do with it.
+- The affected release or commit.
+- Reproduction steps or a minimal proof of concept.
+- Relevant operating system, GPU, driver, and dependency versions.
 
-You may encrypt your report if you prefer; ask for a preferred method in your initial email.
+Do not attach credentials, private user data, or live secrets. A minimal reproduction is useful; somebody else's private data is not.
 
-Please allow the maintainer a reasonable amount of time to investigate and prepare a fix before publicly disclosing the issue. We will acknowledge reports, work with you to validate the finding, and coordinate disclosure where possible.
+The maintainer will acknowledge the report, investigate it, and coordinate a fix and disclosure with the reporter. Please give that process time to work before publishing details.
 
-Do not include real user data, credentials, or other secrets in a report.
+If you are unsure whether something is security-sensitive, report it privately first. Better a quiet email than a public exploit tutorial.
