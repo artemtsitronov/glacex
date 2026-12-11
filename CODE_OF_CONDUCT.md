@@ -1,51 +1,36 @@
 # code of conduct
 
-Argue about the code. Not the person who wrote it. This is a software project, not a reality show.
+Glacex is an open source project. People will disagree about code and design decisions. That's normal. Please keep those disagreements about the work.
 
-Glacex is for people with different backgrounds, abilities, identities, and levels of experience. You don't need to be an expert to participate. You do need to act like a decent human being. The bar is not especially mysterious.
+Be respectful to other contributors, regardless of their experience, background, identity, or abilities. You don't have to agree with someone, but don't make the discussion personal.
 
-## the good stuff
+Some basic expectations:
 
-- Be direct. Being direct is fine; being a jerk about it isn't.
-- Criticise code, ideas, and decisions. Leave personal attacks out of it.
-- Bring technical evidence when you disagree. "I don't like it" is a start, not an argument.
-- A rejected patch doesn't mean a rejected person. It means the patch needs work, or it isn't right for the project.
-- Be patient with questions and first-time contributors.
-- Own mistakes and fix them. Everyone ships a questionable idea sometimes.
+- Don't harass, threaten, or discriminate against people.
+- Don't insult or deliberately humiliate other contributors.
+- Don't make unwanted sexual comments or advances.
+- Don't share someone's private information without permission.
+- Don't disrupt discussions on purpose.
+- Don't retaliate against someone for raising a concern.
 
-You don't have to agree with everyone. You do have to behave like someone other people can work with.
-
-## the not-so-good stuff
-
-Don't do any of this:
-
-- Harassment, threats, intimidation, or discriminatory language.
-- Personal insults, humiliation, or repeated unwanted contact.
-- Unwelcome sexual attention or sexualised comments.
-- Publishing private information without permission.
-- Trolling, deliberate disruption, or sustained bad-faith arguments.
-- Retaliation against someone who reports a concern.
-
-Being technically correct does not give you a free pass to be cruel. You can explain a bug without acting like one. Revolutionary concept, apparently.
+Criticism is fine. Explain what's wrong with a patch and why. A review saying "this doesn't work because..." is useful. Attacking the person who wrote it isn't.
 
 ## where this applies
 
-This code applies to Glacex project spaces: issues, pull requests, discussions, and project-related public communication. It also applies when someone represents the project or its community elsewhere.
+This applies to project spaces, including issues, pull requests, discussions, and other communication where you're representing Glacex.
 
-## something happened?
+## reporting
 
-Report it to **artemtsitronov@gmail.com**.
+If something happens, contact **artemtsitronov@gmail.com**. Include links or other context that will help the maintainer understand what happened. Please don't post private details in a public issue.
 
-Include links, dates, and enough context for the maintainer to understand what happened. Don't post somebody else's private details in a public issue. That's kind of the opposite of helping.
+Reports will be handled as fairly and confidentially as possible. If the report is about a security vulnerability, use [SECURITY.md](SECURITY.md) instead.
 
-Reports will be reviewed as fairly and confidentially as practical. If the report is about a security vulnerability, use the private process in [SECURITY.md](SECURITY.md) instead.
+## enforcement
 
-## what happens next?
+The project maintainer is responsible for enforcing this code. Depending on what happened, this can mean a warning, removal of content, temporary restrictions, or a permanent ban from project spaces.
 
-The project maintainer is responsible for enforcing this code. Depending on the situation, action may include a warning, removal of content, temporary restrictions, or a permanent ban from project spaces.
+The maintainer will explain decisions where possible. A reporter's identity won't be shared without consent unless it's necessary to deal with an immediate safety or legal issue.
 
-The maintainer will explain decisions where practical. A reporter's identity won't be disclosed without consent unless disclosure is needed to address an immediate safety or legal concern.
+## attribution
 
-## boring but important attribution
-
-Adapted from the [Contributor Covenant](https://www.contributor-covenant.org/), version 2.1.
+This code of conduct is adapted from the [Contributor Covenant](https://www.contributor-covenant.org/), version 2.1.
