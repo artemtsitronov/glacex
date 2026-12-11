@@ -47,6 +47,10 @@ Open an issue on GitHub. Tell us how to reproduce it, what you expected and what
 
 If you contribute, your code goes under the MIT License like the rest of the project.
 
+## Community Policies
+
+Please read the [Code of Conduct](CODE_OF_CONDUCT.md). Security vulnerabilities should be reported privately using the process in [SECURITY.md](SECURITY.md). Accessibility implementation and testing guidance is in [ACCESSIBILITY.md](ACCESSIBILITY.md).
+
 ## AI Policy
 
 AI tools (ChatGPT, Codex, Claude, ...) may be used as a **tool** and not as a replacement for human-written code (no vibecoding).
