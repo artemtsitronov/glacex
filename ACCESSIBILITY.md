@@ -1,8 +1,8 @@
 # Accessibility
 
-A UI is not finished just because it renders. People still need to navigate it, understand it, and operate it.
+A window appearing on screen is not proof that everyone can use it. Rendering is the beginning of the job, not the end.
 
-Glacex exposes accessibility information through [AccessKit](https://accesskit.dev/). The integration is a work in progress. This page describes what is known today; it is not a claim of WCAG conformance or complete support on every platform.
+Glacex exposes accessibility information through [AccessKit](https://accesskit.dev/). The integration is still a work in progress. This page describes the current support; it does not claim WCAG conformance or complete support on every platform.
 
 ## What is supported
 
@@ -10,7 +10,7 @@ Glacex exposes accessibility information through [AccessKit](https://accesskit.d
 - Built-in widgets expose roles and labels where implemented.
 - AccessKit connects to platform accessibility APIs: AT-SPI on Linux, UI Automation on Windows, and NSAccessibility on macOS.
 
-Accessibility is disabled by default. Applications must enable it and test the actual accessibility tree with the assistive technology they intend to support. A successful compile is not an accessibility test.
+Accessibility is disabled by default. Applications must enable it and test the actual accessibility tree with the assistive technology they intend to support. A green build badge cannot do that for you.
 
 ## For application authors
 
@@ -22,16 +22,16 @@ App::new(root_widget)
     .run();
 ```
 
-Then do the unglamorous work:
+Then check the details that are easy to forget:
 
 - Give interactive controls meaningful labels and stable IDs.
 - Make keyboard focus visible and keep the focus order logical.
 - Do not use colour, icons, animation, or position as the only way to communicate information.
 - Make inputs understandable and validation errors useful.
 - Respect reduced-motion preferences where your application provides animation controls.
-- Check that state and value changes are exposed to assistive technology.
+- Expose state and value changes to assistive technology.
 
-Do not assume a widget is accessible because it has a label. Test what assistive technology actually receives.
+A label is not a magic accessibility certificate. Test what assistive technology actually receives.
 
 ## Testing
 
@@ -45,7 +45,7 @@ When testing an application, check:
 - State and value changes are announced.
 - Text and focus indicators remain perceivable across themes and display settings.
 
-Test on the platforms you ship. Do not turn one successful Orca session into a claim about every screen reader.
+Test on the platforms you ship. One successful Orca session does not certify every screen reader on the planet.
 
 ## Report an accessibility problem
 
@@ -56,4 +56,4 @@ Open an [issue](https://github.com/artemtsitronov/glacex/issues) with:
 - Glacex version or commit.
 - A small reproduction, expected behaviour, and actual behaviour.
 
-Please leave personal or sensitive information out of public reports. If the issue is also a security vulnerability, follow [SECURITY.md](SECURITY.md) and report it privately.
+Leave personal or sensitive information out of public reports. If the issue is also a security vulnerability, follow [SECURITY.md](SECURITY.md) and report it privately.
