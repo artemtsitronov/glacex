@@ -1,0 +1,5 @@
+error: unknown `state` key; the valid keys are: readonly, copy, clamp(MIN, MAX)
+ --> tests/ui/state_unknown_key.rs:5:13
+  |
+5 |     #[state(readonlyy)]
+  |             ^^^^^^^^^

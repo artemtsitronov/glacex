@@ -1,0 +1,5 @@
+error: a style can have at most 32 fields, found 33
+ --> tests/ui/style_too_many_fields.rs:4:8
+  |
+4 | struct Bad {
+  |        ^^^

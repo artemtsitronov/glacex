@@ -1,0 +1,5 @@
+error: unknown `widget` key; the valid keys are: focusable
+ --> tests/ui/widget_unknown_key.rs:4:10
+  |
+4 | #[widget(focussable)]
+  |          ^^^^^^^^^^

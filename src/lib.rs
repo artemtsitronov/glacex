@@ -1,5 +1,6 @@
-#![allow(dead_code)]
+extern crate self as glacex;
 
+pub mod advanced;
 mod animation;
 mod draw_queue;
 mod error;

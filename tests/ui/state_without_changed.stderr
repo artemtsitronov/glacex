@@ -1,0 +1,5 @@
+error: #[derive(State)] needs a field of type `Changed`, for example `changed: Changed`
+ --> tests/ui/state_without_changed.rs:4:8
+  |
+4 | struct Bad {
+  |        ^^^

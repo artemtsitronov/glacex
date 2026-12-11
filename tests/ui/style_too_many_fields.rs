@@ -1,0 +1,41 @@
+use glacex::advanced::*;
+
+#[derive(Style)]
+struct Bad {
+    f0: Stateful<u8>,
+    f1: Stateful<u8>,
+    f2: Stateful<u8>,
+    f3: Stateful<u8>,
+    f4: Stateful<u8>,
+    f5: Stateful<u8>,
+    f6: Stateful<u8>,
+    f7: Stateful<u8>,
+    f8: Stateful<u8>,
+    f9: Stateful<u8>,
+    f10: Stateful<u8>,
+    f11: Stateful<u8>,
+    f12: Stateful<u8>,
+    f13: Stateful<u8>,
+    f14: Stateful<u8>,
+    f15: Stateful<u8>,
+    f16: Stateful<u8>,
+    f17: Stateful<u8>,
+    f18: Stateful<u8>,
+    f19: Stateful<u8>,
+    f20: Stateful<u8>,
+    f21: Stateful<u8>,
+    f22: Stateful<u8>,
+    f23: Stateful<u8>,
+    f24: Stateful<u8>,
+    f25: Stateful<u8>,
+    f26: Stateful<u8>,
+    f27: Stateful<u8>,
+    f28: Stateful<u8>,
+    f29: Stateful<u8>,
+    f30: Stateful<u8>,
+    f31: Stateful<u8>,
+    f32: Stateful<u8>,
+    set: StyleMask,
+}
+
+fn main() {}

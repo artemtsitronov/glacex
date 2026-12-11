@@ -1,0 +1,5 @@
+error: #[derive(Style)] needs a field of type `StyleMask`, for example `set: StyleMask`
+ --> tests/ui/style_without_mask.rs:4:8
+  |
+4 | struct Bad {
+  |        ^^^

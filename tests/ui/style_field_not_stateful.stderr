@@ -1,0 +1,5 @@
+error: style fields must be `Stateful<T>`
+ --> tests/ui/style_field_not_stateful.rs:5:10
+  |
+5 |     gap: f32,
+  |          ^^^

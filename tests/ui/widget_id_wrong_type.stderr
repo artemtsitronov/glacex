@@ -1,0 +1,5 @@
+error: `id` must be `Option<Id>`, found `String`
+ --> tests/ui/widget_id_wrong_type.rs:5:9
+  |
+5 |     id: String,
+  |         ^^^^^^

@@ -1,0 +1,14 @@
+error[E0599]: no method named `disabled` found for struct `Label` in the current scope
+  --> tests/ui/widget_disabled_without_field.rs:10:32
+   |
+ 4 | struct Label {
+   | ------------ method `disabled` not found for this struct
+...
+10 |     let _ = Label { id: None }.disabled(true);
+   |                                ^^^^^^^^
+   |
+help: there is a method `is_disabled` with a similar name, but with different arguments
+  --> src/advanced.rs
+   |
+   |     fn is_disabled(&self) -> bool {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

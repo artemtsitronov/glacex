@@ -1,0 +1,16 @@
+[package]
+name = "glacex-macros"
+version = "0.3.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Derive macros for glacex (GPU-rendered immediate-mode GUI library)."
+license = "MIT"
+repository = "https://github.com/artemtsitronov/glacex"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", features = ["full"] }

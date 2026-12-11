@@ -1,0 +1,15 @@
+error[E0599]: no method named `set_weight` found for struct `Good` in the current scope
+  --> tests/ui/state_readonly_has_no_setter.rs:11:21
+   |
+ 4 | struct Good {
+   | ----------- method `set_weight` not found for this struct
+...
+11 |     Good::default().set_weight(1.0);
+   |                     ^^^^^^^^^^
+   |
+help: there is a method `weight` with a similar name, but with different arguments
+  --> tests/ui/state_readonly_has_no_setter.rs:3:10
+   |
+ 3 | #[derive(State, Default)]
+   |          ^^^^^
+   = note: this error originates in the derive macro `State` (in Nightly builds, run with -Z macro-backtrace for more info)
