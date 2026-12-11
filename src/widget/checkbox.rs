@@ -5,7 +5,52 @@ use crate::draw_queue::ShapeElement;
 use crate::geometry::{Constraints, MeasurablePath, Rect, Size, snap_to_device_pixel};
 use crate::id::Id;
 use crate::style::{Border, Fill, ShadowStyle, StateWeights, Stateful};
-use crate::{LayoutProps, Theme};
+use crate::{Color, LayoutProps, Theme};
+
+// two strokes draw in sequence, left arm then right arm; t goes 0 to 1
+fn draw_checkmark(cx: &mut PaintContext<'_>, center: [f32; 2], t: f32, color: Color, size: f32) {
+    let scale = size / 18.0; // the points below are for an 18px box
+    let color = color.with_alpha(t.clamp(0.0, 1.0));
+    let width = 2.0 * scale;
+
+    let left = [center[0] - 4.0 * scale, center[1] + 0.5 * scale];
+    let valley = [center[0] - 1.2 * scale, center[1] + 3.2 * scale];
+    let right = [center[0] + 4.6 * scale, center[1] - 3.4 * scale];
+
+    let left_t = ease_out_cubic((t / 0.42).clamp(0.0, 1.0));
+    if left_t > 0.01 {
+        draw_stroke(cx, left, lerp2(left, valley, left_t), width, color);
+    }
+    if t > 0.32 {
+        let right_t = ease_out_cubic(((t - 0.32) / 0.68).clamp(0.0, 1.0));
+        draw_stroke(cx, valley, lerp2(valley, right, right_t), width, color);
+    }
+}
+
+fn draw_stroke(cx: &mut PaintContext<'_>, a: [f32; 2], b: [f32; 2], width: f32, color: Color) {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let length = (dx * dx + dy * dy).sqrt();
+    if length < 0.2 {
+        return;
+    }
+    let middle = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+    let path = MeasurablePath::rect(
+        [middle[0] - length / 2.0, middle[1] - width / 2.0],
+        [length, width],
+        [width / 2.0; 4],
+    );
+    let mut shape = ShapeElement::new(path, Fill::Solid(color));
+    shape.rotation = dy.atan2(dx);
+    cx.draw_shape(shape);
+}
+
+fn lerp2(a: [f32; 2], b: [f32; 2], t: f32) -> [f32; 2] {
+    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+}
+
+fn ease_out_cubic(t: f32) -> f32 {
+    1.0 - (1.0 - t).powi(3)
+}
 
 #[derive(State, Debug, Clone)]
 pub struct CheckboxState {
@@ -146,5 +191,8 @@ impl Widget for Checkbox {
         let mut shape = ShapeElement::new(MeasurablePath::rect(origin, size, radius), fill);
         shape.border = style.border.resolve(weights);
         cx.draw_shape(shape);
+
+        let center = [origin[0] + size[0] / 2.0, origin[1] + size[1] / 2.0];
+        draw_checkmark(cx, center, check_t, t.on_active(), size[0]);
     }
 }
