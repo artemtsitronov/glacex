@@ -1,20 +1,16 @@
-# accessibility (yes, it matters)
+# accessibility
 
-A window showing up on screen doesn't mean everyone can use it. Shocking, we know.
+Glacex has some accessibility support through [AccessKit](https://accesskit.dev/). It's not finished yet, and support isn't the same on every platform. This page is what we know about it right now.
 
-Glacex exposes accessibility information through [AccessKit](https://accesskit.dev/). The integration is still a work in progress. This page describes what currently exists; it is not a claim of WCAG conformance or complete support on every platform. Let's not invent achievements. There are enough of those on the internet already.
+## current support
 
-## what works right now?
+- Applications can turn accessibility on with `App::accessibility_enabled(true)`.
+- Built-in widgets expose roles and labels where those have been implemented.
+- AccessKit connects to the platform APIs: AT-SPI on Linux, UI Automation on Windows, and NSAccessibility on macOS.
 
-- Applications can enable accessibility with `App::accessibility_enabled(true)`.
-- Built-in widgets expose roles and labels where implemented.
-- AccessKit connects to platform accessibility APIs: AT-SPI on Linux, UI Automation on Windows, and NSAccessibility on macOS.
+Accessibility is off by default. An application has to enable it. It also needs to be tested with the screen reader or other assistive technology it intends to support.
 
-Accessibility is disabled by default. Applications need to enable it and test the actual accessibility tree with the assistive technology they plan to support. A successful build does not count. Neither does staring at the UI and deciding it looks accessible.
-
-## if you're building an app
-
-Enable the integration when creating your app:
+For example:
 
 ```rust
 App::new(root_widget)
@@ -22,39 +18,35 @@ App::new(root_widget)
     .run();
 ```
 
-Then, the less glamorous part:
+## if you're making an application
 
-- Give interactive controls meaningful labels and stable IDs.
-- Make keyboard focus visible. People should not have to play hide and seek with it.
-- Keep the focus order logical.
-- Don't use colour, icons, animation, or position as the only way to communicate something.
-- Make inputs understandable and validation errors useful.
-- Respect reduced-motion preferences where your app provides animation controls.
-- Expose state and value changes to assistive technology.
+A few things are worth checking while building your UI:
 
-And no, adding a label to a widget does not magically make it accessible. Test what assistive technology actually receives.
+- Give controls useful labels and stable IDs.
+- Make sure keyboard focus is visible.
+- Keep the focus order sensible.
+- Don't rely on colour, icons, animation, or position alone to explain something.
+- Make input fields and validation errors understandable.
+- Respect reduced-motion preferences if your app has animations.
+- Make sure changes to values and state are exposed to assistive technology.
 
-## testing (the part people skip)
+Having a label doesn't automatically make a widget accessible. Check the accessibility tree and try using the app.
 
-Glacex has been tested with Orca and Accerciser on Linux. That's useful coverage. It does NOT prove that every widget works, or that Windows and macOS have equivalent support.
+## testing
 
-When testing your app, check that:
+Glacex has been tested with Orca and Accerciser on Linux. Testing on Linux doesn't tell us whether everything works on Windows or macOS, and it doesn't mean every widget is covered.
 
-- Controls appear in the accessibility tree with the right role and accessible name.
-- Every interactive control can be reached and operated with the keyboard.
-- Focus is visible and moves in a predictable order.
-- State and value changes are announced.
-- Text and focus indicators remain perceivable across themes and display settings.
+When testing, check that controls have the right role and name, that keyboard navigation works, and that focus and state changes are announced properly. Test on the platforms you actually support.
 
-Test on the platforms you ship. One successful Orca session is not a universal accessibility certification. Would be convenient, though.
+This documentation does not claim WCAG conformance.
 
-## found a problem?
+## reporting a problem
 
-Open an [issue](https://github.com/artemtsitronov/glacex/issues) and include:
+Please [open an issue](https://github.com/artemtsitronov/glacex/issues) with:
 
 - Your operating system and version.
-- Assistive technology and version, if applicable.
-- Glacex version or commit.
-- A small reproduction, what you expected, and what actually happened.
+- The assistive technology you're using, including its version.
+- Your Glacex version or commit.
+- Steps to reproduce the problem and what you expected to happen.
 
-Leave personal or sensitive information out of public reports. If the issue is also a security vulnerability, follow [SECURITY.md](SECURITY.md) and report it privately.
+Don't include private or sensitive information in the issue. For security problems, use the private reporting process in [SECURITY.md](SECURITY.md).
