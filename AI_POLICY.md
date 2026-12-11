@@ -1,42 +1,45 @@
-# AI code policy
+# ai code policy
 
-Glacex accepts human-written code. Code written by a generative AI does not qualify, even if you gave it a clever prompt, changed the variable names, and asked it to sound confident.
+This one's pretty straightforward: **Glacex accepts human-written code only.**
 
-This is a project rule, not a debate about whether a particular model is impressive.
+Don't submit code generated or substantially written by AI. Not as a PR, not hidden in a giant refactor, not with the variable names changed and a little hat on it.
 
-## The rule
+This is a project rule. It isn't an invitation to spend 40 comments arguing about whether your favourite model is different.
 
-**Do not submit AI-generated code to Glacex.**
+## what counts?
 
-That includes code generated or substantially authored by:
+Don't submit code generated or substantially authored by:
 
-- Chatbots and coding agents.
-- AI-powered code completion when you accept generated code as the implementation.
+- Chatbots.
+- Coding agents.
+- AI code completion when you accept the generated suggestion as the implementation.
 - Automated agents that inspect the repository and produce patches.
 - Tools that generate tests, examples, scripts, or build configuration.
 
-Changing names, rearranging functions, or running a formatter over generated code does not turn it into human-written code. A fresh coat of paint is still the same car.
+Changing variable names doesn't make generated code yours. Neither does moving a few functions around, running rustfmt, or asking another model to rewrite it. The code didn't magically become human-written. Sorry.
 
-## What is allowed
+This applies to source code, tests, examples, scripts, and build configuration.
 
-Normal development tools are fine:
+## what is fine?
+
+Normal development tools are fine. We're not asking you to write Rust in a cave with a sharpened stick.
 
 - Compilers and compiler diagnostics.
 - Formatters such as `rustfmt`.
 - Linters such as Clippy.
 - Language servers, static analysis, and debuggers.
-- Search, documentation, and ordinary editor features that do not generate the submitted implementation.
+- Search, documentation, and editor features that don't generate the implementation you submit.
 
-The distinction is straightforward: tools that help you inspect and validate your work are fine. Tools that write the work for you are not.
+The difference is simple: tools that help you inspect, understand, and check your own work are fine. Tools that write the work for you aren't.
 
-## What contributors are responsible for
+## what we expect
 
-Write the implementation yourself. You must understand the design, the trade-offs, and the code you submit. If you cannot explain why a line exists, it probably should not be in the patch.
+Write the implementation yourself. Understand the design, the trade-offs, and the code you're submitting. You should be able to explain why it exists and what it does without asking the chatbot that wrote it. Yes, really.
 
-If a pull request contains AI-generated code, it will be closed. Do not try to disguise generated work or make the reviewer play detective.
+If a PR contains AI-generated code, it will be closed rather than merged. Don't try to disguise generated work or make the maintainer play detective. Nobody has time for that.
 
-## Why this policy exists
+## why?
 
-Glacex wants contributions that their authors understand and can maintain. A patch is not useful merely because it compiles on the first try. It has to fit the project, survive review, and make sense six months later when nobody remembers the prompt.
+We want contributions their authors understand and can maintain. Code isn't good just because it compiles. It has to fit the project, survive review, and still make sense six months later when nobody remembers the prompt.
 
-Questions about whether a tool crosses this line? Ask before submitting the patch.
+If you're unsure whether a tool crosses the line, ask before submitting. Much easier than having the PR closed and then being surprised about it.
