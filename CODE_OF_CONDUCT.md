@@ -1,14 +1,14 @@
 # Code of conduct
 
-Technical disagreements are normal. Making them personal is not useful.
+Argue about the code. Do not turn a pull request into a personality test.
 
-Glacex is a project for people with different backgrounds, abilities, identities, and levels of experience. Everyone participating in its spaces is expected to help keep them respectful and usable.
+Glacex is for people with different backgrounds, abilities, identities, and levels of experience. Everyone participating in project spaces is expected to help keep them respectful and usable.
 
 ## Expected behaviour
 
 - Be direct without being hostile.
 - Criticise code, ideas, and decisions. Do not attack the person who made them.
-- Explain technical objections with evidence when possible.
+- Bring technical evidence when you disagree.
 - Accept that a review can reject a patch without rejecting its author.
 - Be patient with questions and first-time contributors.
 - Own mistakes and correct them.
@@ -23,6 +23,8 @@ You do not have to agree with everyone. You do have to behave like someone other
 - Publishing private information without permission.
 - Trolling, deliberate disruption, or sustained bad-faith arguments.
 - Retaliation against someone who reports a concern.
+
+Being technically right does not give anyone a free pass to be cruel. It is possible to explain a bug without acting like one.
 
 ## Where this applies
 
