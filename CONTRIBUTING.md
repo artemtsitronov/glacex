@@ -1,16 +1,16 @@
 # contributing
 
-Thanks for taking an interest in Glacex.
+Found a bug or want to improve something? Contributions are welcome.
 
-You don't need to ask before fixing a typo or reporting a bug. For bigger changes, it's a good idea to open an issue or discussion first so we can talk about the approach before you spend time writing code.
+You can report a bug or fix a typo without asking first. For bigger changes, open an issue or discussion before starting work. It helps avoid spending time on a change that doesn't fit the project.
 
 ## getting started
 
-1. Check the existing issues and pull requests. The same thing might already be in progress.
-2. Fork the repository and make a branch from `main`.
+1. Check open issues and pull requests first.
+2. Fork the repo and create a branch from `main`.
 3. Use Rust 1.88 or newer (edition 2024).
 
-## building and testing
+## build and test
 
 Before opening a PR, run:
 
@@ -21,36 +21,34 @@ cargo clippy --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
 ```
 
-If something fails, try to fix it before sending the PR. If you can't run a command on your system, mention that in the PR and include the output. Please don't say tests passed if you didn't run them.
+If a command fails, try to fix it. If you can't run one, say so in the PR and include the output. Don't say the tests passed if you didn't run them.
 
 ## making changes
 
-Try to keep each PR about one thing. It makes the review easier and makes it easier to work out what went wrong if something breaks.
-
-A few other things:
+Keep PRs focused. One change at a time is easier to review and debug.
 
 - Follow the style already used in the project.
 - Add tests for bug fixes and behaviour changes.
 - Add rustdoc comments for new public APIs.
-- Update examples or docs if the change affects them.
-- Don't add a dependency without a good reason.
+- Update examples and docs when needed.
+- Don't add dependencies without a good reason.
 - Mention breaking changes in the PR.
 
-## opening a pull request
+## opening a PR
 
-Explain what you changed, why you changed it, and how you tested it. If there are limitations or things you couldn't test, mention those too.
+Say what changed, why, and how you tested it. Mention anything you couldn't test.
 
-Commit messages like `fix:`, `feat:`, `refactor:`, `docs:`, and `chore:` are fine.
+Conventional commit prefixes like `fix:`, `feat:`, `refactor:`, `docs:`, and `chore:` are fine.
 
 ## reporting bugs
 
-Open an [issue](https://github.com/artemtsitronov/glacex/issues). Include your Glacex version or commit, operating system, GPU and driver, Rust version, and steps to reproduce the problem.
+[Open an issue](https://github.com/artemtsitronov/glacex/issues). Include your Glacex version or commit, OS, GPU and driver, Rust version, and steps to reproduce the problem.
 
-Logs are useful. A small example that reproduces the bug is even better. Try to include what you expected to happen and what happened instead.
+Logs help. A small reproduction helps even more. Say what you expected and what happened instead.
 
-## a few project policies
+## project policies
 
-- [AI code policy](AI_POLICY.md)
+- [AI policy](AI_POLICY.md)
 - [Code of Conduct](CODE_OF_CONDUCT.md)
 - [Security](SECURITY.md)
 - [Accessibility](ACCESSIBILITY.md)
