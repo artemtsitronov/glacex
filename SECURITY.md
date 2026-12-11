@@ -1,6 +1,6 @@
 # Security policy
 
-Security bugs are bugs with a worse blast radius. Please report them privately.
+Found a security bug? Keep the details out of public issues. We like bug reports; we like surprise exploit write-ups considerably less.
 
 ## Supported versions
 
@@ -19,6 +19,6 @@ Email **artemtsitronov@gmail.com** with:
 
 Do not attach credentials, private user data, or live secrets. A minimal reproduction is useful; somebody else's private data is not.
 
-The maintainer will acknowledge the report, investigate it, and coordinate a fix and disclosure with the reporter. Please give that process time to work before publishing details.
+The maintainer will acknowledge the report, investigate it, and coordinate a fix and disclosure with the reporter. Give that process time to work before publishing details.
 
-If you are unsure whether something is security-sensitive, report it privately first. Better a quiet email than a public exploit tutorial.
+Not sure whether it is security-sensitive? Report it privately first. A quiet email is easier to handle than an exploit in the issue tracker.
