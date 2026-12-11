@@ -1,62 +1,74 @@
 # Contributing to Glacex
 
-Thanks for wanting to help out with Glacex!
+Glacex is built in the open. Bug reports, useful tests, documentation fixes, and carefully considered code are welcome.
 
-## Getting Started
+A small, correct patch beats a large patch nobody can explain.
 
-1. Fork the repo and clone it.
-2. Make sure you have Rust 1.88 or newer (2024 edition).
-3. Run `cargo check` and make sure it builds.
+## Before you start
 
-## Development Workflow
+1. Check existing issues and pull requests so work is not duplicated.
+2. For a substantial change, open an issue or discussion first.
+3. Fork the repository and create a branch from `main`.
+4. Use Rust 1.88 or newer (2024 edition).
 
-### Code Style
+## Build and test
 
-- Run `cargo fmt --all` before you commit.
-- Run `cargo clippy --all-targets --all-features -- -D warnings` and fix whatever it complains about.
-- Just write normal Rust with the usual naming.
-
-### Building & Testing
+Run these before opening a pull request:
 
 ```sh
-cargo fmt --all
+cargo fmt --all -- --check
 cargo check --workspace
 cargo clippy --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
 ```
 
-All of these need to pass before you open a pull request.
+Fix warnings; do not silence them just to get a green check. If a command cannot run on your platform, say so and include the relevant output.
 
-### Commit Messages
+## Code changes
 
-Write commit messages that actually say what changed. Start them with `fix:`, `feat:`, `refactor:`, `docs:` or `chore:`.
+- Keep the patch focused. Unrelated cleanup makes review harder.
+- Follow the existing Rust style and naming.
+- Add tests for behaviour changes and bug fixes.
+- Add rustdoc comments for new public APIs.
+- Update examples and documentation when behaviour or APIs change.
+- Avoid adding dependencies unless they solve a real problem.
+- Explain breaking changes clearly.
 
-## Pull Requests
+## Pull requests
 
-1. Make a new branch off `main`.
-2. Keep each PR about one thing.
-3. Add rustdoc comments to any new public API.
-4. If you can, add an example or a test for new stuff.
-5. If you break the API, say so in the PR description.
+A useful pull request explains:
 
-## Reporting Issues
+- What changed.
+- Why the change is needed.
+- How it was tested.
+- Any platform-specific limitations or trade-offs.
 
-Open an issue on GitHub. Tell us how to reproduce it, what you expected and what actually happened, and what you're running it on (OS, GPU and Rust version).
+Keep one logical change per pull request. Make the diff easy to review. If the reviewer has to reverse-engineer the intention, the description needs work.
+
+Use a clear commit subject, such as `fix:`, `feat:`, `refactor:`, `docs:`, or `chore:`.
+
+## Reporting bugs
+
+Open an [issue](https://github.com/artemtsitronov/glacex/issues). Include the Glacex version or commit, operating system, GPU and driver, Rust version, steps to reproduce, and what you expected to happen.
+
+A short reproducer is worth ten paragraphs of guesswork.
+
+## AI-generated code
+
+**Glacex accepts human-written code only. Do not submit code generated or authored by generative AI.**
+
+This includes code produced by chatbots, coding agents, automated patch generators, or AI autocomplete when the generated suggestion is accepted as the implementation. Renaming variables or lightly editing generated code does not make it human-written.
+
+Write the implementation yourself. You must be able to explain every line and take responsibility for its behaviour. If a contribution contains AI-generated code, it will be closed rather than merged.
+
+This rule applies to source code, tests, examples, scripts, and build configuration. It does not prohibit ordinary non-generative tools such as formatters, linters, compilers, or language-server diagnostics.
+
+## Community policies
+
+- Read the [Code of Conduct](CODE_OF_CONDUCT.md).
+- Report security vulnerabilities privately using [SECURITY.md](SECURITY.md).
+- Read [ACCESSIBILITY.md](ACCESSIBILITY.md) for the current accessibility support and testing guidance.
 
 ## License
 
-If you contribute, your code goes under the MIT License like the rest of the project.
-
-## Community Policies
-
-Please read the [Code of Conduct](CODE_OF_CONDUCT.md). Security vulnerabilities should be reported privately using the process in [SECURITY.md](SECURITY.md). Accessibility implementation and testing guidance is in [ACCESSIBILITY.md](ACCESSIBILITY.md).
-
-## AI Policy
-
-AI tools (ChatGPT, Codex, Claude, ...) may be used as a **tool** and not as a replacement for human-written code (no vibecoding).
-
-1. **You're responsible for it.** You must know what the LLM wrote, review it, and test it.
-2. **Disclose it.** Be transparent about it. If you used AI, please tell us what you wrote, and explain it.
-3. **No major AI contributions.** DON'T. VIBE. CODE. I (Artem Tsitronov) would prefer to see bad, honest code rather than perfect AI code. You are allowed to use it for repetitive boring/annoying stuff.
-
-I myself use AI as a tool, but strictly as a tool. Please do the same.
+By contributing, you agree that your contributions are provided under the project's MIT License.
