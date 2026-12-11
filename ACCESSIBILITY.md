@@ -1,16 +1,19 @@
 # accessibility
 
-Glacex has some accessibility support through [AccessKit](https://accesskit.dev/). It's not finished yet, and support isn't the same on every platform. This page is what we know about it right now.
+Glacex has accessibility support through [AccessKit](https://accesskit.dev/).
 
-## current support
+It's not complete. Some widgets expose accessibility information, some don't, and platform support still needs work. So no, we're not going to claim that everything is accessible just because AccessKit is in the dependency tree.
 
-- Applications can turn accessibility on with `App::accessibility_enabled(true)`.
-- Built-in widgets expose roles and labels where those have been implemented.
-- AccessKit connects to the platform APIs: AT-SPI on Linux, UI Automation on Windows, and NSAccessibility on macOS.
+## what works
 
-Accessibility is off by default. An application has to enable it. It also needs to be tested with the screen reader or other assistive technology it intends to support.
+- Enable accessibility with `App::accessibility_enabled(true)`.
+- Built-in widgets expose roles and labels where implemented.
+- AccessKit handles the connection to native accessibility APIs:
+  - Linux: AT-SPI
+  - Windows: UI Automation
+  - macOS: NSAccessibility
 
-For example:
+Accessibility is off by default. Turn it on in your application:
 
 ```rust
 App::new(root_widget)
@@ -18,35 +21,43 @@ App::new(root_widget)
     .run();
 ```
 
-## if you're making an application
+That's the easy part. Making sure the UI actually works with assistive technology is the part that takes testing.
 
-A few things are worth checking while building your UI:
+## building your UI
 
-- Give controls useful labels and stable IDs.
-- Make sure keyboard focus is visible.
-- Keep the focus order sensible.
-- Don't rely on colour, icons, animation, or position alone to explain something.
-- Make input fields and validation errors understandable.
-- Respect reduced-motion preferences if your app has animations.
-- Make sure changes to values and state are exposed to assistive technology.
+A few things that are easy to forget:
 
-Having a label doesn't automatically make a widget accessible. Check the accessibility tree and try using the app.
+- Give controls meaningful labels. `button-1` isn't exactly helpful.
+- Keep keyboard focus visible. Focus that disappears is not a feature.
+- Make keyboard navigation predictable.
+- Don't communicate things through colour alone.
+- Give input fields and validation errors proper descriptions.
+- Respect reduced-motion preferences if your application uses animation.
+- Expose changes in values and state to assistive technology.
+
+And please don't assume that adding a label magically fixes everything. It doesn't. Check the accessibility tree and actually try the application.
 
 ## testing
 
-Glacex has been tested with Orca and Accerciser on Linux. Testing on Linux doesn't tell us whether everything works on Windows or macOS, and it doesn't mean every widget is covered.
+Glacex has been tested with Orca and Accerciser on Linux.
 
-When testing, check that controls have the right role and name, that keyboard navigation works, and that focus and state changes are announced properly. Test on the platforms you actually support.
+Windows and macOS still need their own testing. Linux working doesn't mean the other platforms work too. Computers are annoyingly good at being different.
 
-This documentation does not claim WCAG conformance.
+Also, not every widget has been tested. If something doesn't behave correctly, an issue is welcome.
 
-## reporting a problem
+This project does not currently claim WCAG conformance.
 
-Please [open an issue](https://github.com/artemtsitronov/glacex/issues) with:
+## found something broken?
+
+[Open an issue](https://github.com/artemtsitronov/glacex/issues).
+
+Include:
 
 - Your operating system and version.
-- The assistive technology you're using, including its version.
+- The screen reader or assistive technology you're using.
 - Your Glacex version or commit.
-- Steps to reproduce the problem and what you expected to happen.
+- What you were trying to do and what actually happened.
 
-Don't include private or sensitive information in the issue. For security problems, use the private reporting process in [SECURITY.md](SECURITY.md).
+A small reproduction helps a lot.
+
+Please don't include private or sensitive information. If the problem is security-related, use the private reporting process in [SECURITY.md](SECURITY.md).
