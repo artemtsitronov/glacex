@@ -12,7 +12,7 @@ use crate::input::Pointer;
 use crate::store::Store;
 use crate::text::TextMeasurer;
 use crate::widget::{LayoutContext, PaintContext, Widget};
-use crate::{Interaction, Theme};
+use crate::{FrameInfo, Interaction};
 
 const ROOT: Id = Id::new("root");
 
@@ -39,10 +39,8 @@ impl Engine {
         root: &dyn Widget,
         store: &RefCell<Store>,
         window: Size,
-        dt: f32,
-        scale_factor: f32,
         text: &mut dyn TextMeasurer,
-        theme: Theme,
+        frame_info: FrameInfo,
     ) -> FrameRequest {
         self.draw_queue.clear();
 
@@ -54,9 +52,7 @@ impl Engine {
             &self.mouse,
             &mut next_hit_map,
             &mut self.draw_queue,
-            dt,
-            scale_factor,
-            theme,
+            frame_info,
         );
 
         let area = Rect {
@@ -67,7 +63,7 @@ impl Engine {
             root,
             ROOT,
             area,
-            &mut LayoutContext::new(text, theme),
+            &mut LayoutContext::new(text, frame_info.theme),
             &mut paint_cx,
         );
 
@@ -104,6 +100,8 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Theme;
+    use crate::advanced::Capabilities;
     use crate::geometry::Constraints;
     use crate::input::Interaction;
     use crate::test_util::FakeText;
@@ -128,6 +126,8 @@ mod tests {
         }
     }
 
+    impl Capabilities for Spy {}
+
     /// Records the id the framework paints it under.
     struct IdSpy {
         explicit: Option<Id>,
@@ -141,6 +141,9 @@ mod tests {
         fn paint(&self, cx: &mut PaintContext<'_>, _rect: Rect) {
             self.seen.set(Some(cx.id()));
         }
+    }
+
+    impl Capabilities for IdSpy {
         fn explicit_id(&self) -> Option<Id> {
             self.explicit
         }
@@ -158,6 +161,8 @@ mod tests {
         }
     }
 
+    impl Capabilities for Writer {}
+
     const WINDOW: Size = Size {
         width: 50.0,
         height: 50.0,
@@ -173,12 +178,14 @@ mod tests {
         engine.begin_frame(store.get_mut());
         engine.paint_frame(
             spy,
-            &mut store,
+            &store,
             WINDOW,
-            0.016,
-            1.0,
             &mut FakeText::new(),
-            Theme::default(),
+            FrameInfo {
+                dt: 0.016,
+                scale_factor: 1.0,
+                theme: Theme::default(),
+            },
         );
     }
 
@@ -226,24 +233,28 @@ mod tests {
         engine.begin_frame(store.get_mut());
         let first = engine.paint_frame(
             &spy,
-            &mut store,
+            &store,
             WINDOW,
-            0.016,
-            1.0,
             &mut FakeText::new(),
-            Theme::default(),
+            FrameInfo {
+                dt: 0.016,
+                scale_factor: 1.0,
+                theme: Theme::default(),
+            },
         );
         assert!(first.wants_frame);
 
         engine.begin_frame(store.get_mut());
         let second = engine.paint_frame(
             &spy,
-            &mut store,
+            &store,
             WINDOW,
-            0.016,
-            1.0,
             &mut FakeText::new(),
-            Theme::default(),
+            FrameInfo {
+                dt: 0.016,
+                scale_factor: 1.0,
+                theme: Theme::default(),
+            },
         );
         assert!(!second.wants_frame);
     }
@@ -258,10 +269,12 @@ mod tests {
             &Writer,
             &store,
             WINDOW,
-            0.016,
-            1.0,
             &mut FakeText::new(),
-            Theme::default(),
+            FrameInfo {
+                dt: 0.016,
+                scale_factor: 1.0,
+                theme: Theme::default(),
+            },
         );
 
         assert_eq!(store.borrow_mut().get::<i32>(ROOT), Some(&mut 7));
@@ -283,10 +296,12 @@ mod tests {
                 root,
                 &store,
                 WINDOW,
-                0.016,
-                1.0,
                 &mut FakeText::new(),
-                Theme::default(),
+                FrameInfo {
+                    dt: 0.016,
+                    scale_factor: 1.0,
+                    theme: Theme::default(),
+                },
             );
         }
 
@@ -310,10 +325,12 @@ mod tests {
             &plain,
             &store,
             WINDOW,
-            0.016,
-            1.0,
             &mut FakeText::new(),
-            Theme::default(),
+            FrameInfo {
+                dt: 0.016,
+                scale_factor: 1.0,
+                theme: Theme::default(),
+            },
         );
         assert_eq!(seen.get(), Some(ROOT));
 
@@ -326,10 +343,12 @@ mod tests {
             &named,
             &store,
             WINDOW,
-            0.016,
-            1.0,
             &mut FakeText::new(),
-            Theme::default(),
+            FrameInfo {
+                dt: 0.016,
+                scale_factor: 1.0,
+                theme: Theme::default(),
+            },
         );
         assert_eq!(seen.get(), Some(Id::new("x")));
     }
@@ -347,10 +366,12 @@ mod tests {
             &named,
             &store,
             WINDOW,
-            0.0,
-            1.0,
             &mut FakeText::new(),
-            Theme::default(),
+            FrameInfo {
+                dt: 0.0,
+                scale_factor: 1.0,
+                theme: Theme::default(),
+            },
         );
         engine.begin_frame(&mut store.borrow_mut());
 

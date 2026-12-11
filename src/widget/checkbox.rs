@@ -1,32 +1,30 @@
 use super::{LayoutContext, PaintContext, Widget};
-use crate::Theme;
+use crate::advanced::{Changed, State, Style, StyleMask, Widget as WidgetDerive};
 use crate::animation::{Fade, Motion};
 use crate::draw_queue::ShapeElement;
-use crate::geometry::{Constraints, MeasurablePath, Point, Rect, Size, snap_to_device_pixel};
-use crate::id::{Id, IntoId};
+use crate::geometry::{Constraints, MeasurablePath, Rect, Size, snap_to_device_pixel};
+use crate::id::Id;
 use crate::style::{Border, Fill, ShadowStyle, StateWeights, Stateful};
+use crate::{LayoutProps, Theme};
 
-const MIN_PRESS_SECONDS: f32 = 0.08;
+#[derive(State, Debug, Clone)]
+pub struct CheckboxState {
+    checked: bool,
+    changed: Changed,
+}
 
-#[derive(Debug, Clone)]
-struct CheckboxState {
+pub(crate) struct CheckboxAnim {
     hover: Fade,
     check: Fade,
-    checked: bool,
 }
 
-impl CheckboxState {
-    fn checked(&self) -> bool {
-        self.checked
-    }
-}
-
-#[derive(Debug, Clone)]
+#[derive(Style, Debug, Clone)]
 pub struct CheckboxStyle {
     fill: Stateful<Fill>,
     border: Stateful<Border>,
     shadow: Stateful<Option<ShadowStyle>>,
     offset: Stateful<[f32; 2]>,
+    set: StyleMask,
 }
 
 impl CheckboxStyle {
@@ -44,64 +42,39 @@ impl CheckboxStyle {
                 .selected_hovered(Border::new(w, t.border_strong_hover)),
             shadow: Stateful::new(Some(t.shadow_xs())),
             offset: Stateful::new([0.0, 0.0]).pressed([0.0, 2.0]),
+            set: StyleMask::NONE,
         }
     }
-
-    pub fn fill(mut self, fill: impl Into<Stateful<Fill>>) -> Self {
-        self.fill = fill.into();
-        self
-    }
-
-    pub fn border(mut self, border: impl Into<Stateful<Border>>) -> Self {
-        self.border = border.into();
-        self
-    }
-    pub fn shadow(mut self, shadow: impl Into<Stateful<Option<ShadowStyle>>>) -> Self {
-        self.shadow = shadow.into();
-        self
-    }
-
-    pub fn offset(mut self, offset: impl Into<Stateful<[f32; 2]>>) -> Self {
-        self.offset = offset.into();
-        self
-    }
 }
 
-impl Default for CheckboxStyle {
-    fn default() -> Self {
-        Self::from_theme(Theme::default())
-    }
-}
-
+#[derive(WidgetDerive)]
+#[widget(focusable)]
 pub struct Checkbox {
     id: Option<Id>,
-    style: Option<CheckboxStyle>, // if None, use the current theme
+    disabled: bool,
+    layout: LayoutProps,
+    style: CheckboxStyle,
+    default_checked: bool,
 }
 
 impl Checkbox {
     pub fn new() -> Self {
         Checkbox {
             id: None,
-            style: None,
+            disabled: false,
+            layout: LayoutProps::default(),
+            style: CheckboxStyle::new(),
+            default_checked: false,
         }
     }
 
-    pub fn id(mut self, id: impl IntoId) -> Self {
-        self.id = Some(id.into_id());
-        self
-    }
-
-    pub fn style(mut self, style: CheckboxStyle) -> Self {
-        self.style = Some(style);
+    pub fn default_checked(mut self, value: bool) -> Self {
+        self.default_checked = value;
         self
     }
 }
 
 impl Widget for Checkbox {
-    fn explicit_id(&self) -> Option<Id> {
-        self.id
-    }
-
     fn measure(&self, cx: &mut LayoutContext, constraints: Constraints) -> Size {
         let m = cx.theme().metrics;
 
@@ -113,34 +86,31 @@ impl Widget for Checkbox {
 
     fn paint(&self, cx: &mut PaintContext<'_>, rect: Rect) {
         let t = cx.theme();
-        let themed;
-        let style = match &self.style {
-            Some(style) => style,
-            None => {
-                themed = CheckboxStyle::from_theme(t);
-                &themed
-            }
-        };
+        let style = self.style.clone().merge_onto(CheckboxStyle::from_theme(t));
 
         let interaction = cx.interaction(rect);
 
         let dt = cx.dt();
         let scale = cx.scale_factor();
-        let state = cx.state_or_init(|| CheckboxState {
+        let default_checked = self.default_checked;
+        let checked = {
+            let state = cx.state_or_init(|| CheckboxState {
+                checked: default_checked,
+                changed: Changed::default(),
+            });
+            if interaction.clicked() {
+                state.set_checked(!state.checked()); // marks changed, so the app can notice
+            }
+            state.checked()
+        };
+
+        let anim = cx.state_or_init(|| CheckboxAnim {
             hover: Fade::default(),
-            check: Fade::holding(MIN_PRESS_SECONDS),
-            checked: false,
+            check: Fade::default(),
         });
-        let hover_t = state
-            .hover
-            .update(interaction.hovered(), dt, Motion::SNAPPY);
-        let check_t = state.check.update(state.checked, dt, Motion::SNAPPY);
-
-        if interaction.clicked() {
-            state.checked = !state.checked;
-        }
-
-        let settled = state.hover.is_settled() && state.check.is_settled();
+        let hover_t = anim.hover.update(interaction.hovered(), dt, Motion::SNAPPY);
+        let check_t = anim.check.update(checked, dt, Motion::SNAPPY);
+        let settled = anim.hover.is_settled() && anim.check.is_settled();
         if !settled {
             cx.request_frame();
         }

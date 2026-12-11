@@ -6,7 +6,7 @@ mod label;
 mod row;
 
 pub use button::{Button, ButtonStyle};
-pub use checkbox::Checkbox;
+pub use checkbox::{Checkbox, CheckboxState, CheckboxStyle};
 pub use column::Column;
 pub use label::Label;
 pub use row::Row;
@@ -14,13 +14,13 @@ pub use row::Row;
 use std::time::Duration;
 
 use crate::Theme;
+use crate::advanced::Capabilities;
 use crate::draw_queue::{DrawElement, DrawQueue, Layer, ShapeElement, TextElement};
 use crate::geometry::{Constraints, Rect, Size};
 use crate::id::Id;
 use crate::input::HitMap;
 use crate::input::Mouse;
 use crate::input::{Interaction, Pointer};
-use crate::layout::LayoutProps;
 use crate::store::Store;
 use crate::text::{TextMeasurer, TextStyle};
 
@@ -50,6 +50,13 @@ impl<'a> LayoutContext<'a> {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct FrameInfo {
+    pub(crate) dt: f32,
+    pub(crate) scale_factor: f32,
+    pub(crate) theme: Theme,
+}
+
 pub struct PaintContext<'a> {
     store: &'a mut Store,
     pointer: &'a Pointer,
@@ -57,12 +64,10 @@ pub struct PaintContext<'a> {
     hit_map: &'a mut HitMap,
     draw_queue: &'a mut DrawQueue,
     id: Id,
-    dt: f32,
+    frame_info: FrameInfo,
     pub(crate) wants_frame: bool,
     pub(crate) wake_after: Option<Duration>,
     child_offset: [f32; 2],
-    scale_factor: f32,
-    theme: Theme,
 }
 
 impl<'a> PaintContext<'a> {
@@ -72,9 +77,7 @@ impl<'a> PaintContext<'a> {
         mouse: &'a Mouse,
         hit_map: &'a mut HitMap,
         draw_queue: &'a mut DrawQueue,
-        dt: f32,
-        scale_factor: f32,
-        theme: Theme,
+        frame_info: FrameInfo,
     ) -> Self {
         PaintContext {
             store,
@@ -83,17 +86,15 @@ impl<'a> PaintContext<'a> {
             hit_map,
             draw_queue,
             id: Id::new(""),
-            dt,
-            scale_factor,
             wants_frame: false,
             wake_after: None,
             child_offset: [0.0, 0.0],
-            theme,
+            frame_info,
         }
     }
 
     pub fn theme(&self) -> Theme {
-        self.theme
+        self.frame_info.theme
     }
 
     pub(crate) fn set_id(&mut self, id: Id) {
@@ -112,7 +113,7 @@ impl<'a> PaintContext<'a> {
     }
 
     pub fn scale_factor(&self) -> f32 {
-        self.scale_factor
+        self.frame_info.scale_factor
     }
 
     /// This widget's state, created with `init` if absent
@@ -126,7 +127,7 @@ impl<'a> PaintContext<'a> {
     }
 
     pub fn dt(&self) -> f32 {
-        self.dt
+        self.frame_info.dt
     }
 
     /// Paint again next frame (ex. animations)
@@ -161,11 +162,7 @@ impl<'a> PaintContext<'a> {
 /// Passed to `accessibility`.
 pub struct AccessibilityContext {}
 
-pub trait Widget {
-    /// The id the app gave this widget with `.id(..)`, if any
-    fn explicit_id(&self) -> Option<Id> {
-        None
-    }
+pub trait Widget: Capabilities {
     /// Size
     fn measure(&self, cx: &mut LayoutContext, constraints: Constraints) -> Size;
 
@@ -185,11 +182,6 @@ pub trait Widget {
 
     /// Description to screen readers (opt)
     fn accessibility(&self, _cx: &mut AccessibilityContext) {}
-
-    /// Layout setting the parent reads
-    fn layout_props(&self) -> LayoutProps {
-        LayoutProps::default()
-    }
 }
 
 #[cfg(test)]
@@ -209,9 +201,11 @@ mod tests {
             &mouse,
             &mut hit_map,
             &mut draw_queue,
-            0.016,
-            1.0,
-            Theme::default(),
+            FrameInfo {
+                dt: 0.016,
+                scale_factor: 1.0,
+                theme: Theme::default(),
+            },
         );
 
         cx.request_frame_in(Duration::from_millis(500));

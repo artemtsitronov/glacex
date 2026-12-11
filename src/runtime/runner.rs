@@ -11,7 +11,7 @@ use super::engine::Engine;
 use crate::error::Error;
 use crate::geometry::{Point, Size};
 use crate::render::Painter;
-use crate::{App, Ui};
+use crate::{App, FrameInfo, Ui};
 
 struct Runner<A: App> {
     app: A,
@@ -107,10 +107,12 @@ impl<A: App> ApplicationHandler for Runner<A> {
                 &root,
                 &self.ui.store,
                 logical_size(&window),
-                0.0,
-                scale_factor,
                 &mut painter,
-                self.ui.theme(),
+                FrameInfo {
+                    dt: 0.0,
+                    scale_factor,
+                    theme: self.ui.theme(),
+                },
             );
         }
         self.painter = Some(painter);
@@ -120,10 +122,10 @@ impl<A: App> ApplicationHandler for Runner<A> {
     }
 
     fn new_events(&mut self, _event_loop: &ActiveEventLoop, cause: StartCause) {
-        if matches!(cause, StartCause::ResumeTimeReached { .. }) {
-            if let Some(window) = &self.window {
-                window.request_redraw();
-            }
+        if matches!(cause, StartCause::ResumeTimeReached { .. })
+            && let Some(window) = &self.window
+        {
+            window.request_redraw();
         }
     }
 
@@ -175,10 +177,11 @@ impl<A: App> ApplicationHandler for Runner<A> {
                 window.request_redraw();
             }
             WindowEvent::Resized(size) => {
-                if size.width > 0 && size.height > 0 {
-                    if let Some(painter) = &mut self.painter {
-                        painter.resize(size.width, size.height);
-                    }
+                if size.width > 0
+                    && size.height > 0
+                    && let Some(painter) = &mut self.painter
+                {
+                    painter.resize(size.width, size.height);
                 }
                 window.request_redraw();
             }
@@ -207,20 +210,22 @@ impl<A: App> ApplicationHandler for Runner<A> {
                         &root,
                         &self.ui.store,
                         logical_size(&window),
-                        dt,
-                        scale_factor,
                         painter,
-                        self.ui.theme(),
+                        FrameInfo {
+                            dt,
+                            scale_factor,
+                            theme: self.ui.theme(),
+                        },
                     )
                 };
                 self.continuing = request.wants_frame;
                 painter.draw(self.engine.draw_queue());
                 painter.present();
                 let requests = std::mem::take(&mut self.ui.output);
-                if let Some(title) = requests.title {
-                    if window.title() != title {
-                        window.set_title(&title);
-                    }
+                if let Some(title) = requests.title
+                    && window.title() != title
+                {
+                    window.set_title(&title);
                 }
                 if let Some([width, height]) = requests.size {
                     let _ = window.request_inner_size(LogicalSize::new(width, height));

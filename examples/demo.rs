@@ -1,4 +1,3 @@
-use accesskit::Role::CheckBox;
 use glacex::{Align, App, Button, Checkbox, Column, Interaction, Justify, Row, Theme, Ui, Widget};
 
 struct Demo {

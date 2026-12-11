@@ -3,8 +3,10 @@ use crate::geometry::{Constraints, Rect, Size};
 use crate::layout::LayoutProps;
 use crate::layout::{Align, Justify};
 use crate::widget::{LayoutContext, PaintContext, Widget};
-use crate::{Id, IntoId, Metrics};
+use crate::advanced::Widget as WidgetDerive;
+use crate::{Id, Metrics};
 
+#[derive(WidgetDerive)]
 pub struct Row {
     id: Option<Id>,
     children: Vec<Box<dyn Widget>>,
@@ -30,11 +32,6 @@ impl Default for Row {
 impl Row {
     pub fn new() -> Row {
         Row::default()
-    }
-
-    pub fn id(mut self, id: impl IntoId) -> Self {
-        self.id = Some(id.into_id());
-        self
     }
 
     pub fn children<W: Widget + 'static>(mut self, children: impl IntoIterator<Item = W>) -> Self {
@@ -73,10 +70,6 @@ impl Widget for Row {
 
     fn children(&self) -> &[Box<dyn Widget>] {
         &self.children
-    }
-
-    fn layout_props(&self) -> LayoutProps {
-        self.layout.clone()
     }
 
     fn arrange(&self, cx: &mut LayoutContext, rect: Rect) -> Vec<Rect> {

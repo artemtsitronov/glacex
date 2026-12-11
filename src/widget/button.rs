@@ -1,10 +1,11 @@
 use super::{LayoutContext, PaintContext, Widget};
 use crate::Theme;
+use crate::advanced::{LayoutProps, Stateful, Style, StyleMask, Widget as WidgetDerive};
 use crate::animation::{Fade, Motion};
 use crate::draw_queue::ShapeElement;
 use crate::geometry::{Constraints, MeasurablePath, Point, Rect, Size, snap_to_device_pixel};
-use crate::id::{Id, IntoId};
-use crate::style::{Border, Fill, ShadowStyle, StateWeights, Stateful};
+use crate::id::Id;
+use crate::style::{Border, Fill, ShadowStyle, StateWeights};
 
 const MIN_PRESS_SECONDS: f32 = 0.08;
 
@@ -14,12 +15,13 @@ struct ButtonState {
     press: Fade,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Style, Debug, Clone)]
 pub struct ButtonStyle {
     fill: Stateful<Fill>,
     border: Stateful<Border>,
     shadow: Stateful<Option<ShadowStyle>>,
     offset: Stateful<[f32; 2]>,
+    set: StyleMask,
 }
 
 impl ButtonStyle {
@@ -33,38 +35,18 @@ impl ButtonStyle {
                 .pressed(Border::new(t.metrics.border_width, t.border_strong)),
             shadow: Stateful::new(Some(t.shadow_xs())),
             offset: Stateful::new([0.0, 0.0]).pressed([0.0, 2.0]),
+            set: StyleMask::NONE,
         }
     }
-
-    pub fn fill(mut self, fill: impl Into<Stateful<Fill>>) -> Self {
-        self.fill = fill.into();
-        self
-    }
-
-    pub fn border(mut self, border: impl Into<Stateful<Border>>) -> Self {
-        self.border = border.into();
-        self
-    }
-    pub fn shadow(mut self, shadow: impl Into<Stateful<Option<ShadowStyle>>>) -> Self {
-        self.shadow = shadow.into();
-        self
-    }
-
-    pub fn offset(mut self, offset: impl Into<Stateful<[f32; 2]>>) -> Self {
-        self.offset = offset.into();
-        self
-    }
 }
 
-impl Default for ButtonStyle {
-    fn default() -> Self {
-        Self::from_theme(Theme::default())
-    }
-}
-
+#[derive(WidgetDerive)]
+#[widget(focusable)]
 pub struct Button {
     id: Option<Id>,
-    style: Option<ButtonStyle>,     // if None, use the current theme
+    disabled: bool,
+    layout: LayoutProps,
+    style: ButtonStyle,
     children: Vec<Box<dyn Widget>>, // always exactly one
 }
 
@@ -72,27 +54,15 @@ impl Button {
     pub fn new(content: impl Widget + 'static) -> Self {
         Button {
             id: None,
-            style: None,
+            disabled: false,
+            layout: LayoutProps::default(),
+            style: ButtonStyle::new(),
             children: vec![Box::new(content)],
         }
-    }
-
-    pub fn id(mut self, id: impl IntoId) -> Self {
-        self.id = Some(id.into_id());
-        self
-    }
-
-    pub fn style(mut self, style: ButtonStyle) -> Self {
-        self.style = Some(style);
-        self
     }
 }
 
 impl Widget for Button {
-    fn explicit_id(&self) -> Option<Id> {
-        self.id
-    }
-
     fn measure(&self, cx: &mut LayoutContext, constraints: Constraints) -> Size {
         let m = cx.theme().metrics;
 
@@ -105,14 +75,7 @@ impl Widget for Button {
 
     fn paint(&self, cx: &mut PaintContext<'_>, rect: Rect) {
         let t = cx.theme();
-        let themed;
-        let style = match &self.style {
-            Some(style) => style,
-            None => {
-                themed = ButtonStyle::from_theme(t);
-                &themed
-            }
-        };
+        let style = self.style.clone().merge_onto(ButtonStyle::from_theme(t));
 
         let interaction = cx.interaction(rect);
 

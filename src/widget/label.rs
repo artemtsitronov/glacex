@@ -1,30 +1,31 @@
 use super::{LayoutContext, PaintContext, Widget};
 use crate::Theme;
+use crate::advanced::{Capabilities, LayoutProps, Widget as WidgetDerive};
 use crate::draw_queue::TextElement;
 use crate::geometry::{Constraints, Rect, Size};
+use crate::id::Id;
 use crate::text::TextStyle;
 
 fn resolve(style: Option<TextStyle>, theme: Theme) -> TextStyle {
     style.unwrap_or(theme.typography.label)
 }
 
-/// A single line text widget
+#[derive(WidgetDerive)]
 pub struct Label {
+    id: Option<Id>,
+    layout: LayoutProps,
     text: String,
-    style: Option<TextStyle>, // if None, use the theme
+    style: Option<TextStyle>,
 }
 
 impl Label {
     pub fn new(text: impl Into<String>) -> Self {
         Label {
+            id: None,
+            layout: LayoutProps::default(),
             text: text.into(),
             style: None,
         }
-    }
-
-    pub fn style(mut self, style: TextStyle) -> Self {
-        self.style = Some(style);
-        self
     }
 }
 
@@ -38,6 +39,8 @@ impl Widget for Label {
     }
 }
 
+impl Capabilities for &'static str {}
+
 impl Widget for &'static str {
     fn measure(&self, cx: &mut LayoutContext<'_>, constraints: Constraints) -> Size {
         measure_line(cx, self, None, constraints)
@@ -47,6 +50,8 @@ impl Widget for &'static str {
         paint_line(cx, self, None, rect);
     }
 }
+
+impl Capabilities for String {}
 
 impl Widget for String {
     fn measure(&self, cx: &mut LayoutContext<'_>, constraints: Constraints) -> Size {

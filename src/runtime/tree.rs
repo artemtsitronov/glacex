@@ -1,7 +1,5 @@
-use crate::Interaction;
 use crate::geometry::{Point, Rect, snap_rect_to_device_pixels};
 use crate::id::Id;
-use crate::store::Store;
 use crate::widget::{LayoutContext, PaintContext, Widget};
 
 /// Paints widget and eveyrthing below it. Parents are painted before children
@@ -45,22 +43,10 @@ pub(crate) fn paint_tree(
     }
 }
 
-/// Registers what the app can look up by name, without layout or painting.
-pub(crate) fn declare_tree(widget: &dyn Widget, id: Id, store: &mut Store) {
-    let explicit = widget.explicit_id();
-    let id = explicit.unwrap_or(id);
-    if explicit.is_some() {
-        store.get_or_insert_with(id, Interaction::default);
-    }
-    for (index, child) in widget.children().iter().enumerate() {
-        declare_tree(child.as_ref(), id.child(index), store);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Theme;
+    use crate::advanced::Capabilities;
     use crate::draw_queue::DrawQueue;
     use crate::geometry::{Constraints, Size};
     use crate::input::{HitMap, Mouse, Pointer};
@@ -69,6 +55,7 @@ mod tests {
     use crate::test_util::{FakeText, rect};
     use crate::widget::Column;
     use crate::widget::Row;
+    use crate::{FrameInfo, Theme};
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -87,6 +74,8 @@ mod tests {
             self.log.borrow_mut().push((cx.id(), rect));
         }
     }
+
+    impl Capabilities for Probe {}
 
     #[test]
     fn paints_every_widget_with_its_own_id_and_rect_in_order() {
@@ -121,9 +110,11 @@ mod tests {
             &mouse,
             &mut hit_map,
             &mut draw_queue,
-            0.016,
-            1.0,
-            Theme::default(),
+            FrameInfo {
+                dt: 0.016,
+                scale_factor: 1.0,
+                theme: Theme::default(),
+            },
         );
 
         let root = Id::new("root");
@@ -170,9 +161,11 @@ mod tests {
             &mouse,
             &mut hit_map,
             &mut draw_queue,
-            0.016,
-            2.0, // scale factor,
-            Theme::default(),
+            FrameInfo {
+                dt: 0.016,
+                scale_factor: 2.0,
+                theme: Theme::default(),
+            },
         );
 
         let root = Id::new("root");

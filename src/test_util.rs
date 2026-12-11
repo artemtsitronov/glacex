@@ -1,3 +1,4 @@
+use crate::advanced::Capabilities;
 use crate::geometry::{Constraints, Point, Rect, Size};
 use crate::layout::LayoutProps;
 use crate::text::{TextMeasurer, TextStyle};
@@ -39,6 +40,9 @@ impl Widget for Fixed {
         constraints.constrain(self.size)
     }
     fn paint(&self, _cx: &mut PaintContext<'_>, _rect: Rect) {}
+}
+
+impl Capabilities for Fixed {
     fn layout_props(&self) -> LayoutProps {
         LayoutProps {
             flex: self.flex,

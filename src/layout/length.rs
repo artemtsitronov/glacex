@@ -1,5 +1,6 @@
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Length {
+    #[default]
     Auto,         // as big as the content wants
     Fill,         // all the space the parent offers
     Fixed(f32),   // exactly this many pixels
@@ -20,13 +21,6 @@ impl Length {
             Length::Fixed(v) => *v,
             Length::Percent(p) => available * p / 100.0,
         }
-    }
-}
-
-impl Default for Length {
-    // Auto
-    fn default() -> Self {
-        Length::Auto
     }
 }
 
