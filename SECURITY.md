@@ -1,20 +1,20 @@
 # security
 
-If you've found a security problem in Glacex, please email the maintainer instead of opening an issue. Public reports can give people enough information to misuse the bug before there's a fix.
+Found a security issue in Glacex? Please email the maintainer instead of opening a public issue. Posting details publicly could put users at risk before there's a fix.
 
 **Email:** artemtsitronov@gmail.com
 
-A report is most useful when it includes:
+Include what you can:
 
-- The Glacex version or commit you're using.
-- What the problem is and what it could let someone do.
-- Steps to reproduce it, if you have them.
-- Your operating system, GPU, driver, and relevant dependency versions.
+- The Glacex version or commit.
+- What the issue is and what someone could do with it.
+- Steps to reproduce it.
+- Your OS, GPU, driver, and relevant dependency versions.
 
-Please don't send passwords, access tokens, or other people's private data.
+Don't send passwords, access tokens, or anyone else's private data.
 
-Security fixes are made for the latest release. Older releases aren't guaranteed to get backports. If you're building from Git, mention the commit.
+Security fixes target the latest release. Older releases may not get fixes. If you're using a Git checkout, include the commit.
 
-The maintainer will get back to you, look into the report, and work with you on a fix and disclosure. Please don't publish the details while the issue is being investigated.
+The maintainer will look into the report and work with you on a fix and disclosure. Please keep the details private while it's being investigated.
 
-If you're not sure whether something counts as a security issue, send an email anyway. It's better to check privately.
+Not sure if it's a security issue? Email anyway. Better to check privately.
