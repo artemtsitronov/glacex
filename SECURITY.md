@@ -1,24 +1,26 @@
-# Security policy
+# security stuff
 
-Found a security bug? Keep the details out of public issues. We like bug reports; we like surprise exploit write-ups considerably less.
+so, you found a security bug. first: thanks for taking the time to report it. second: **please don't post the details in a public issue.**
 
-## Supported versions
+We enjoy fixing bugs. We enjoy surprise public exploit write-ups a lot less.
 
-Security fixes target the latest release. Older releases are not guaranteed to receive backports. If you build from Git, include the exact commit.
+## what versions are covered?
 
-## Report a vulnerability
+Security fixes target the latest release. Older releases might not get backports. If you're running a build from Git, include the exact commit. "latest-ish" is not a version number, sadly.
 
-Do not open a public issue or pull request for a suspected vulnerability.
+## found something?
 
-Email **artemtsitronov@gmail.com** with:
+Send an email to **artemtsitronov@gmail.com**.
 
-- What you found and what an attacker could do with it.
+Include whatever helps us understand the problem:
+
+- What you found, and what someone could do with it.
 - The affected release or commit.
-- Reproduction steps or a minimal proof of concept.
-- Relevant operating system, GPU, driver, and dependency versions.
+- Steps to reproduce it, or a small proof of concept.
+- Relevant OS, GPU, driver, and dependency versions.
 
-Do not attach credentials, private user data, or live secrets. A minimal reproduction is useful; somebody else's private data is not.
+Please don't attach passwords, tokens, private user data, or other secrets. We need a useful report, not a second incident to clean up.
 
-The maintainer will acknowledge the report, investigate it, and coordinate a fix and disclosure with the reporter. Give that process time to work before publishing details.
+The maintainer will acknowledge the report, investigate it, and coordinate a fix and disclosure with you. Give that process a little time before publishing the details.
 
-Not sure whether it is security-sensitive? Report it privately first. A quiet email is easier to handle than an exploit in the issue tracker.
+Not sure if it's security-related? Email privately anyway. Better to be slightly over-cautious than to turn the issue tracker into a free exploit newsletter.
