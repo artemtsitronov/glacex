@@ -2,7 +2,7 @@
 
 Glacex is built in the open. Bug reports, useful tests, documentation fixes, and carefully considered code are welcome.
 
-A small, correct patch beats a large patch nobody can explain.
+A small, correct patch beats a large patch nobody can explain. We are here to maintain software, not collect lines of code.
 
 ## Before you start
 
@@ -22,7 +22,7 @@ cargo clippy --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
 ```
 
-Fix warnings; do not silence them just to get a green check. If a command cannot run on your platform, say so and include the relevant output.
+Fix warnings; do not silence them just to get a green check. If a command cannot run on your platform, say so and include the relevant output. Pretending a test passed is not a testing strategy.
 
 ## Code changes
 
@@ -51,23 +51,14 @@ Use a clear commit subject, such as `fix:`, `feat:`, `refactor:`, `docs:`, or `c
 
 Open an [issue](https://github.com/artemtsitronov/glacex/issues). Include the Glacex version or commit, operating system, GPU and driver, Rust version, steps to reproduce, and what you expected to happen.
 
-A short reproducer is worth ten paragraphs of guesswork.
+A short reproducer is worth ten paragraphs of guesswork. Logs are even better. "It broke" is a mood, not a reproduction.
 
-## AI-generated code
+## Project policies
 
-**Glacex accepts human-written code only. Do not submit code generated or authored by generative AI.**
-
-This includes code produced by chatbots, coding agents, automated patch generators, or AI autocomplete when the generated suggestion is accepted as the implementation. Renaming variables or lightly editing generated code does not make it human-written.
-
-Write the implementation yourself. You must be able to explain every line and take responsibility for its behaviour. If a contribution contains AI-generated code, it will be closed rather than merged.
-
-This rule applies to source code, tests, examples, scripts, and build configuration. It does not prohibit ordinary non-generative tools such as formatters, linters, compilers, or language-server diagnostics.
-
-## Community policies
-
-- Read the [Code of Conduct](CODE_OF_CONDUCT.md).
-- Report security vulnerabilities privately using [SECURITY.md](SECURITY.md).
-- Read [ACCESSIBILITY.md](ACCESSIBILITY.md) for the current accessibility support and testing guidance.
+- [AI code policy](AI_POLICY.md): Glacex accepts human-written code only.
+- [Code of Conduct](CODE_OF_CONDUCT.md): disagree with the patch, not the person.
+- [Security policy](SECURITY.md): report vulnerabilities privately.
+- [Accessibility](ACCESSIBILITY.md): current support and testing guidance.
 
 ## License
 
