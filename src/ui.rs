@@ -169,6 +169,7 @@ impl Ui {
         if let Some(label) = widget.accessibility_label() {
             node.set_label(label);
         }
+        widget.accessibility_state(&mut node);
         node.set_bounds(accesskit::Rect {
             x0: bounds[0] as f64,
             y0: bounds[1] as f64,

@@ -261,7 +261,9 @@ impl<W: Widget> ApplicationHandler for App<W> {
 
                 ui.render();
                 ui.end_frame();
-                self.window.as_ref().unwrap().request_redraw();
+                if self.update_fn.is_some() {
+                    self.window.as_ref().unwrap().request_redraw();
+                }
             }
 
             WindowEvent::Resized(size) => {
