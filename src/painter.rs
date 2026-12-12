@@ -1032,7 +1032,7 @@ impl Painter {
 
         let surface_texture = match self.surface.get_current_texture() {
             CurrentSurfaceTexture::Success(texture) => texture,
-            _ => return,
+            _ => panic!("expected CurrentSurfaceTexture::Success"),
         };
 
         let view = surface_texture
