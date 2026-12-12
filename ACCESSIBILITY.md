@@ -1,17 +1,12 @@
 # accessibility
 
-Glacex uses [AccessKit](https://accesskit.dev/) for accessibility. It's still a work in progress. Some widgets expose accessibility information, and some don't. Platform support needs more testing too.
+i use [accesskit](https://accesskit.dev/) for accessibility support in glacex.
 
-## current support
+it's still a bit rough around the edges. i've tested some of it, but definitely not everything. if something is missing or broken, let me know.
 
-- Enable it with `App::accessibility_enabled(true)`.
-- Built-in widgets expose roles and labels where implemented.
-- AccessKit connects to the native accessibility APIs:
-  - Linux: AT-SPI
-  - Windows: UI Automation
-  - macOS: NSAccessibility
+## enabling it
 
-Accessibility is off by default. To turn it on:
+it's disabled by default.
 
 ```rust
 App::new(root_widget)
@@ -19,26 +14,26 @@ App::new(root_widget)
     .run();
 ```
 
-That only turns it on. It doesn't mean your UI is accessible. You'll still need to test it.
+## platform support
 
-## building your UI
+- linux: AT-SPI
+- windows: UI Automation
+- macOS: NSAccessibility
 
-A few things to check:
+i've tested it with Orca and Accerciser on Arch Linux. that's about as far as testing has gone for now.
 
-- Give controls useful labels. `button-1` tells nobody much.
-- Keep keyboard focus visible.
-- Make keyboard navigation predictable.
-- Don't use colour as the only way to show information.
-- Make input fields and errors understandable.
-- Respect reduced-motion preferences if you use animations.
-- Expose value and state changes to assistive technology.
+## building with glacex
 
-A label alone doesn't make a widget accessible. Check the accessibility tree and try the app with the tools people actually use.
+please give your controls proper labels. keyboard navigation and visible focus matter too.
 
-## testing
+and if possible, test the app with an actual screen reader. there are things you just won't notice by looking at the UI.
 
-Glacex has been tested with Orca and Accerciser on Linux. Windows and macOS need testing too. Not every widget has been checked.
+## found something weird?
 
-If something doesn't work, [open an issue](https://github.com/artemtsitronov/glacex/issues). Include your OS, assistive technology and version, Glacex version or commit, and steps to reproduce the problem.
+[open an issue](https://github.com/artemtsitronov/glacex/issues).
 
-This project does not claim WCAG conformance. Please don't include private information in an issue. For security problems, see [SECURITY.md](SECURITY.md).
+include your OS, screen reader and what happened. a small example that reproduces the problem is even better.
+
+accessibility is still being worked on. i'm not claiming WCAG compliance.
+
+for security issues, see [SECURITY.md](SECURITY.md).
