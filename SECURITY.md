@@ -1,20 +1,35 @@
 # security
 
-Found a security issue in Glacex? Please email the maintainer instead of opening a public issue. Posting details publicly could put users at risk before there's a fix.
+found a security vulnerability in glacex?
 
-**Email:** artemtsitronov@gmail.com
+please don't open a public issue or PR for it. send me an email instead.
 
-Include what you can:
+**security contact:** artemtsitronov@gmail.com
 
-- The Glacex version or commit.
-- What the issue is and what someone could do with it.
-- Steps to reproduce it.
-- Your OS, GPU, driver, and relevant dependency versions.
+## reporting
 
-Don't send passwords, access tokens, or anyone else's private data.
+include as much of this as you can:
 
-Security fixes target the latest release. Older releases may not get fixes. If you're using a Git checkout, include the commit.
+- the affected Glacex version or commit.
+- your OS and relevant environment details.
+- a description of the issue.
+- what could happen if someone exploited it.
+- steps to reproduce the problem.
 
-The maintainer will look into the report and work with you on a fix and disclosure. Please keep the details private while it's being investigated.
+you don't need to have every answer. a clear report is a good starting point.
 
-Not sure if it's a security issue? Email anyway. Better to check privately.
+please don't include passwords, access tokens, private keys or anyone else's personal information.
+
+## supported versions
+
+security fixes target the latest release. older releases aren't guaranteed to receive updates.
+
+if you're using a build from Git, include the commit hash.
+
+## disclosure
+
+please keep the report and any details about the vulnerability private while i investigate it.
+
+i'll work with you on understanding the issue, preparing a fix and deciding when it's safe to disclose it publicly.
+
+if you're unsure whether something counts as a security issue, email me anyway. i'd rather take a look than have a potential vulnerability posted publicly.
