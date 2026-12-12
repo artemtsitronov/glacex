@@ -1,18 +1,20 @@
 # contributing
 
-Found a bug or want to improve something? Contributions are welcome.
+so you want to contribute to glacex. nice.
 
-You can report a bug or fix a typo without asking first. For bigger changes, open an issue or discussion before starting work. It helps avoid spending time on a change that doesn't fit the project.
+bug fixes, small improvements, typo fixes, whatever. contributions are welcome.
+
+if you're planning something bigger, open an issue or discussion first. i'd rather talk about an idea for five minutes than have you spend a weekend building something that doesn't fit.
 
 ## getting started
 
-1. Check open issues and pull requests first.
-2. Fork the repo and create a branch from `main`.
-3. Use Rust 1.88 or newer (edition 2024).
+1. check the open issues and pull requests.
+2. fork the repo and create a branch from `main`.
+3. make sure you have Rust 1.88 or newer. the project uses edition 2024.
 
-## build and test
+## building and testing
 
-Before opening a PR, run:
+before opening a PR, run these:
 
 ```sh
 cargo fmt --all -- --check
@@ -21,40 +23,48 @@ cargo clippy --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
 ```
 
-If a command fails, try to fix it. If you can't run one, say so in the PR and include the output. Don't say the tests passed if you didn't run them.
+if something fails, try to fix it. if you can't run a command, just mention that in your PR and include the output.
+
+please don't say everything passes if you haven't actually run it.
 
 ## making changes
 
-Keep PRs focused. One change at a time is easier to review and debug.
+a few things i'd appreciate:
 
-- Follow the style already used in the project.
-- Add tests for bug fixes and behaviour changes.
-- Add rustdoc comments for new public APIs.
-- Update examples and docs when needed.
-- Don't add dependencies without a good reason.
-- Mention breaking changes in the PR.
+- keep PRs focused. huge unrelated changes are a pain to review.
+- add tests when fixing bugs or changing behaviour.
+- add rustdoc comments for new public APIs.
+- update examples and docs when they become outdated.
+- don't add a dependency just because it saves three lines.
+- mention breaking changes clearly.
+
+follow the existing code style. no need to reformat half the project while fixing one bug.
 
 ## opening a PR
 
-Say what changed, why, and how you tested it. Mention anything you couldn't test.
+explain what you changed and why. mention how you tested it, and anything you couldn't test.
 
-Conventional commit prefixes like `fix:`, `feat:`, `refactor:`, `docs:`, and `chore:` are fine.
+small PRs are usually easier to review. that's not a hard rule, though.
 
-## reporting bugs
+conventional commit prefixes like `fix:`, `feat:`, `refactor:`, `docs:` and `chore:` are welcome.
 
-[Open an issue](https://github.com/artemtsitronov/glacex/issues). Include your Glacex version or commit, OS, GPU and driver, Rust version, and steps to reproduce the problem.
+## found a bug?
 
-Logs help. A small reproduction helps even more. Say what you expected and what happened instead.
+[open an issue](https://github.com/artemtsitronov/glacex/issues).
 
-## project policies
+include your Glacex version or commit, OS, GPU and driver, Rust version, and steps to reproduce it.
+
+also mention what you expected to happen and what actually happened. logs or a small reproduction are always helpful.
+
+## a few project policies
 
 - [AI policy](AI_POLICY.md)
 - [Code of Conduct](CODE_OF_CONDUCT.md)
 - [Security](SECURITY.md)
 - [Accessibility](ACCESSIBILITY.md)
 
-Please read the relevant one before contributing.
+give them a read before contributing.
 
 ## license
 
-By contributing, you agree that your contributions are provided under the project's MIT License.
+contributions are made under the project's MIT License.
