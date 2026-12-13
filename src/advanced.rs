@@ -1,3 +1,5 @@
+use std::cell::Cell;
+
 pub use crate::id::{Id, IntoId};
 pub use crate::layout::{IntoEdges, LayoutProps, Length};
 pub use crate::style::Stateful;
@@ -29,6 +31,11 @@ pub trait State: 'static {
     fn take_changed(&mut self) -> bool;
 }
 
+thread_local! { static PENDING: Cell<bool> = const { Cell::new(false) }; }
+pub(crate) fn take_pending_change() -> bool {
+    PENDING.replace(false)
+}
+
 /// The bookkeeping field `#[derive(State)]` needs: `changed: Changed`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Changed(bool);
@@ -37,6 +44,7 @@ impl Changed {
     #[doc(hidden)]
     pub fn mark(&mut self) {
         self.0 = true;
+        PENDING.set(true);
     }
 
     #[doc(hidden)]
@@ -85,5 +93,14 @@ mod tests {
         changed.mark();
         assert!(changed.take());
         assert!(!changed.take());
+    }
+
+    #[test]
+    fn marking_a_change_wakes_the_next_frame_once() {
+        let _ = take_pending_change(); // clean slate for this thread
+        assert!(!take_pending_change());
+        Changed::default().mark();
+        assert!(take_pending_change());
+        assert!(!take_pending_change());
     }
 }

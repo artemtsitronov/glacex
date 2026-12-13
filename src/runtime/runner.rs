@@ -8,6 +8,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
 use super::engine::Engine;
+use crate::advanced::take_pending_change;
 use crate::error::Error;
 use crate::geometry::{Point, Size};
 use crate::render::Painter;
@@ -115,6 +116,7 @@ impl<A: App> ApplicationHandler for Runner<A> {
                 },
             );
         }
+        let _ = take_pending_change();
         self.painter = Some(painter);
 
         window.request_redraw();
@@ -203,6 +205,7 @@ impl<A: App> ApplicationHandler for Runner<A> {
                 painter.begin_frame();
                 self.engine.begin_frame(self.ui.store.get_mut());
                 self.app.update(&mut self.ui);
+                let widget_changed = take_pending_change();
                 painter.set_background(self.ui.theme().bg_canvas);
                 let request = {
                     let root = self.app.view(&self.ui);
@@ -218,7 +221,8 @@ impl<A: App> ApplicationHandler for Runner<A> {
                         },
                     )
                 };
-                self.continuing = request.wants_frame;
+                let wants_frame = request.wants_frame || widget_changed;
+                self.continuing = wants_frame;
                 painter.draw(self.engine.draw_queue());
                 painter.present();
                 let requests = std::mem::take(&mut self.ui.output);
@@ -231,7 +235,7 @@ impl<A: App> ApplicationHandler for Runner<A> {
                     let _ = window.request_inner_size(LogicalSize::new(width, height));
                 }
 
-                if request.wants_frame {
+                if wants_frame {
                     window.request_redraw();
                 }
 
