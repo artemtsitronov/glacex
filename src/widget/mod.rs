@@ -57,6 +57,16 @@ pub(crate) struct FrameInfo {
     pub(crate) theme: Theme,
 }
 
+fn clip_edges(clip: Option<Rect>, edges: [f32; 4]) -> [f32; 4] {
+    let Some(rect) = clip else { return edges };
+    [
+        edges[0].max(rect.x()),
+        edges[1].max(rect.y()),
+        edges[2].min(rect.right()),
+        edges[3].min(rect.bottom()),
+    ]
+}
+
 pub struct PaintContext<'a> {
     store: &'a mut Store,
     pointer: &'a Pointer,
@@ -68,6 +78,8 @@ pub struct PaintContext<'a> {
     pub(crate) wants_frame: bool,
     pub(crate) wake_after: Option<Duration>,
     child_offset: [f32; 2],
+    clip: Option<Rect>,
+    child_clip: Option<Rect>,
 }
 
 impl<'a> PaintContext<'a> {
@@ -90,6 +102,8 @@ impl<'a> PaintContext<'a> {
             wake_after: None,
             child_offset: [0.0, 0.0],
             frame_info,
+            clip: None,
+            child_clip: None,
         }
     }
 
@@ -130,6 +144,22 @@ impl<'a> PaintContext<'a> {
         self.frame_info.dt
     }
 
+    pub fn set_clip(&mut self, rect: Option<Rect>) {
+        self.clip = rect;
+    }
+
+    pub fn clip(&self) -> Option<Rect> {
+        self.clip
+    }
+
+    pub fn clip_children(&mut self, rect: Rect) {
+        self.child_clip = Some(rect);
+    }
+
+    pub(crate) fn take_child_clip(&mut self) -> Option<Rect> {
+        std::mem::take(&mut self.child_clip)
+    }
+
     /// Paint again next frame (ex. animations)
     pub fn request_frame(&mut self) {
         self.wants_frame = true;
@@ -143,12 +173,22 @@ impl<'a> PaintContext<'a> {
         });
     }
 
-    pub fn draw_text(&mut self, element: TextElement) {
+    pub fn draw_text(&mut self, mut element: TextElement) {
+        let bounds = clip_edges(self.clip, element.bounds);
+        if bounds[2] <= bounds[0] || bounds[3] <= bounds[1] {
+            return;
+        }
+        element.bounds = bounds;
         self.draw_queue
             .push(Layer::BASE, DrawElement::Text(element));
     }
 
-    pub fn draw_shape(&mut self, element: ShapeElement) {
+    pub fn draw_shape(&mut self, mut element: ShapeElement) {
+        let clip = clip_edges(self.clip, element.clip);
+        if clip[2] <= clip[0] || clip[3] <= clip[1] {
+            return; // fully clipped away
+        }
+        element.clip = clip;
         self.draw_queue
             .push(Layer::BASE, DrawElement::Shape(element));
     }
@@ -213,5 +253,26 @@ mod tests {
         cx.request_frame_in(Duration::from_millis(300));
 
         assert_eq!(cx.wake_after, Some(Duration::from_millis(100)));
+    }
+
+    #[test]
+    fn clip_edges_without_a_clip_changes_nothing() {
+        assert_eq!(clip_edges(None, [1.0, 2.0, 3.0, 4.0]), [1.0, 2.0, 3.0, 4.0]);
+    }
+
+    #[test]
+    fn clip_edges_keeps_the_overlap() {
+        let clip = Some(Rect::new(10.0, 10.0, 20.0, 20.0)); // 10..30
+        assert_eq!(
+            clip_edges(clip, [0.0, 15.0, 20.0, 100.0]),
+            [10.0, 15.0, 20.0, 30.0]
+        );
+    }
+
+    #[test]
+    fn clip_edges_gives_an_inverted_rect_when_nothing_overlaps() {
+        let clip = Some(Rect::new(10.0, 10.0, 20.0, 20.0));
+        let out = clip_edges(clip, [50.0, 50.0, 60.0, 60.0]);
+        assert!(out[2] <= out[0] || out[3] <= out[1]);
     }
 }

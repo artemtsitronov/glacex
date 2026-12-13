@@ -24,6 +24,13 @@ pub(crate) fn paint_tree(
     let rects = widget.arrange(layout_cx, rect);
     debug_assert_eq!(rects.len(), widget.children().len());
 
+    let saved = paint_cx.clip();
+    if let Some(rect) = paint_cx.take_child_clip() {
+        paint_cx.set_clip(Some(match saved {
+            Some(s) => s.intersect(rect).unwrap_or(Rect::default()),
+            None => rect,
+        }));
+    }
     for (index, (child, child_rect)) in widget.children().iter().zip(rects).enumerate() {
         let child_rect = Rect {
             origin: Point {
@@ -41,6 +48,7 @@ pub(crate) fn paint_tree(
             paint_cx,
         );
     }
+    paint_cx.set_clip(saved);
 }
 
 #[cfg(test)]
