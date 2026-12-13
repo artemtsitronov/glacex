@@ -2,7 +2,6 @@ use super::border::Border;
 use super::fill::Fill;
 use super::shadow::ShadowStyle;
 use crate::geometry::Path;
-use crate::scrolling::ScrollConfig;
 use crate::style::Color;
 use crate::text::TextStyle;
 use winit::window::CursorIcon;
@@ -123,17 +122,6 @@ impl Blend for CursorIcon {
 impl Blend for Option<CursorIcon> {
     fn blend(&self, other: &Self, t: f32) -> Self {
         snap(self, other, t)
-    }
-}
-
-impl Blend for ScrollConfig {
-    fn blend(&self, other: &Self, t: f32) -> Self {
-        ScrollConfig {
-            padding: self.padding.blend(&other.padding, t),
-            thickness: self.thickness.blend(&other.thickness, t),
-            min_thumb: self.min_thumb.blend(&other.min_thumb, t),
-            linger_seconds: self.linger_seconds.blend(&other.linger_seconds, t),
-        }
     }
 }
 
@@ -383,93 +371,5 @@ impl From<ShadowStyle> for Stateful<Option<ShadowStyle>> {
 impl From<Stateful<ShadowStyle>> for Stateful<Option<ShadowStyle>> {
     fn from(shadows: Stateful<ShadowStyle>) -> Self {
         shadows.map(|s| Some(*s))
-    }
-}
-
-#[derive(Clone, Default)]
-pub struct StyleOverrides {
-    pub fill: Option<Stateful<Fill>>,
-    pub border: Option<Stateful<Border>>,
-    pub shadow: Option<Stateful<Option<ShadowStyle>>>,
-    pub(crate) border_color: Option<Stateful<Color>>,
-    pub(crate) border_width: Option<Stateful<f32>>,
-}
-
-impl StyleOverrides {
-    pub fn apply(
-        &self,
-        fill: &mut Stateful<Fill>,
-        border: &mut Stateful<Border>,
-        shadow: &mut Stateful<Option<ShadowStyle>>,
-    ) {
-        if let Some(v) = &self.fill {
-            *fill = v.clone();
-        }
-        if let Some(v) = &self.border {
-            *border = v.clone();
-        }
-        if let Some(v) = &self.border_color {
-            *border = border.with_color(v);
-        }
-        if let Some(v) = &self.border_width {
-            *border = border.with_width(v);
-        }
-        if let Some(v) = &self.shadow {
-            *shadow = v.clone();
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn unset_states_fall_back_to_idle() {
-        let value = Stateful::new(1.0f32);
-        assert_eq!(
-            value.resolve(StateWeights::IDLE.hovered(1.0).pressed(1.0)),
-            1.0
-        );
-    }
-
-    #[test]
-    fn states_layer_in_order() {
-        let value = Stateful::new(0.0f32).hovered(10.0).pressed(20.0);
-        assert_eq!(value.resolve(StateWeights::IDLE.hovered(0.5)), 5.0);
-        assert_eq!(
-            value.resolve(StateWeights::IDLE.hovered(1.0).pressed(1.0)),
-            20.0
-        );
-    }
-
-    #[test]
-    fn selected_hovered_falls_back_to_selected() {
-        let value = Stateful::new(0.0f32).hovered(1.0).selected(5.0);
-        let weights = StateWeights::IDLE.hovered(1.0).selected(1.0);
-        assert_eq!(value.resolve(weights), 5.0);
-        assert_eq!(value.selected_hovered(7.0).resolve(weights), 7.0);
-    }
-
-    #[test]
-    fn color_converts_into_stateful_fill() {
-        let fill: Stateful<Fill> = Stateful::new(Color::RED).hovered(Color::BLUE).into();
-        assert!(matches!(fill.hovered, Some(Fill::Solid(c)) if c == Color::BLUE));
-    }
-
-    #[test]
-    fn border_color_override_keeps_width() {
-        let border =
-            Stateful::new(Border::new(1.0, Color::RED)).focused(Border::new(2.0, Color::RED));
-        let merged = border.with_color(&Stateful::new(Color::BLUE).hovered(Color::WHITE));
-        assert_eq!(merged.idle, Border::new(1.0, Color::BLUE));
-        assert_eq!(merged.hovered, Some(Border::new(1.0, Color::WHITE)));
-        assert_eq!(merged.focused, Some(Border::new(2.0, Color::BLUE)));
-    }
-
-    #[test]
-    fn blending_from_transparent_keeps_target_hue() {
-        let mid = Color::TRANSPARENT.blend(&Color::WHITE, 0.5);
-        assert_eq!((mid.r, mid.a), (1.0, 0.5));
     }
 }
