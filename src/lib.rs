@@ -10,6 +10,7 @@ mod input;
 mod layout;
 mod render;
 mod runtime;
+#[expect(dead_code, reason = "ScrollView not written yet")]
 mod scrolling;
 mod store;
 mod style;
