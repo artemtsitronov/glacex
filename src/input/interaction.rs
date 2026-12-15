@@ -62,9 +62,19 @@ pub(crate) struct Pointer {
     right_clicked: Option<Id>,
     pressed_on: Option<Id>,
     press_count: u32,
+    scroll_target: Option<Id>,
+    wheel: Point,
 }
 
 impl Pointer {
+    pub(crate) fn scroll_delta(&self, id: Id) -> Point {
+        if self.scroll_target == Some(id) {
+            self.wheel
+        } else {
+            Point::default()
+        }
+    }
+
     /// Once per frame, before update
     pub fn update(&mut self, mouse: &Mouse, hits: &HitMap) {
         self.pressed_on = None;
@@ -72,6 +82,8 @@ impl Pointer {
         self.clicked = None;
         self.right_clicked = None;
         self.double_clicked = false;
+        self.scroll_target = hits.hit_scroll(mouse.position);
+        self.wheel = mouse.wheel();
 
         if self.active.is_some() && mouse.is_held(MouseButton::Left) && !self.dragging {
             let dx = mouse.position.x - self.press_origin.x;

@@ -7,6 +7,7 @@ use crate::id::Id;
 pub struct HitMap {
     // TODO: non-rect widgets
     entries: Vec<(Id, Rect)>,
+    scroll_regions: Vec<(Id, Rect)>,
 }
 
 impl HitMap {
@@ -17,6 +18,19 @@ impl HitMap {
     /// Frame start - clears last frame's entries
     pub fn clear(&mut self) {
         self.entries.clear();
+        self.scroll_regions.clear();
+    }
+
+    pub fn add_scroll(&mut self, id: Id, rect: Rect) {
+        self.scroll_regions.push((id, rect));
+    }
+
+    pub fn hit_scroll(&self, point: Point) -> Option<Id> {
+        self.scroll_regions
+            .iter()
+            .rev()
+            .find(|(_, r)| r.contains(point))
+            .map(|(id, _)| *id)
     }
 
     /// Add a widget

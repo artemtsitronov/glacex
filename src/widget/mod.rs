@@ -13,7 +13,6 @@ pub use row::Row;
 
 use std::time::Duration;
 
-use crate::Theme;
 use crate::advanced::Capabilities;
 use crate::draw_queue::{DrawElement, DrawQueue, Layer, ShapeElement, TextElement};
 use crate::geometry::{Constraints, Rect, Size};
@@ -23,6 +22,7 @@ use crate::input::Mouse;
 use crate::input::{Interaction, Pointer};
 use crate::store::Store;
 use crate::text::{TextMeasurer, TextStyle};
+use crate::{Point, Theme};
 
 /// Passed to `measure` and `arrange`. Field as layout needs it.
 pub struct LayoutContext<'a> {
@@ -107,15 +107,17 @@ impl<'a> PaintContext<'a> {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn id(&self) -> Id {
+        self.id
+    }
+
     pub fn theme(&self) -> Theme {
         self.frame_info.theme
     }
 
     pub(crate) fn set_id(&mut self, id: Id) {
         self.id = id;
-    }
-    pub(crate) fn id(&self) -> Id {
-        self.id
     }
 
     pub fn offset_children(&mut self, offset: [f32; 2]) {
@@ -135,8 +137,18 @@ impl<'a> PaintContext<'a> {
         self.store.get_or_insert_with(self.id, init)
     }
 
+    fn add_hit(&mut self, rect: Rect) {
+        let visible = match self.clip {
+            Some(clip) => clip.intersect(rect),
+            None => Some(rect),
+        };
+        if let Some(rect) = visible {
+            self.hit_map.add(self.id, rect);
+        }
+    }
+
     pub fn interaction(&mut self, rect: Rect) -> Interaction {
-        self.hit_map.add(self.id, rect);
+        self.add_hit(rect);
         self.pointer.interaction(self.id, self.mouse)
     }
 
@@ -144,11 +156,11 @@ impl<'a> PaintContext<'a> {
         self.frame_info.dt
     }
 
-    pub fn set_clip(&mut self, rect: Option<Rect>) {
+    pub(crate) fn set_clip(&mut self, rect: Option<Rect>) {
         self.clip = rect;
     }
 
-    pub fn clip(&self) -> Option<Rect> {
+    pub(crate) fn clip(&self) -> Option<Rect> {
         self.clip
     }
 
@@ -195,7 +207,22 @@ impl<'a> PaintContext<'a> {
 
     /// Makes the current widget hit-testable, for explicit ids that never call `interaction`
     pub(crate) fn register_hit(&mut self, rect: Rect) {
-        self.hit_map.add(self.id, rect);
+        self.add_hit(rect);
+    }
+
+    fn visible(&self, rect: Rect) -> Option<Rect> {
+        match self.clip {
+            Some(clip) => clip.intersect(rect),
+            None => Some(rect),
+        }
+    }
+
+    /// Wheel movement for this widget this frame
+    pub fn scroll_delta(&mut self, rect: Rect) -> Point {
+        if let Some(rect) = self.visible(rect) {
+            self.hit_map.add_scroll(self.id, rect);
+        }
+        self.pointer.scroll_delta(self.id)
     }
 }
 

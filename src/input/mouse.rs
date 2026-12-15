@@ -31,6 +31,7 @@ pub struct Mouse {
     click_count: u32,
     last_press: Option<(Instant, Point)>,
     events: Vec<MouseEvent>,
+    wheel: Point,
 }
 
 impl Mouse {
@@ -87,10 +88,22 @@ impl Mouse {
     /// Clears the event list, held state stays.
     pub fn end_frame(&mut self) {
         self.events.clear();
+        self.wheel = Point::default();
     }
 
     pub fn events(&self) -> &[MouseEvent] {
         &self.events
+    }
+
+    pub(crate) fn add_wheel(&mut self, delta: Point) {
+        self.wheel = Point {
+            x: self.wheel.x + delta.x,
+            y: self.wheel.y + delta.y,
+        };
+    }
+
+    pub(crate) fn wheel(&self) -> Point {
+        self.wheel
     }
 }
 

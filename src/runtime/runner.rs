@@ -3,6 +3,7 @@ use std::time::Instant;
 
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
+use winit::event::MouseScrollDelta::{LineDelta, PixelDelta};
 use winit::event::{ElementState, MouseButton, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
@@ -13,6 +14,8 @@ use crate::error::Error;
 use crate::geometry::{Point, Size};
 use crate::render::Painter;
 use crate::{App, FrameInfo, Ui};
+
+const WHEEL_LINE_PIXELS: f32 = 40.0;
 
 struct Runner<A: App> {
     app: A,
@@ -170,6 +173,23 @@ impl<A: App> ApplicationHandler for Runner<A> {
                     }
                     _ => {}
                 }
+                window.request_redraw();
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let delta = match delta {
+                    LineDelta(x, y) => Point {
+                        x: x * WHEEL_LINE_PIXELS,
+                        y: y * WHEEL_LINE_PIXELS,
+                    },
+                    PixelDelta(p) => {
+                        let logical = p.to_logical::<f32>(window.scale_factor());
+                        Point {
+                            x: logical.x,
+                            y: logical.y,
+                        }
+                    }
+                };
+                self.engine.mouse_mut().add_wheel(delta);
                 window.request_redraw();
             }
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
