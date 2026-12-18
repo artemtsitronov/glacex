@@ -3,7 +3,9 @@ use quote::{format_ident, quote};
 use syn::spanned::Spanned;
 use syn::{DeriveInput, Expr, Field, Token, Type, parenthesized};
 
-use crate::util::{field_of_type, named_fields, support};
+use crate::util::{field_of_type, named_fields, support, unknown_key};
+
+const VALID_KEYS: &str = "readonly, copy, clamp(MIN, MAX)";
 
 #[derive(Default)]
 struct FieldOptions {
@@ -18,8 +20,9 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
     let changed = field_of_type(
         &fields,
         "Changed",
+        "State",
+        "changed: Changed",
         &input.ident,
-        "#[derive(State)] needs a field of type `Changed`, for example `changed: Changed`",
     )?;
     let changed_name = changed.ident.as_ref().expect("named field");
 
@@ -59,7 +62,7 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
                 #clamp
                 if self.#name != value {
                     self.#name = value;
-                    self.#changed_name.mark();
+                    #support::derive_support::mark_changed(&mut self.#changed_name);
                 }
             }
         });
@@ -74,7 +77,7 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
 
         impl #impl_generics #support::State for #name #type_generics #where_clause {
             fn take_changed(&mut self) -> bool {
-                self.#changed_name.take()
+                #support::derive_support::take_changed(&mut self.#changed_name)
             }
         }
     })
@@ -99,9 +102,7 @@ fn parse_field_options(field: &Field) -> syn::Result<FieldOptions> {
                 let high: Expr = content.parse()?;
                 options.clamp = Some((low, high));
             } else {
-                return Err(meta.error(
-                    "unknown `state` key; the valid keys are: readonly, copy, clamp(MIN, MAX)",
-                ));
+                return Err(unknown_key(&meta, "state", VALID_KEYS));
             }
             Ok(())
         })?;
@@ -109,13 +110,12 @@ fn parse_field_options(field: &Field) -> syn::Result<FieldOptions> {
     if options.readonly && options.clamp.is_some() {
         return Err(syn::Error::new(
             field.span(),
-            "`clamp` does nothing on a `readonly` field (it has no setter)",
+            "`clamp` needs a field with a setter, found `readonly`",
         ));
     }
     Ok(options)
 }
 
-/// Types that are `Copy` and cheap, so the getter can return them by value.
 fn is_primitive(ty: &Type) -> bool {
     const PRIMITIVES: &[&str] = &[
         "bool", "char", "f32", "f64", "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16",

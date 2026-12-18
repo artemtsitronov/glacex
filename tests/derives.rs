@@ -1,7 +1,8 @@
 use glacex::advanced::*;
 use glacex::*;
 
-// ---------- #[derive(Widget)] ----------
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ProbeStyle(u8);
 
 #[derive(Widget)]
 #[widget(focusable)]
@@ -9,8 +10,7 @@ struct Probe {
     id: Option<Id>,
     disabled: bool,
     layout: LayoutProps,
-    style: Option<u8>,
-    tooltip: Option<String>,
+    style: Option<ProbeStyle>,
 }
 
 impl Probe {
@@ -20,7 +20,6 @@ impl Probe {
             disabled: false,
             layout: LayoutProps::default(),
             style: None,
-            tooltip: None,
         }
     }
 }
@@ -44,8 +43,7 @@ fn a_widget_with_every_field_answers_for_every_capability() {
         .margin(2)
         .visible(false)
         .flex(2.0)
-        .style(7)
-        .tooltip("hello");
+        .style(ProbeStyle(7));
 
     assert_eq!(probe.explicit_id(), Some(Id::new("save")));
     assert!(probe.is_disabled());
@@ -58,8 +56,7 @@ fn a_widget_with_every_field_answers_for_every_capability() {
     assert!(!layout.visible);
     assert_eq!(layout.flex, 2.0);
 
-    assert_eq!(probe.style, Some(7));
-    assert_eq!(probe.tooltip.as_deref(), Some("hello"));
+    assert_eq!(probe.style, Some(ProbeStyle(7)));
 }
 
 #[test]
@@ -98,9 +95,13 @@ fn a_probe_without_the_marker_is_not_focusable() {
 fn a_plain_style_field_is_set_directly() {
     #[derive(Widget)]
     struct Styled {
-        style: u8,
+        style: ProbeStyle,
     }
-    assert_eq!(Styled { style: 1 }.style(9).style, 9);
+    let styled = Styled {
+        style: ProbeStyle(1),
+    }
+    .style(ProbeStyle(9));
+    assert_eq!(styled.style, ProbeStyle(9));
 }
 
 // ---------- #[derive(State)] ----------
@@ -204,7 +205,7 @@ fn a_set_stateful_replaces_the_whole_field() {
 
 #[test]
 fn default_is_new() {
-    assert!(!RowStyle::default().set.contains(0));
+    assert_eq!(RowStyle::default().set, StyleMask::NONE);
 }
 
 #[derive(Style, Clone, Debug)]

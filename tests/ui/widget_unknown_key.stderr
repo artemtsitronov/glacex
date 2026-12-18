@@ -1,4 +1,4 @@
-error: unknown `widget` key; the valid keys are: focusable
+error: `widget` keys must be one of: focusable, found `focussable`
  --> tests/ui/widget_unknown_key.rs:4:10
   |
 4 | #[widget(focussable)]

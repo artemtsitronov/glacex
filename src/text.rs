@@ -61,16 +61,9 @@ impl TextStyle {
         self.color = Some(color);
         self
     }
-    pub fn or_color(mut self, color: Color) -> Self {
+    pub(crate) fn or_color(mut self, color: Color) -> Self {
         self.color = Some(self.color.unwrap_or(color));
         self
-    }
-    pub fn inherit(mut self, base: TextStyle) -> Self {
-        self.color = self.color.or(base.color);
-        self
-    }
-    pub fn resolve(custom: Option<TextStyle>, base: TextStyle) -> TextStyle {
-        custom.map(|t| t.inherit(base)).unwrap_or(base)
     }
     pub const fn size(mut self, font_size: f32, line_height: f32) -> Self {
         self.font_size = font_size;

@@ -1,0 +1,57 @@
+use super::{Changed, PENDING, StyleMask};
+use crate::style::Stateful;
+
+pub fn mark_changed(changed: &mut Changed) {
+    changed.0 = true;
+    PENDING.set(true);
+}
+
+pub fn take_changed(changed: &mut Changed) -> bool {
+    std::mem::take(&mut changed.0)
+}
+
+pub fn insert_style_bit(mask: &mut StyleMask, bit: u32) {
+    mask.0 |= 1 << bit;
+}
+
+pub fn style_bit_is_set(mask: StyleMask, bit: u32) -> bool {
+    mask.0 & (1 << bit) != 0
+}
+
+pub fn or_disabled_from<Value>(value: Stateful<Value>, base: Stateful<Value>) -> Stateful<Value> {
+    value.or_disabled_from(base)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::advanced::take_pending_change;
+
+    #[test]
+    fn a_style_mask_remembers_each_bit_separately() {
+        let mut mask = StyleMask::NONE;
+        insert_style_bit(&mut mask, 0);
+        insert_style_bit(&mut mask, 31);
+        assert!(style_bit_is_set(mask, 0));
+        assert!(style_bit_is_set(mask, 31));
+        assert!(!style_bit_is_set(mask, 1));
+    }
+
+    #[test]
+    fn a_change_is_reported_once() {
+        let mut changed = Changed::default();
+        assert!(!take_changed(&mut changed));
+        mark_changed(&mut changed);
+        assert!(take_changed(&mut changed));
+        assert!(!take_changed(&mut changed));
+    }
+
+    #[test]
+    fn marking_a_change_wakes_the_next_frame_once() {
+        let _ = take_pending_change();
+        assert!(!take_pending_change());
+        mark_changed(&mut Changed::default());
+        assert!(take_pending_change());
+        assert!(!take_pending_change());
+    }
+}

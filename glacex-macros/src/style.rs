@@ -1,9 +1,8 @@
 use proc_macro2::TokenStream;
 use quote::quote;
-use syn::spanned::Spanned;
 use syn::{DeriveInput, Type};
 
-use crate::util::{field_of_type, generic_arg, named_fields, root, support};
+use crate::util::{field_of_type, generic_arg, named_fields, root, support, wrong_type};
 
 const MAX_FIELDS: usize = 32;
 
@@ -14,8 +13,9 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
     let mask = field_of_type(
         &fields,
         "StyleMask",
+        "Style",
+        "set: StyleMask",
         &input.ident,
-        "#[derive(Style)] needs a field of type `StyleMask`, for example `set: StyleMask`",
     )?;
     let mask_name = mask.ident.as_ref().expect("named field");
 
@@ -28,9 +28,9 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
             continue;
         }
         let Some(inner) = stateful_inner(&field.ty) else {
-            return Err(syn::Error::new(
-                field.ty.span(),
-                "style fields must be `Stateful<T>`",
+            return Err(wrong_type(
+                field,
+                &format!("style field `{name}` must be `Stateful<..>`"),
             ));
         };
         let bit = count as u32;
@@ -41,13 +41,13 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
                 value: impl ::core::convert::Into<#root::Stateful<#inner>>,
             ) -> Self {
                 self.#name = value.into();
-                self.#mask_name.insert(#bit);
+                #support::derive_support::insert_style_bit(&mut self.#mask_name, #bit);
                 self
             }
         });
         merges.push(quote! {
-            #name: if self.#mask_name.contains(#bit) {
-                self.#name.or_disabled_from(base.#name)
+            #name: if #support::derive_support::style_bit_is_set(self.#mask_name, #bit) {
+                #support::derive_support::or_disabled_from(self.#name, base.#name)
             } else {
                 base.#name
             }
@@ -64,10 +64,7 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
     let (impl_generics, type_generics, where_clause) = input.generics.split_for_impl();
     Ok(quote! {
         impl #impl_generics #name #type_generics #where_clause {
-            /// The theme's look. Setting a field replaces just that field.
             pub fn new() -> Self {
-                // The values are placeholders: nothing is marked as set, so `merge_onto`
-                // takes every field from the real theme at paint time.
                 let mut style = Self::from_theme(#root::Theme::default());
                 style.#mask_name = #support::StyleMask::NONE;
                 style

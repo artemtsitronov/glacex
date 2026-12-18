@@ -1,9 +1,8 @@
 use proc_macro2::TokenStream;
 use quote::quote;
-use syn::spanned::Spanned;
 use syn::{DeriveInput, Field, Type};
 
-use crate::util::{generic_arg, named_fields, root, support, type_is};
+use crate::util::{generic_arg, named_fields, root, support, type_is, unknown_key, wrong_type};
 
 const VALID_KEYS: &str = "focusable";
 
@@ -25,9 +24,10 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
         };
         match name.to_string().as_str() {
             "id" => {
-                expect_option_of(field, "Id", "`id` must be `Option<Id>`")?;
+                if !generic_arg(&field.ty, "Option").is_some_and(|inner| type_is(inner, "Id")) {
+                    return Err(wrong_type(field, "`id` must be `Option<Id>`"));
+                }
                 builders.push(quote! {
-                    /// Names this widget, so the app can find its state and interaction.
                     pub fn id(mut self, id: impl #root::IntoId) -> Self {
                         self.id = ::core::option::Option::Some(#root::IntoId::into_id(id));
                         self
@@ -41,10 +41,7 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
             }
             "disabled" => {
                 if !type_is(&field.ty, "bool") {
-                    return Err(syn::Error::new(
-                        field.ty.span(),
-                        "`disabled` must be `bool`",
-                    ));
+                    return Err(wrong_type(field, "`disabled` must be `bool`"));
                 }
                 builders.push(quote! {
                     pub fn disabled(mut self, disabled: bool) -> Self {
@@ -60,10 +57,7 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
             }
             "layout" => {
                 if !type_is(&field.ty, "LayoutProps") {
-                    return Err(syn::Error::new(
-                        field.ty.span(),
-                        "`layout` must be `LayoutProps`",
-                    ));
+                    return Err(wrong_type(field, "`layout` must be `LayoutProps`"));
                 }
                 builders.push(quote! {
                     pub fn width(mut self, width: impl ::core::convert::Into<#root::Length>) -> Self {
@@ -102,36 +96,7 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
                 });
             }
             "style" => {
-                if let Some(inner) = generic_arg(&field.ty, "Option") {
-                    builders.push(quote! {
-                        pub fn style(mut self, style: #inner) -> Self {
-                            self.style = ::core::option::Option::Some(style);
-                            self
-                        }
-                    });
-                } else {
-                    let ty = &field.ty;
-                    builders.push(quote! {
-                        pub fn style(mut self, style: #ty) -> Self {
-                            self.style = style;
-                            self
-                        }
-                    });
-                }
-            }
-            "tooltip" => {
-                let Some(inner) = generic_arg(&field.ty, "Option") else {
-                    return Err(syn::Error::new(
-                        field.ty.span(),
-                        "`tooltip` must be `Option<..>`",
-                    ));
-                };
-                builders.push(quote! {
-                    pub fn tooltip(mut self, tooltip: impl ::core::convert::Into<#inner>) -> Self {
-                        self.tooltip = ::core::option::Option::Some(tooltip.into());
-                        self
-                    }
-                });
+                builders.push(style_builder(field)?);
             }
             _ => {}
         }
@@ -166,7 +131,41 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
     })
 }
 
-/// Reads `#[widget(..)]`. Returns whether `focusable` was given.
+fn style_builder(field: &Field) -> syn::Result<TokenStream> {
+    if let Some(inner) = generic_arg(&field.ty, "Option").filter(|inner| is_style(inner)) {
+        return Ok(quote! {
+            pub fn style(mut self, style: #inner) -> Self {
+                self.style = ::core::option::Option::Some(style);
+                self
+            }
+        });
+    }
+    if !is_style(&field.ty) {
+        return Err(wrong_type(
+            field,
+            "`style` must be `..Style` or `Option<..Style>`",
+        ));
+    }
+    let style_type = &field.ty;
+    Ok(quote! {
+        pub fn style(mut self, style: #style_type) -> Self {
+            self.style = style;
+            self
+        }
+    })
+}
+
+fn is_style(ty: &Type) -> bool {
+    match ty {
+        Type::Path(path) if path.qself.is_none() => {
+            path.path.segments.last().is_some_and(|segment| {
+                segment.arguments.is_none() && segment.ident.to_string().ends_with("Style")
+            })
+        }
+        _ => false,
+    }
+}
+
 fn parse_attributes(input: &DeriveInput) -> syn::Result<bool> {
     let mut focusable = false;
     for attribute in &input.attrs {
@@ -178,25 +177,9 @@ fn parse_attributes(input: &DeriveInput) -> syn::Result<bool> {
                 focusable = true;
                 Ok(())
             } else {
-                Err(meta.error(format!(
-                    "unknown `widget` key; the valid keys are: {VALID_KEYS}"
-                )))
+                Err(unknown_key(&meta, "widget", VALID_KEYS))
             }
         })?;
     }
     Ok(focusable)
-}
-
-fn expect_option_of(field: &Field, inner: &str, message: &str) -> syn::Result<()> {
-    match generic_arg(&field.ty, "Option") {
-        Some(ty) if type_is(ty, inner) => Ok(()),
-        _ => Err(syn::Error::new(
-            field.ty.span(),
-            format!("{message}, found `{}`", type_to_string(&field.ty)),
-        )),
-    }
-}
-
-fn type_to_string(ty: &Type) -> String {
-    quote!(#ty).to_string().replace(' ', "")
 }

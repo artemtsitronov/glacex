@@ -1,0 +1,5 @@
+error: #[derive(Style)] needs exactly one field of type `StyleMask`, for example `set: StyleMask`, found 2
+ --> tests/ui/style_two_mask_fields.rs:8:5
+  |
+8 |     also_set: StyleMask,
+  |     ^^^^^^^^^^^^^^^^^^^

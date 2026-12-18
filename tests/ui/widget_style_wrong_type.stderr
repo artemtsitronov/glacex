@@ -1,0 +1,5 @@
+error: `style` must be `..Style` or `Option<..Style>`, found `String`
+ --> tests/ui/widget_style_wrong_type.rs:5:12
+  |
+5 |     style: String,
+  |            ^^^^^^

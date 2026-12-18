@@ -1,6 +1,8 @@
 use proc_macro2::TokenStream;
 use quote::quote;
+use syn::meta::ParseNestedMeta;
 use syn::punctuated::Punctuated;
+use syn::spanned::Spanned;
 use syn::{Data, DeriveInput, Field, Fields, GenericArgument, PathArguments, Token, Type};
 
 pub fn support() -> TokenStream {
@@ -15,19 +17,38 @@ pub fn named_fields(
     input: &DeriveInput,
     derive: &str,
 ) -> syn::Result<Punctuated<Field, Token![,]>> {
-    match &input.data {
+    let found = match &input.data {
         Data::Struct(data) => match &data.fields {
-            Fields::Named(fields) => Ok(fields.named.clone()),
-            _ => Err(syn::Error::new_spanned(
-                &input.ident,
-                format!("#[derive({derive})] needs a struct with named fields"),
-            )),
+            Fields::Named(fields) => return Ok(fields.named.clone()),
+            Fields::Unnamed(_) => "a tuple struct",
+            Fields::Unit => "a unit struct",
         },
-        _ => Err(syn::Error::new_spanned(
-            &input.ident,
-            format!("#[derive({derive})] only works on structs"),
-        )),
-    }
+        Data::Enum(_) => "an enum",
+        Data::Union(_) => "a union",
+    };
+    Err(syn::Error::new_spanned(
+        &input.ident,
+        format!("#[derive({derive})] needs a struct with named fields, found {found}"),
+    ))
+}
+
+pub fn wrong_type(field: &Field, rule: &str) -> syn::Error {
+    syn::Error::new(
+        field.ty.span(),
+        format!("{rule}, found `{}`", type_to_string(&field.ty)),
+    )
+}
+
+pub fn unknown_key(meta: &ParseNestedMeta, attribute: &str, valid_keys: &str) -> syn::Error {
+    let path = &meta.path;
+    let key = quote!(#path).to_string().replace(' ', "");
+    meta.error(format!(
+        "`{attribute}` keys must be one of: {valid_keys}, found `{key}`"
+    ))
+}
+
+pub fn type_to_string(ty: &Type) -> String {
+    quote!(#ty).to_string().replace(' ', "")
 }
 
 fn last_segment(ty: &Type) -> Option<&syn::PathSegment> {
@@ -55,22 +76,29 @@ pub fn generic_arg<'a>(ty: &'a Type, wrapper: &str) -> Option<&'a Type> {
     }
 }
 
-/// The one field whose type is called `name`. Zero or several is an error.
 pub fn field_of_type<'a>(
     fields: &'a Punctuated<Field, Token![,]>,
     name: &str,
+    derive: &str,
+    example: &str,
     error_for: &syn::Ident,
-    help: &str,
 ) -> syn::Result<&'a Field> {
-    let mut found = fields.iter().filter(|field| type_is(&field.ty, name));
-    let first = found
-        .next()
-        .ok_or_else(|| syn::Error::new_spanned(error_for, help))?;
-    if let Some(second) = found.next() {
-        return Err(syn::Error::new_spanned(
+    let found: Vec<&Field> = fields
+        .iter()
+        .filter(|field| type_is(&field.ty, name))
+        .collect();
+    let rule = format!(
+        "#[derive({derive})] needs exactly one field of type `{name}`, for example `{example}`"
+    );
+    match found.as_slice() {
+        [only] => Ok(only),
+        [] => Err(syn::Error::new_spanned(
+            error_for,
+            format!("{rule}, found none"),
+        )),
+        [_, second, ..] => Err(syn::Error::new_spanned(
             second,
-            format!("only one field of type `{name}` is allowed"),
-        ));
+            format!("{rule}, found {}", found.len()),
+        )),
     }
-    Ok(first)
 }

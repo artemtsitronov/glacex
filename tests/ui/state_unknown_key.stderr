@@ -1,4 +1,4 @@
-error: unknown `state` key; the valid keys are: readonly, copy, clamp(MIN, MAX)
+error: `state` keys must be one of: readonly, copy, clamp(MIN, MAX), found `readonlyy`
  --> tests/ui/state_unknown_key.rs:5:13
   |
 5 |     #[state(readonlyy)]

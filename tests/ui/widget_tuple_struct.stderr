@@ -1,4 +1,4 @@
-error: #[derive(Widget)] needs a struct with named fields
+error: #[derive(Widget)] needs a struct with named fields, found a tuple struct
  --> tests/ui/widget_tuple_struct.rs:4:8
   |
 4 | struct Bad(u8);

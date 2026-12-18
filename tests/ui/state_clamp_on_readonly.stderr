@@ -1,0 +1,5 @@
+error: `clamp` needs a field with a setter, found `readonly`
+ --> tests/ui/state_clamp_on_readonly.rs:5:5
+  |
+5 |     #[state(readonly, clamp(0.0, 1.0))]
+  |     ^

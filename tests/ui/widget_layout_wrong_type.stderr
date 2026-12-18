@@ -1,0 +1,5 @@
+error: `layout` must be `LayoutProps`, found `Option<LayoutProps>`
+ --> tests/ui/widget_layout_wrong_type.rs:5:13
+  |
+5 |     layout: Option<LayoutProps>,
+  |             ^^^^^^

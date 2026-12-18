@@ -39,10 +39,7 @@ impl MeasurablePath {
             rot as f64,
         ))
     }
-    pub fn free(bez_path: BezPath) -> Self {
-        Self::Free(bez_path)
-    }
-    pub fn open(centerline: BezPath, thickness: f32) -> Self {
+    pub(crate) fn open(centerline: BezPath, thickness: f32) -> Self {
         Self::Open {
             centerline,
             thickness,

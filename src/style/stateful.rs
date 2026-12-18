@@ -233,8 +233,7 @@ impl<T> Stateful<T> {
         self
     }
 
-    #[doc(hidden)]
-    pub fn or_disabled_from(mut self, base: Stateful<T>) -> Self {
+    pub(crate) fn or_disabled_from(mut self, base: Stateful<T>) -> Self {
         if self.disabled.is_none() {
             self.disabled = base.disabled;
         }

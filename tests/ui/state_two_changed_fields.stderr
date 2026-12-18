@@ -1,0 +1,5 @@
+error: #[derive(State)] needs exactly one field of type `Changed`, for example `changed: Changed`, found 2
+ --> tests/ui/state_two_changed_fields.rs:7:5
+  |
+7 |     also_changed: Changed,
+  |     ^^^^^^^^^^^^^^^^^^^^^
