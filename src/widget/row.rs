@@ -8,6 +8,7 @@ use crate::{Id, Metrics};
 #[derive(WidgetDerive)]
 pub struct Row {
     id: Option<Id>,
+    disabled: bool,
     children: Vec<Box<dyn Widget>>,
     gap: f32,
     align: Align,
@@ -19,6 +20,7 @@ impl Default for Row {
     fn default() -> Self {
         Self {
             id: None,
+            disabled: false,
             children: Vec::new(),
             gap: Metrics::default().space_2,
             align: Align::default(),

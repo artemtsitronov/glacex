@@ -17,6 +17,9 @@ pub(crate) fn paint_tree(
         return;
     }
 
+    let inherited_disabled = paint_context.is_disabled();
+    paint_context.set_disabled(inherited_disabled || widget.is_disabled());
+
     let rect = snap_rect_to_device_pixels(rect, paint_context.scale_factor());
     paint_context.set_id(id);
     if explicit.is_some() {
@@ -53,6 +56,7 @@ pub(crate) fn paint_tree(
         );
     }
     paint_context.set_clip(saved);
+    paint_context.set_disabled(inherited_disabled);
 }
 
 fn keep_hidden_subtree(widget: &dyn Widget, id: Id, paint_context: &mut PaintContext<'_>) {
@@ -69,7 +73,7 @@ fn keep_hidden_subtree(widget: &dyn Widget, id: Id, paint_context: &mut PaintCon
 mod tests {
     use super::*;
     use crate::advanced::Capabilities;
-    use crate::draw_queue::DrawQueue;
+    use crate::draw_queue::{DrawElement, DrawQueue};
     use crate::geometry::{Constraints, Size};
     use crate::input::{HitMap, Mouse, Pointer};
     use crate::layout::{Align, Justify};
@@ -200,5 +204,92 @@ mod tests {
         );
 
         assert_eq!(*log.borrow(), vec![(root, rect(10.5, 5.0, 20.5, 7.5))]);
+    }
+
+    struct DisabledProbe {
+        seen: Rc<RefCell<Vec<bool>>>,
+    }
+
+    impl Widget for DisabledProbe {
+        fn measure(&self, _context: &mut LayoutContext, constraints: Constraints) -> Size {
+            constraints.constrain(Size {
+                width: 10.0,
+                height: 10.0,
+            })
+        }
+
+        fn paint(&self, context: &mut PaintContext<'_>, _rect: Rect) {
+            self.seen.borrow_mut().push(context.is_disabled());
+        }
+    }
+
+    impl Capabilities for DisabledProbe {}
+
+    fn paint_into(root: &dyn Widget, draw_queue: &mut DrawQueue) {
+        let mut store = Store::default();
+        let pointer = Pointer::default();
+        let mouse = Mouse::default();
+        let mut hit_map = HitMap::default();
+        let mut paint_context = PaintContext::new(
+            &mut store,
+            &pointer,
+            &mouse,
+            &mut hit_map,
+            draw_queue,
+            FrameInfo {
+                dt: 0.016,
+                scale_factor: 1.0,
+                theme: Theme::default(),
+            },
+        );
+        paint_tree(
+            root,
+            Id::new("root"),
+            rect(0.0, 0.0, 300.0, 100.0),
+            &mut LayoutContext::new(&mut FakeText::new(), Theme::default()),
+            &mut paint_context,
+        );
+    }
+
+    #[test]
+    fn a_disabled_ancestor_disables_every_descendant_and_nothing_beside_it() {
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let tree = Row::new()
+            .child(
+                Column::new()
+                    .disabled(true)
+                    .child(Column::new().child(DisabledProbe { seen: seen.clone() })),
+            )
+            .child(DisabledProbe { seen: seen.clone() });
+
+        paint_into(&tree, &mut DrawQueue::default());
+
+        assert_eq!(*seen.borrow(), vec![true, false]);
+    }
+
+    #[test]
+    fn a_label_inside_a_disabled_column_uses_the_disabled_text_colour() {
+        let theme = Theme::default();
+        let tree = Row::new()
+            .child(Column::new().disabled(true).child("dimmed"))
+            .child("normal");
+        let mut draw_queue = DrawQueue::default();
+
+        paint_into(&tree, &mut draw_queue);
+
+        let colours: Vec<_> = draw_queue
+            .iter()
+            .filter_map(|(_, element)| match element {
+                DrawElement::Text(text) => Some((text.text.clone(), text.style.color)),
+                DrawElement::Shape(_) => None,
+            })
+            .collect();
+        assert_eq!(
+            colours,
+            vec![
+                ("dimmed".to_string(), Some(theme.disabled_text)),
+                ("normal".to_string(), Some(theme.text_primary)),
+            ]
+        );
     }
 }

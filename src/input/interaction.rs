@@ -4,6 +4,7 @@ use crate::geometry::Point;
 use crate::id::Id;
 use crate::input::HitMap;
 use crate::input::Mouse;
+use std::collections::HashSet;
 
 const DRAG_THRESHOLD: f32 = 4.0;
 
@@ -46,6 +47,13 @@ impl Interaction {
     pub fn drag_delta(&self) -> Point {
         self.drag_delta
     }
+
+    pub(crate) fn as_disabled(self) -> Interaction {
+        Interaction {
+            hovered: self.hovered,
+            ..Interaction::default()
+        }
+    }
 }
 
 #[derive(Default)]
@@ -64,9 +72,22 @@ pub(crate) struct Pointer {
     press_count: u32,
     scroll_target: Option<Id>,
     wheel: Point,
+    disabled: HashSet<Id>,
 }
 
 impl Pointer {
+    pub(crate) fn set_disabled(&mut self, disabled: HashSet<Id>) {
+        self.disabled = disabled;
+    }
+
+    pub(crate) fn is_disabled(&self, id: Id) -> bool {
+        self.disabled.contains(&id)
+    }
+
+    fn target(&self, hits: &HitMap, position: Point) -> Option<Id> {
+        hits.hit(position).filter(|id| !self.disabled.contains(id))
+    }
+
     pub(crate) fn scroll_delta(&self, id: Id) -> Point {
         if self.scroll_target == Some(id) {
             self.wheel
@@ -100,7 +121,7 @@ impl Pointer {
                     position,
                     click_count,
                 } => {
-                    self.active = hits.hit(position);
+                    self.active = self.target(hits, position);
                     self.press_origin = position;
                     self.press_count = click_count;
                     self.dragging = false;
@@ -123,7 +144,7 @@ impl Pointer {
                     position,
                     ..
                 } => {
-                    self.right_active = hits.hit(position);
+                    self.right_active = self.target(hits, position);
                 }
                 MouseEvent::Released {
                     button: MouseButton::Right,

@@ -74,6 +74,7 @@ impl Engine {
             wake_after: paint_context.wake_after,
         };
         let hidden_ids = std::mem::take(&mut paint_context.hidden_ids);
+        let disabled_ids = std::mem::take(&mut paint_context.disabled_ids);
 
         let live: HashSet<Id> = next_hit_map
             .ids()
@@ -83,6 +84,8 @@ impl Engine {
 
         self.hit_map = next_hit_map;
         self.hidden_ids = hidden_ids;
+        self.pointer
+            .set_disabled(disabled_ids.into_iter().collect());
         self.mouse.end_frame();
         request
     }
@@ -90,8 +93,13 @@ impl Engine {
     pub(crate) fn begin_frame(&mut self, store: &mut Store) {
         self.pointer.update(&self.mouse, &self.hit_map);
         for id in self.hit_map.ids() {
-            *store.get_or_insert_with(id, Interaction::default) =
-                self.pointer.interaction(id, &self.mouse);
+            let interaction = self.pointer.interaction(id, &self.mouse);
+            let interaction = if self.pointer.is_disabled(id) {
+                interaction.as_disabled()
+            } else {
+                interaction
+            };
+            *store.get_or_insert_with(id, Interaction::default) = interaction;
         }
         for id in &self.hidden_ids {
             *store.get_or_insert_with(*id, Interaction::default) = Interaction::default();
@@ -115,6 +123,7 @@ mod tests {
     use crate::geometry::Constraints;
     use crate::input::Interaction;
     use crate::test_util::{FakeText, fixed};
+    use crate::widget::{Button, Checkbox, CheckboxState};
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
     use std::time::Instant;
@@ -427,5 +436,86 @@ mod tests {
             store.borrow_mut().get::<Interaction>(Id::new("x")),
             Some(&mut Interaction::default())
         );
+    }
+
+    fn click(engine: &mut Engine, store: &RefCell<Store>, root: &dyn Widget) {
+        let now = Instant::now();
+        engine.mouse.set_left(true, now);
+        frame_with(engine, store, root);
+        engine.mouse.set_left(false, now);
+        frame_with(engine, store, root);
+    }
+
+    fn interaction_of(store: &RefCell<Store>, name: &'static str) -> Interaction {
+        *store
+            .borrow_mut()
+            .get::<Interaction>(Id::new(name))
+            .unwrap()
+    }
+
+    #[test]
+    fn a_disabled_button_is_hovered_but_never_pressed_or_clicked() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        engine.mouse.move_to(Point { x: 10.0, y: 10.0 });
+        let button = Button::new("save").id("save").disabled(true);
+        frame_with(&mut engine, &store, &button);
+
+        engine.mouse.set_left(true, Instant::now());
+        frame_with(&mut engine, &store, &button);
+        let held = interaction_of(&store, "save");
+        assert!(held.hovered() && !held.pressed());
+
+        engine.mouse.set_left(false, Instant::now());
+        frame_with(&mut engine, &store, &button);
+        let released = interaction_of(&store, "save");
+        assert!(released.hovered() && !released.clicked());
+    }
+
+    #[test]
+    fn a_disabled_checkbox_never_toggles_and_toggles_again_once_enabled() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        engine.mouse.move_to(Point { x: 10.0, y: 10.0 });
+        let checked = |store: &RefCell<Store>| {
+            store
+                .borrow_mut()
+                .get::<CheckboxState>(Id::new("box"))
+                .unwrap()
+                .checked()
+        };
+
+        let disabled = Checkbox::new().id("box").disabled(true);
+        frame_with(&mut engine, &store, &disabled);
+        click(&mut engine, &store, &disabled);
+        assert!(!checked(&store));
+
+        let enabled = Checkbox::new().id("box");
+        frame_with(&mut engine, &store, &enabled);
+        click(&mut engine, &store, &enabled);
+        assert!(checked(&store));
+        assert!(interaction_of(&store, "box").clicked());
+    }
+
+    #[test]
+    fn a_press_that_started_while_disabled_does_not_click_after_enabling() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        engine.mouse.move_to(Point { x: 10.0, y: 10.0 });
+        let disabled = Checkbox::new().id("box").disabled(true);
+        let enabled = Checkbox::new().id("box");
+        frame_with(&mut engine, &store, &disabled);
+
+        engine.mouse.set_left(true, Instant::now());
+        frame_with(&mut engine, &store, &disabled);
+        engine.mouse.set_left(false, Instant::now());
+        frame_with(&mut engine, &store, &enabled);
+
+        let checked = store
+            .borrow_mut()
+            .get::<CheckboxState>(Id::new("box"))
+            .unwrap()
+            .checked();
+        assert!(!checked);
     }
 }

@@ -84,6 +84,8 @@ pub struct PaintContext<'a> {
     clip: Option<Rect>,
     child_clip: Option<Rect>,
     pub(crate) hidden_ids: Vec<Id>,
+    disabled: bool,
+    pub(crate) disabled_ids: Vec<Id>,
 }
 
 impl<'a> PaintContext<'a> {
@@ -109,6 +111,8 @@ impl<'a> PaintContext<'a> {
             clip: None,
             child_clip: None,
             hidden_ids: Vec::new(),
+            disabled: false,
+            disabled_ids: Vec::new(),
         }
     }
 
@@ -119,6 +123,14 @@ impl<'a> PaintContext<'a> {
 
     pub fn theme(&self) -> Theme {
         self.frame_info.theme
+    }
+
+    pub fn is_disabled(&self) -> bool {
+        self.disabled
+    }
+
+    pub(crate) fn set_disabled(&mut self, disabled: bool) {
+        self.disabled = disabled;
     }
 
     pub(crate) fn keep_hidden(&mut self, id: Id) {
@@ -153,12 +165,20 @@ impl<'a> PaintContext<'a> {
         };
         if let Some(rect) = visible {
             self.hit_map.add(self.id, rect);
+            if self.disabled {
+                self.disabled_ids.push(self.id);
+            }
         }
     }
 
     pub fn interaction(&mut self, rect: Rect) -> Interaction {
         self.add_hit(rect);
-        self.pointer.interaction(self.id, self.mouse)
+        let interaction = self.pointer.interaction(self.id, self.mouse);
+        if self.disabled {
+            interaction.as_disabled()
+        } else {
+            interaction
+        }
     }
 
     pub fn dt(&self) -> f32 {

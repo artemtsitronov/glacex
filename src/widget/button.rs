@@ -27,15 +27,19 @@ pub struct ButtonStyle {
 }
 
 impl ButtonStyle {
-    pub fn from_theme(t: Theme) -> Self {
+    pub fn from_theme(theme: Theme) -> Self {
+        let border_width = theme.metrics.border_width;
+
         ButtonStyle {
-            fill: Stateful::new(Fill::Solid(t.idle))
-                .hovered(Fill::Solid(t.hovered))
-                .pressed(Fill::Solid(t.pressed)),
-            border: Stateful::new(Border::new(t.metrics.border_width, t.border))
-                .hovered(Border::new(t.metrics.border_width, t.border_strong))
-                .pressed(Border::new(t.metrics.border_width, t.border_strong)),
-            shadow: Stateful::new(Some(t.shadow_xs())),
+            fill: Stateful::new(Fill::Solid(theme.idle))
+                .hovered(Fill::Solid(theme.hovered))
+                .pressed(Fill::Solid(theme.pressed))
+                .disabled(Fill::Solid(theme.disabled_bg)),
+            border: Stateful::new(Border::new(border_width, theme.border))
+                .hovered(Border::new(border_width, theme.border_strong))
+                .pressed(Border::new(border_width, theme.border_strong))
+                .disabled(Border::new(border_width, theme.disabled_border)),
+            shadow: Stateful::new(Some(theme.shadow_xs())).disabled(None),
             offset: Stateful::new([0.0, 0.0]).pressed([0.0, 2.0]),
             set: StyleMask::NONE,
         }
@@ -85,61 +89,70 @@ impl Widget for Button {
         constraints.constrain(size_around(content, padding))
     }
 
-    fn paint(&self, cx: &mut PaintContext<'_>, rect: Rect) {
-        let t = cx.theme();
-        let style = self.style.clone().merge_onto(ButtonStyle::from_theme(t));
+    fn paint(&self, context: &mut PaintContext<'_>, rect: Rect) {
+        let theme = context.theme();
+        let style = self
+            .style
+            .clone()
+            .merge_onto(ButtonStyle::from_theme(theme));
+        let interaction = context.interaction(rect);
+        let disabled = context.is_disabled();
+        let delta_time = context.dt();
+        let scale_factor = context.scale_factor();
 
-        let interaction = cx.interaction(rect);
-
-        let dt = cx.dt();
-        let scale = cx.scale_factor();
-        let state = cx.state_or_init(|| ButtonState {
+        let state = context.state_or_init(|| ButtonState {
             hover: Fade::default(),
             press: Fade::holding(MIN_PRESS_SECONDS),
         });
-        let hover_t = state
+        let hover_weight = state
             .hover
-            .update(interaction.hovered(), dt, Motion::SNAPPY);
-        let press_t = state
+            .update(interaction.hovered(), delta_time, Motion::SNAPPY);
+        let press_weight = state
             .press
-            .update(interaction.pressed(), dt, Motion::SNAPPY);
+            .update(interaction.pressed(), delta_time, Motion::SNAPPY);
         let settled = state.hover.is_settled() && state.press.is_settled();
         if !settled {
-            cx.request_frame();
+            context.request_frame();
         }
 
-        let weights = StateWeights::IDLE.hovered(hover_t).pressed(press_t);
-        let fill = style.fill.resolve(weights);
+        let weights = StateWeights::IDLE
+            .hovered(hover_weight)
+            .pressed(press_weight)
+            .disabled(StateWeights::when(disabled));
         let offset = style
             .offset
             .resolve(weights)
-            .map(|v| snap_to_device_pixel(v, scale));
-        cx.offset_children(offset);
+            .map(|value| snap_to_device_pixel(value, scale_factor));
+        context.offset_children(offset);
+
+        let fill = style.fill.resolve(weights);
+        let border = style.border.resolve(weights);
+        let shadow = style.shadow.resolve(weights);
 
         let origin = [rect.origin.x + offset[0], rect.origin.y + offset[1]];
         let size = [rect.size.width, rect.size.height];
-        let radius = [t.metrics.radius_sm; 4];
+        let radius = [theme.metrics.radius_sm; 4];
 
-        if let Some(s) = style.shadow.resolve(weights) {
+        if let Some(shadow) = shadow {
             let path = MeasurablePath::rect(
                 [
-                    origin[0] + s.offset[0] - s.spread,
-                    origin[1] + s.offset[1] - s.spread,
+                    origin[0] + shadow.offset[0] - shadow.spread,
+                    origin[1] + shadow.offset[1] - shadow.spread,
                 ],
                 [
-                    (size[0] + s.spread * 2.0).max(0.0),
-                    (size[1] + s.spread * 2.0).max(0.0),
+                    (size[0] + shadow.spread * 2.0).max(0.0),
+                    (size[1] + shadow.spread * 2.0).max(0.0),
                 ],
                 radius,
             );
-            let mut shadow = ShapeElement::new(path, Fill::Solid(s.color));
-            shadow.blur_radius = s.blur_radius;
-            cx.draw_shape(shadow);
+            let mut shadow_shape = ShapeElement::new(path, Fill::Solid(shadow.color));
+            shadow_shape.blur_radius = shadow.blur_radius;
+            context.draw_shape(shadow_shape);
         }
 
         let mut shape = ShapeElement::new(MeasurablePath::rect(origin, size, radius), fill);
-        shape.border = style.border.resolve(weights);
-        cx.draw_shape(shape);
+        shape.border = border;
+        context.draw_shape(shape);
     }
 
     fn arrange(&self, context: &mut LayoutContext<'_>, rect: Rect) -> Vec<Rect> {
@@ -164,6 +177,7 @@ impl Widget for Button {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Color;
     use crate::test_util::{FakeText, fixed};
 
     fn measure(button: &Button) -> Size {
@@ -196,6 +210,33 @@ mod tests {
                 width: 50.0,
                 height: 30.0
             }
+        );
+    }
+
+    fn disabled_colour(style: ButtonStyle) -> Color {
+        let theme = Theme::default();
+        let merged = style.merge_onto(ButtonStyle::from_theme(theme));
+        match merged.fill.resolve(StateWeights::IDLE.disabled(1.0)) {
+            Fill::Solid(colour) => colour,
+            other => panic!("expected a solid fill, found {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_disabled_button_uses_the_themes_disabled_fill_unless_the_style_sets_one() {
+        let theme = Theme::default();
+        assert_eq!(disabled_colour(ButtonStyle::new()), theme.disabled_bg);
+        assert_eq!(
+            disabled_colour(ButtonStyle::new().fill(Color::RED)),
+            theme.disabled_bg
+        );
+        assert_eq!(
+            disabled_colour(
+                ButtonStyle::new().fill(
+                    Stateful::new(Fill::Solid(Color::RED)).disabled(Fill::Solid(Color::BLUE))
+                )
+            ),
+            Color::BLUE
         );
     }
 }

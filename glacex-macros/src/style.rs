@@ -45,7 +45,15 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
             }
         });
         merges.push(quote! {
-            #name: if self.#mask_name.contains(#bit) { self.#name } else { base.#name }
+            #name: if self.#mask_name.contains(#bit) {
+                let mut value = self.#name;
+                if value.disabled.is_none() {
+                    value.disabled = base.#name.disabled;
+                }
+                value
+            } else {
+                base.#name
+            }
         });
     }
     if count > MAX_FIELDS {
@@ -70,7 +78,6 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
 
             #(#builders)*
 
-            /// Fields that were set come from `self`, the rest from `base`.
             #[allow(dead_code)]
             pub(crate) fn merge_onto(self, base: Self) -> Self {
                 Self {

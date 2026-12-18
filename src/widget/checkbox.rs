@@ -73,19 +73,21 @@ pub struct CheckboxStyle {
 }
 
 impl CheckboxStyle {
-    pub fn from_theme(t: Theme) -> Self {
-        let w = t.metrics.border_width;
+    pub fn from_theme(theme: Theme) -> Self {
+        let border_width = theme.metrics.border_width;
 
         CheckboxStyle {
-            fill: Stateful::new(Fill::Solid(t.idle))
-                .hovered(Fill::Solid(t.hovered))
-                .selected(Fill::Solid(t.accent))
-                .selected_hovered(Fill::Solid(t.accent_hover)),
-            border: Stateful::new(Border::new(w, t.border))
-                .hovered(Border::new(w, t.border_strong))
-                .selected(Border::new(w, t.border_strong))
-                .selected_hovered(Border::new(w, t.border_strong_hover)),
-            shadow: Stateful::new(Some(t.shadow_xs())),
+            fill: Stateful::new(Fill::Solid(theme.idle))
+                .hovered(Fill::Solid(theme.hovered))
+                .selected(Fill::Solid(theme.accent))
+                .selected_hovered(Fill::Solid(theme.accent_hover))
+                .disabled(Fill::Solid(theme.disabled_bg)),
+            border: Stateful::new(Border::new(border_width, theme.border))
+                .hovered(Border::new(border_width, theme.border_strong))
+                .selected(Border::new(border_width, theme.border_strong))
+                .selected_hovered(Border::new(border_width, theme.border_strong_hover))
+                .disabled(Border::new(border_width, theme.disabled_border)),
+            shadow: Stateful::new(Some(theme.shadow_xs())).disabled(None),
             offset: Stateful::new([0.0, 0.0]).pressed([0.0, 2.0]),
             set: StyleMask::NONE,
         }
@@ -135,70 +137,87 @@ impl Widget for Checkbox {
         })
     }
 
-    fn paint(&self, cx: &mut PaintContext<'_>, rect: Rect) {
-        let t = cx.theme();
-        let style = self.style.clone().merge_onto(CheckboxStyle::from_theme(t));
+    fn paint(&self, context: &mut PaintContext<'_>, rect: Rect) {
+        let theme = context.theme();
+        let style = self
+            .style
+            .clone()
+            .merge_onto(CheckboxStyle::from_theme(theme));
+        let interaction = context.interaction(rect);
+        let disabled = context.is_disabled();
+        let delta_time = context.dt();
+        let scale_factor = context.scale_factor();
 
-        let interaction = cx.interaction(rect);
-
-        let dt = cx.dt();
-        let scale = cx.scale_factor();
         let default_checked = self.default_checked;
         let checked = {
-            let state = cx.state_or_init(|| CheckboxState {
+            let state = context.state_or_init(|| CheckboxState {
                 checked: default_checked,
                 changed: Changed::default(),
             });
             if interaction.clicked() {
-                state.set_checked(!state.checked()); // marks changed, so the app can notice
+                state.set_checked(!state.checked());
             }
             state.checked()
         };
 
-        let anim = cx.state_or_init(|| CheckboxAnim {
+        let animation = context.state_or_init(|| CheckboxAnim {
             hover: Fade::default(),
             check: Fade::default(),
         });
-        let hover_t = anim.hover.update(interaction.hovered(), dt, Motion::SNAPPY);
-        let check_t = anim.check.update(checked, dt, Motion::SNAPPY);
-        let settled = anim.hover.is_settled() && anim.check.is_settled();
+        let hover_weight =
+            animation
+                .hover
+                .update(interaction.hovered(), delta_time, Motion::SNAPPY);
+        let check_weight = animation.check.update(checked, delta_time, Motion::SNAPPY);
+        let settled = animation.hover.is_settled() && animation.check.is_settled();
         if !settled {
-            cx.request_frame();
+            context.request_frame();
         }
 
-        let weights = StateWeights::IDLE.hovered(hover_t).selected(check_t);
-        let fill = style.fill.resolve(weights);
+        let weights = StateWeights::IDLE
+            .hovered(hover_weight)
+            .selected(check_weight)
+            .disabled(StateWeights::when(disabled));
         let offset = style
             .offset
             .resolve(weights)
-            .map(|v| snap_to_device_pixel(v, scale));
+            .map(|value| snap_to_device_pixel(value, scale_factor));
+
+        let fill = style.fill.resolve(weights);
+        let border = style.border.resolve(weights);
+        let shadow = style.shadow.resolve(weights);
+        let checkmark_color = if disabled {
+            theme.disabled_text
+        } else {
+            theme.on_active()
+        };
 
         let origin = [rect.origin.x + offset[0], rect.origin.y + offset[1]];
         let size = [rect.size.width, rect.size.height];
-        let radius = [t.metrics.radius_sm; 4];
+        let radius = [theme.metrics.radius_sm; 4];
 
-        if let Some(s) = style.shadow.resolve(weights) {
+        if let Some(shadow) = shadow {
             let path = MeasurablePath::rect(
                 [
-                    origin[0] + s.offset[0] - s.spread,
-                    origin[1] + s.offset[1] - s.spread,
+                    origin[0] + shadow.offset[0] - shadow.spread,
+                    origin[1] + shadow.offset[1] - shadow.spread,
                 ],
                 [
-                    (size[0] + s.spread * 2.0).max(0.0),
-                    (size[1] + s.spread * 2.0).max(0.0),
+                    (size[0] + shadow.spread * 2.0).max(0.0),
+                    (size[1] + shadow.spread * 2.0).max(0.0),
                 ],
                 radius,
             );
-            let mut shadow = ShapeElement::new(path, Fill::Solid(s.color));
-            shadow.blur_radius = s.blur_radius;
-            cx.draw_shape(shadow);
+            let mut shadow_shape = ShapeElement::new(path, Fill::Solid(shadow.color));
+            shadow_shape.blur_radius = shadow.blur_radius;
+            context.draw_shape(shadow_shape);
         }
 
         let mut shape = ShapeElement::new(MeasurablePath::rect(origin, size, radius), fill);
-        shape.border = style.border.resolve(weights);
-        cx.draw_shape(shape);
+        shape.border = border;
+        context.draw_shape(shape);
 
         let center = [origin[0] + size[0] / 2.0, origin[1] + size[1] / 2.0];
-        draw_checkmark(cx, center, check_t, t.on_active(), size[0]);
+        draw_checkmark(context, center, check_weight, checkmark_color, size[0]);
     }
 }

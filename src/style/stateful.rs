@@ -137,6 +137,7 @@ pub struct StateWeights {
     pub pressed: f32,
     pub focused: f32,
     pub selected: f32,
+    pub disabled: f32,
 }
 
 impl StateWeights {
@@ -145,6 +146,7 @@ impl StateWeights {
         pressed: 0.0,
         focused: 0.0,
         selected: 0.0,
+        disabled: 0.0,
     };
 
     pub fn when(on: bool) -> f32 {
@@ -170,6 +172,11 @@ impl StateWeights {
         self.selected = t;
         self
     }
+
+    pub fn disabled(mut self, weight: f32) -> Self {
+        self.disabled = weight;
+        self
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -180,6 +187,7 @@ pub struct Stateful<T> {
     pub focused: Option<T>,
     pub selected: Option<T>,
     pub selected_hovered: Option<T>,
+    pub disabled: Option<T>,
 }
 
 impl<T> Stateful<T> {
@@ -191,6 +199,7 @@ impl<T> Stateful<T> {
             focused: None,
             selected: None,
             selected_hovered: None,
+            disabled: None,
         }
     }
 
@@ -219,6 +228,11 @@ impl<T> Stateful<T> {
         self
     }
 
+    pub fn disabled(mut self, value: T) -> Self {
+        self.disabled = Some(value);
+        self
+    }
+
     pub fn map<U>(&self, f: impl Fn(&T) -> U) -> Stateful<U> {
         Stateful {
             idle: f(&self.idle),
@@ -227,6 +241,7 @@ impl<T> Stateful<T> {
             focused: self.focused.as_ref().map(&f),
             selected: self.selected.as_ref().map(&f),
             selected_hovered: self.selected_hovered.as_ref().map(&f),
+            disabled: self.disabled.as_ref().map(&f),
         }
     }
 
@@ -250,6 +265,7 @@ impl<T> Stateful<T> {
                 self.selected.as_ref().unwrap_or(&self.idle),
                 other.selected.as_ref().unwrap_or(&other.idle),
             ),
+            disabled: pick(&self.disabled, &other.disabled, &self.idle, &other.idle),
         }
     }
 
@@ -261,6 +277,7 @@ impl<T> Stateful<T> {
                 &self.focused,
                 &self.selected,
                 &self.selected_hovered,
+                &self.disabled,
             ]
             .into_iter()
             .flatten(),
@@ -281,19 +298,28 @@ impl<T: Blend> Stateful<T> {
         if let Some(pressed) = &self.pressed {
             value = mix(value, pressed, weights.pressed);
         }
+        if let Some(disabled) = &self.disabled {
+            value = mix(value, disabled, weights.disabled);
+        }
         value
     }
 }
 
-fn layer<T: Blend>(base: &T, over: Option<&T>, t: f32) -> T {
+fn layer<T: Blend>(base: &T, over: Option<&T>, weight: f32) -> T {
     match over {
-        Some(over) if t > 0.0 => base.blend(over, t),
-        _ => base.clone(),
+        Some(over) => mix(base.clone(), over, weight),
+        None => base.clone(),
     }
 }
 
-fn mix<T: Blend>(base: T, over: &T, t: f32) -> T {
-    if t > 0.0 { base.blend(over, t) } else { base }
+fn mix<T: Blend>(base: T, over: &T, weight: f32) -> T {
+    if weight >= 1.0 {
+        over.clone()
+    } else if weight > 0.0 {
+        base.blend(over, weight)
+    } else {
+        base
+    }
 }
 
 impl<T: Default> Default for Stateful<T> {
@@ -371,5 +397,34 @@ impl From<ShadowStyle> for Stateful<Option<ShadowStyle>> {
 impl From<Stateful<ShadowStyle>> for Stateful<Option<ShadowStyle>> {
     fn from(shadows: Stateful<ShadowStyle>) -> Self {
         shadows.map(|s| Some(*s))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn every_state() -> Stateful<f32> {
+        Stateful::new(0.0)
+            .hovered(1.0)
+            .pressed(2.0)
+            .selected(3.0)
+            .disabled(9.0)
+    }
+
+    #[test]
+    fn a_full_disabled_weight_wins_over_every_other_state() {
+        let weights = StateWeights::IDLE
+            .hovered(1.0)
+            .pressed(1.0)
+            .selected(1.0)
+            .disabled(1.0);
+        assert_eq!(every_state().resolve(weights), 9.0);
+    }
+
+    #[test]
+    fn the_disabled_value_is_ignored_while_the_weight_is_zero() {
+        let weights = StateWeights::IDLE.pressed(1.0);
+        assert_eq!(every_state().resolve(weights), 2.0);
     }
 }

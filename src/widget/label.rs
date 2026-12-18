@@ -77,12 +77,16 @@ fn measure_line(
     })
 }
 
-fn paint_line(cx: &mut PaintContext<'_>, text: &str, style: Option<TextStyle>, rect: Rect) {
-    let theme = cx.theme();
-    let style = resolve(style, theme).or_color(theme.text_primary);
+fn paint_line(context: &mut PaintContext<'_>, text: &str, style: Option<TextStyle>, rect: Rect) {
+    let theme = context.theme();
+    let style = if context.is_disabled() {
+        resolve(style, theme).color(theme.disabled_text)
+    } else {
+        resolve(style, theme).or_color(theme.text_primary)
+    };
     let left = rect.origin.x;
     let top = rect.origin.y;
-    cx.draw_text(TextElement {
+    context.draw_text(TextElement {
         text: String::from(text),
         style,
         position: [left, top],

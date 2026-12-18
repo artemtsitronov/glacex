@@ -207,3 +207,34 @@ fn a_set_stateful_replaces_the_whole_field() {
 fn default_is_new() {
     assert!(!RowStyle::default().set.contains(0));
 }
+
+#[derive(Style, Clone, Debug)]
+struct ToggleStyle {
+    fill: Stateful<u8>,
+    set: StyleMask,
+}
+
+impl ToggleStyle {
+    fn from_theme(_theme: Theme) -> ToggleStyle {
+        ToggleStyle {
+            fill: Stateful::new(10).hovered(11).disabled(99),
+            set: StyleMask::NONE,
+        }
+    }
+}
+
+#[test]
+fn a_set_field_without_a_disabled_value_keeps_the_themes_disabled_value() {
+    let merged = ToggleStyle::new()
+        .fill(Stateful::new(1).hovered(2))
+        .merge_onto(ToggleStyle::from_theme(Theme::default()));
+    assert_eq!(merged.fill, Stateful::new(1).hovered(2).disabled(99));
+}
+
+#[test]
+fn a_set_disabled_value_replaces_the_themes() {
+    let merged = ToggleStyle::new()
+        .fill(Stateful::new(1).disabled(5))
+        .merge_onto(ToggleStyle::from_theme(Theme::default()));
+    assert_eq!(merged.fill, Stateful::new(1).disabled(5));
+}
