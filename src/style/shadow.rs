@@ -3,10 +3,10 @@ use crate::geometry::Point;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ShadowStyle {
-    pub color: Color,
-    pub blur_radius: f32,
-    pub offset: Point,
-    pub spread: f32,
+    pub(crate) color: Color,
+    pub(crate) blur_radius: f32,
+    pub(crate) offset: Point,
+    pub(crate) spread: f32,
 }
 
 impl ShadowStyle {
@@ -24,7 +24,7 @@ impl ShadowStyle {
         self
     }
 
-    pub fn blur(mut self, blur_radius: f32) -> Self {
+    pub fn blur_radius(mut self, blur_radius: f32) -> Self {
         self.blur_radius = blur_radius;
         self
     }

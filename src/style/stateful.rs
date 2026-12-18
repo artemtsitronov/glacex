@@ -48,8 +48,8 @@ impl Blend for Color {
 impl Blend for Border {
     fn blend(&self, other: &Self, t: f32) -> Self {
         Border::new(
-            self.width().blend(&other.width(), t),
-            self.color().blend(&other.color(), t),
+            self.width.blend(&other.width, t),
+            self.color.blend(&other.color, t),
         )
     }
 }

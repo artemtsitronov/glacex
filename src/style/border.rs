@@ -1,10 +1,9 @@
-use super::stateful::Stateful;
 use crate::style::Color;
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Border {
-    color: Color,
-    width: f32,
+    pub(crate) width: f32,
+    pub(crate) color: Color,
 }
 
 impl Border {
@@ -14,29 +13,21 @@ impl Border {
     };
 
     pub fn new(width: f32, color: Color) -> Self {
-        Border { color, width }
+        Border { width, color }
     }
 
-    pub fn color(&self) -> Color {
-        self.color
-    }
-
-    pub fn width(&self) -> f32 {
-        self.width
-    }
-
-    pub fn with_color(self, color: Color) -> Self {
-        Border { color, ..self }
-    }
-
-    pub fn with_width(self, width: f32) -> Self {
+    pub fn width(self, width: f32) -> Self {
         Border { width, ..self }
+    }
+
+    pub fn color(self, color: Color) -> Self {
+        Border { color, ..self }
     }
 
     pub fn lerp(self, other: Border, t: f32) -> Border {
         Border {
-            color: self.color.lerp(other.color, t),
             width: self.width + (other.width - self.width) * t,
+            color: self.color.lerp(other.color, t),
         }
     }
 }
@@ -44,15 +35,5 @@ impl Border {
 impl Default for Border {
     fn default() -> Self {
         Border::NONE
-    }
-}
-
-impl Stateful<Border> {
-    pub fn with_color(&self, color: &Stateful<Color>) -> Self {
-        self.zip(color, |border, color| border.with_color(*color))
-    }
-
-    pub fn with_width(&self, width: &Stateful<f32>) -> Self {
-        self.zip(width, |border, width| border.with_width(*width))
     }
 }

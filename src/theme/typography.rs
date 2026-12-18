@@ -18,7 +18,10 @@ pub struct Typography {
 }
 
 const fn style(font_size: f32, line_height: f32, weight: FontWeight) -> TextStyle {
-    TextStyle::new().size(font_size, line_height).weight(weight)
+    TextStyle::new()
+        .font_size(font_size)
+        .line_height(line_height)
+        .weight(weight)
 }
 
 impl Typography {

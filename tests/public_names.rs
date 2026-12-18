@@ -71,7 +71,7 @@ impl Widget for Swatch {
         let typography: &Typography = &theme.typography;
         context.draw_text(TextElement {
             text: "swatch".to_string(),
-            style: typography.label.family(FontFamily::Mono),
+            style: typography.label.font_family(FontFamily::Mono),
             position: rect.origin,
             bounds: rect,
         });
@@ -132,7 +132,7 @@ fn an_app_can_name_every_root_type_it_uses() {
     let text = TextStyle::new().weight(FontWeight::Bold);
 
     assert!(matches!(gradient, Fill::Gradient(_)));
-    assert_eq!(text.weight, FontWeight::Bold);
+    assert_ne!(text, TextStyle::new());
     assert_eq!(8.into_pixels(), 8.0);
     assert_eq!([4, 8].into_edges(), [4.0, 8.0].into_edges());
     assert_eq!("save".into_id(), Id::new("save"));

@@ -40,11 +40,11 @@ impl FontWeight {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TextStyle {
-    pub font_family: FontFamily,
-    pub color: Option<Color>,
-    pub font_size: f32,
-    pub line_height: f32,
-    pub weight: FontWeight,
+    pub(crate) font_family: FontFamily,
+    pub(crate) color: Option<Color>,
+    pub(crate) font_size: f32,
+    pub(crate) line_height: f32,
+    pub(crate) weight: FontWeight,
 }
 
 impl TextStyle {
@@ -65,8 +65,11 @@ impl TextStyle {
         self.color = Some(self.color.unwrap_or(color));
         self
     }
-    pub const fn size(mut self, font_size: f32, line_height: f32) -> Self {
+    pub const fn font_size(mut self, font_size: f32) -> Self {
         self.font_size = font_size;
+        self
+    }
+    pub const fn line_height(mut self, line_height: f32) -> Self {
         self.line_height = line_height;
         self
     }
@@ -74,11 +77,7 @@ impl TextStyle {
         self.weight = weight;
         self
     }
-    pub fn mono(mut self) -> Self {
-        self.font_family = FontFamily::Mono;
-        self
-    }
-    pub fn family(mut self, font_family: FontFamily) -> Self {
+    pub const fn font_family(mut self, font_family: FontFamily) -> Self {
         self.font_family = font_family;
         self
     }

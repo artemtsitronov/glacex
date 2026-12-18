@@ -1,5 +1,3 @@
-use std::hash::{Hash, Hasher};
-
 const FNV_OFFSET_BASIS: u64 = 0xcbf29ce484222325;
 const FNV_PRIME: u64 = 0x100000001b3;
 
@@ -18,7 +16,7 @@ const fn fnv1a(bytes: &[u8]) -> u64 {
     fnv1a_from(FNV_OFFSET_BASIS, bytes)
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Id {
     hash: u64,
 }
@@ -37,20 +35,6 @@ impl Id {
     /// Id of the `index`th child of this widget (positional ids).
     pub(crate) fn child(self, index: usize) -> Id {
         Id::from_hash(fnv1a_from(self.hash, &(index as u64).to_le_bytes()))
-    }
-}
-
-impl PartialEq for Id {
-    fn eq(&self, other: &Id) -> bool {
-        self.hash == other.hash
-    }
-}
-
-impl Eq for Id {}
-
-impl Hash for Id {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        self.hash.hash(state);
     }
 }
 
@@ -82,7 +66,17 @@ impl IntoId for &String {
     }
 }
 
-// -- //
+macro_rules! integer_into_id {
+    ($($integer:ty),*) => {$(
+        impl IntoId for $integer {
+            fn into_id(self) -> Id {
+                Id::from_hash(fnv1a(&(self as i128).to_le_bytes()))
+            }
+        }
+    )*};
+}
+
+integer_into_id!(i32, i64, u32, u64, usize);
 
 #[cfg(test)]
 mod tests {
@@ -128,5 +122,13 @@ mod tests {
         assert_eq!(a.child(0), a.child(0));
         assert_ne!(a.child(0), a.child(1));
         assert_ne!(a.child(0), b.child(0));
+    }
+
+    #[test]
+    fn the_same_number_gives_the_same_id_whatever_its_integer_type() {
+        assert_eq!(7_i32.into_id(), 7_usize.into_id());
+        assert_eq!(7_u32.into_id(), 7_i64.into_id());
+        assert_ne!(7.into_id(), 8.into_id());
+        assert_ne!((-1).into_id(), u64::MAX.into_id());
     }
 }
