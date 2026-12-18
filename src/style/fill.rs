@@ -75,10 +75,10 @@ impl From<Color> for Fill {
 }
 
 impl Fill {
-    pub fn lerp(&self, other: &Fill, t: f32) -> Fill {
+    pub fn lerp(&self, other: &Fill, amount: f32) -> Fill {
         match (self, other) {
-            (Fill::Solid(a), Fill::Solid(b)) => Fill::Solid(a.lerp(*b, t)),
-            _ if t >= 0.5 => other.clone(),
+            (Fill::Solid(a), Fill::Solid(b)) => Fill::Solid(a.lerp(*b, amount)),
+            _ if amount >= 0.5 => other.clone(),
             _ => self.clone(),
         }
     }

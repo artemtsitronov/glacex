@@ -39,11 +39,11 @@ impl ShadowStyle {
         self
     }
 
-    pub fn lerp(self, other: ShadowStyle, t: f32) -> ShadowStyle {
-        let t = t.clamp(0.0, 1.0);
-        let mix = |a: f32, b: f32| a + (b - a) * t;
+    pub fn lerp(self, other: ShadowStyle, amount: f32) -> ShadowStyle {
+        let amount = amount.clamp(0.0, 1.0);
+        let mix = |from: f32, to: f32| from + (to - from) * amount;
         ShadowStyle {
-            color: self.color.lerp(other.color, t),
+            color: self.color.lerp(other.color, amount),
             blur_radius: mix(self.blur_radius, other.blur_radius),
             offset: Point {
                 x: mix(self.offset.x, other.offset.x),
@@ -53,11 +53,15 @@ impl ShadowStyle {
         }
     }
 
-    pub fn lerp_opt(a: Option<ShadowStyle>, b: Option<ShadowStyle>, t: f32) -> Option<ShadowStyle> {
-        match (a, b) {
-            (Some(a), Some(b)) => Some(a.lerp(b, t)),
-            (Some(a), None) => Some(a.lerp(a.color(a.color.with_alpha(0.0)), t)),
-            (None, Some(b)) => Some(b.color(b.color.with_alpha(0.0)).lerp(b, t)),
+    pub fn lerp_optional(
+        from: Option<ShadowStyle>,
+        to: Option<ShadowStyle>,
+        amount: f32,
+    ) -> Option<ShadowStyle> {
+        match (from, to) {
+            (Some(from), Some(to)) => Some(from.lerp(to, amount)),
+            (Some(from), None) => Some(from.lerp(from.color(from.color.with_alpha(0.0)), amount)),
+            (None, Some(to)) => Some(to.color(to.color.with_alpha(0.0)).lerp(to, amount)),
             (None, None) => None,
         }
     }

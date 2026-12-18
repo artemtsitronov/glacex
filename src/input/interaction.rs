@@ -106,9 +106,9 @@ impl Pointer {
         self.wheel = mouse.wheel();
 
         if self.active.is_some() && mouse.is_held(MouseButton::Left) && !self.dragging {
-            let dx = mouse.position().x - self.press_origin.x;
-            let dy = mouse.position().y - self.press_origin.y;
-            if dx * dx + dy * dy > DRAG_THRESHOLD * DRAG_THRESHOLD {
+            let delta_x = mouse.position().x - self.press_origin.x;
+            let delta_y = mouse.position().y - self.press_origin.y;
+            if delta_x * delta_x + delta_y * delta_y > DRAG_THRESHOLD * DRAG_THRESHOLD {
                 self.dragging = true;
             }
         }
@@ -173,7 +173,7 @@ impl Pointer {
     /// Widget interaction
     pub(crate) fn interaction(&self, id: Id, mouse: &Mouse) -> Interaction {
         let mine = Some(id);
-        let draggin = self.active == mine && self.dragging; // Draggin'
+        let is_dragging = self.active == mine && self.dragging;
 
         Interaction {
             hovered: self.hovered == mine,
@@ -182,8 +182,8 @@ impl Pointer {
             clicked: self.clicked == mine,
             double_clicked: self.clicked == mine && self.double_clicked,
             right_clicked: self.right_clicked == mine,
-            dragging: draggin,
-            drag_delta: if draggin {
+            dragging: is_dragging,
+            drag_delta: if is_dragging {
                 self.drag_delta
             } else {
                 Point::default()

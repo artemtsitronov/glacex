@@ -86,18 +86,18 @@ impl ImageAtlas {
         } else {
             rgba
         };
-        let (w, h) = rgba.dimensions();
+        let (width, height) = rgba.dimensions();
 
         let (x, y) = self
             .packer
-            .alloc(w + PADDING * 2, h + PADDING * 2)
+            .alloc(width + PADDING * 2, height + PADDING * 2)
             .ok_or_else(|| {
                 ImageError::Limits(LimitError::from_kind(LimitErrorKind::InsufficientMemory))
             })?;
         let x = x + PADDING;
         let y = y + PADDING;
 
-        self.write_region(queue, x, y, w, h, rgba.as_raw());
+        self.write_region(queue, x, y, width, height, rgba.as_raw());
 
         // half a texel inward so linear filtering never bleeds in the neighbour image
         let size = self.size as f32;
@@ -105,8 +105,8 @@ impl ImageAtlas {
             atlas_uv: [
                 (x as f32 + 0.5) / size,
                 (y as f32 + 0.5) / size,
-                ((x + w) as f32 - 0.5) / size,
-                ((y + h) as f32 - 0.5) / size,
+                ((x + width) as f32 - 0.5) / size,
+                ((y + height) as f32 - 0.5) / size,
             ],
             width,
             height,

@@ -37,11 +37,11 @@ impl MeasurablePath {
     }
 
     pub fn contains(&self, point: Point) -> bool {
-        let p = KurboPoint::new(point.x as f64, point.y as f64);
+        let kurbo_point = KurboPoint::new(point.x as f64, point.y as f64);
         match self {
-            Self::Rect(rect) => rect.contains(p),
-            Self::Ellipse(ellipse) => ellipse.contains(p),
-            Self::Free(bez_path) => bez_path.contains(p),
+            Self::Rect(rect) => rect.contains(kurbo_point),
+            Self::Ellipse(ellipse) => ellipse.contains(kurbo_point),
+            Self::Free(bez_path) => bez_path.contains(kurbo_point),
             Self::Open { .. } => false,
         }
     }

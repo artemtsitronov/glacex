@@ -52,7 +52,6 @@ pub struct Theme {
     pub error: Color,
 
     pub shadow_ambient: Color,
-    pub shadow_key: Color,
     pub selection: Color,
 
     pub metrics: Metrics,

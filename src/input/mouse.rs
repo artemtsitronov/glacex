@@ -66,10 +66,11 @@ impl Mouse {
         if held && !self.is_held(MouseButton::Left) {
             let is_repeat = match self.last_press {
                 Some((last_time, last_position)) => {
-                    let dx = self.position.x - last_position.x;
-                    let dy = self.position.y - last_position.y;
+                    let delta_x = self.position.x - last_position.x;
+                    let delta_y = self.position.y - last_position.y;
                     now.duration_since(last_time) < DOUBLE_CLICK_TIME
-                        && dx * dx + dy * dy < DOUBLE_CLICK_DISTANCE * DOUBLE_CLICK_DISTANCE
+                        && delta_x * delta_x + delta_y * delta_y
+                            < DOUBLE_CLICK_DISTANCE * DOUBLE_CLICK_DISTANCE
                 }
                 None => false,
             };

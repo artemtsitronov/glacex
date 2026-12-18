@@ -1,18 +1,16 @@
 use super::axis::{Axis, Flex, arrange_flex, measure_flex};
+use crate::Id;
 use crate::advanced::Widget as WidgetDerive;
 use crate::geometry::{Constraints, Rect, Size};
 use crate::layout::{Align, Edges, IntoPixels, Justify, LayoutProps};
 use crate::widget::{LayoutContext, PaintContext, Widget};
-use crate::{Id, Metrics};
 
 #[derive(WidgetDerive)]
 pub struct Column {
     id: Option<Id>,
     disabled: bool,
     children: Vec<Box<dyn Widget>>,
-    gap: f32,
-    align: Align,
-    justify: Justify,
+    flex: Flex,
     layout: LayoutProps,
 }
 
@@ -22,9 +20,7 @@ impl Default for Column {
             id: None,
             disabled: false,
             children: Vec::new(),
-            gap: Metrics::default().space_2,
-            align: Align::default(),
-            justify: Justify::default(),
+            flex: Flex::new(Axis::Vertical),
             layout: LayoutProps::default(),
         }
     }
@@ -32,7 +28,7 @@ impl Default for Column {
 
 impl Column {
     pub fn new() -> Self {
-        Column::default()
+        Self::default()
     }
 
     pub fn children<W: Widget + 'static>(mut self, children: impl IntoIterator<Item = W>) -> Self {
@@ -50,34 +46,34 @@ impl Column {
     }
 
     pub fn gap(mut self, gap: impl IntoPixels) -> Self {
-        self.gap = gap.into_pixels();
+        self.flex.gap = gap.into_pixels();
         self
     }
 
     pub fn align(mut self, align: Align) -> Self {
-        self.align = align;
+        self.flex.align = align;
         self
     }
 
     pub fn justify(mut self, justify: Justify) -> Self {
-        self.justify = justify;
+        self.flex.justify = justify;
         self
     }
 
-    fn flex_spec(&self) -> Flex {
-        Flex {
-            axis: Axis::Vertical,
-            gap: self.gap,
-            align: self.align,
-            justify: self.justify,
-            padding: self.layout.padding_or(Edges::default()),
-        }
+    fn content_padding(&self) -> Edges {
+        self.layout.padding_or(Edges::default())
     }
 }
 
 impl Widget for Column {
     fn measure(&self, context: &mut LayoutContext, constraints: Constraints) -> Size {
-        measure_flex(&self.flex_spec(), &self.children, context, constraints)
+        measure_flex(
+            &self.flex,
+            self.content_padding(),
+            &self.children,
+            context,
+            constraints,
+        )
     }
 
     fn paint(&self, _context: &mut PaintContext<'_>, _rect: Rect) {}
@@ -87,7 +83,13 @@ impl Widget for Column {
     }
 
     fn arrange(&self, context: &mut LayoutContext, rect: Rect) -> Vec<Rect> {
-        arrange_flex(&self.flex_spec(), &self.children, context, rect)
+        arrange_flex(
+            &self.flex,
+            self.content_padding(),
+            &self.children,
+            context,
+            rect,
+        )
     }
 }
 
@@ -155,7 +157,7 @@ mod tests {
     fn integer_and_float_literals_give_the_same_gap_margin_and_padding() {
         let integers = Column::new().gap(20).margin(8).padding([4, 8]);
         let floats = Column::new().gap(20.0).margin(8.0).padding([4.0, 8.0]);
-        assert_eq!(integers.gap, floats.gap);
+        assert_eq!(integers.flex.gap, floats.flex.gap);
         assert_eq!(integers.layout, floats.layout);
         assert_eq!(
             Column::new().gap(20u32).padding(8).layout,

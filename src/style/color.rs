@@ -92,31 +92,30 @@ impl Color {
         Color { r, g, b, a }
     }
 
-    pub const fn hsv(h: f32, s: f32, v: f32) -> Color {
-        let c = v * s;
-        let h_prime = (h % 360.0) / 60.0;
-        let x = c * (1.0 - (h_prime % 2.0 - 1.0).abs());
-        let (r1, g1, b1) = match h_prime as u32 {
-            0 => (c, x, 0.0),
-            1 => (x, c, 0.0),
-            2 => (0.0, c, x),
-            3 => (0.0, x, c),
-            4 => (x, 0.0, c),
-            _ => (c, 0.0, x),
+    pub const fn hsv(hue: f32, saturation: f32, value: f32) -> Color {
+        let chroma = value * saturation;
+        let sector = (hue % 360.0) / 60.0;
+        let second_largest = chroma * (1.0 - (sector % 2.0 - 1.0).abs());
+        let (red, green, blue) = match sector as u32 {
+            0 => (chroma, second_largest, 0.0),
+            1 => (second_largest, chroma, 0.0),
+            2 => (0.0, chroma, second_largest),
+            3 => (0.0, second_largest, chroma),
+            4 => (second_largest, 0.0, chroma),
+            _ => (chroma, 0.0, second_largest),
         };
-        let m = v - c;
+        let lift = value - chroma;
         Color {
-            r: r1 + m,
-            g: g1 + m,
-            b: b1 + m,
+            r: red + lift,
+            g: green + lift,
+            b: blue + lift,
             a: 1.0,
         }
     }
 
-    pub fn hex_str(s: &str) -> Color {
-        let s = s.strip_prefix('#').unwrap_or(s);
-        let value = u32::from_str_radix(s, 16).unwrap_or(0);
-        Color::hex(value)
+    pub fn hex_text(text: &str) -> Color {
+        let digits = text.strip_prefix('#').unwrap_or(text);
+        Color::hex(u32::from_str_radix(digits, 16).unwrap_or(0))
     }
 
     // 0xRRGGBB opaque
@@ -140,12 +139,12 @@ impl Color {
         Color { a, ..self }
     }
 
-    pub fn lerp(self, other: Color, t: f32) -> Color {
+    pub fn lerp(self, other: Color, amount: f32) -> Color {
         Color {
-            r: self.r + (other.r - self.r) * t,
-            g: self.g + (other.g - self.g) * t,
-            b: self.b + (other.b - self.b) * t,
-            a: self.a + (other.a - self.a) * t,
+            r: self.r + (other.r - self.r) * amount,
+            g: self.g + (other.g - self.g) * amount,
+            b: self.b + (other.b - self.b) * amount,
+            a: self.a + (other.a - self.a) * amount,
         }
     }
 
@@ -217,13 +216,13 @@ mod tests {
     #[test]
     fn hex_round_trips() {
         assert_eq!(Color::hex(0xff8000).to_hex(), "#ff8000");
-        assert_eq!(Color::hex_str("#00ff00"), Color::GREEN);
-        assert_eq!(Color::hex_str("0000ff"), Color::BLUE);
+        assert_eq!(Color::hex_text("#00ff00"), Color::GREEN);
+        assert_eq!(Color::hex_text("0000ff"), Color::BLUE);
     }
 
     #[test]
-    fn bad_hex_str_is_black() {
-        assert_eq!(Color::hex_str("nope"), Color::BLACK);
+    fn bad_hex_text_is_black() {
+        assert_eq!(Color::hex_text("nope"), Color::BLACK);
     }
 
     #[test]

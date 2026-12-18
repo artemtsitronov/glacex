@@ -187,30 +187,30 @@ impl Painter {
         for (layer, element) in queue.iter() {
             let overlay = *layer >= Layer::OVERLAY;
             match element {
-                DrawElement::Shape(s) => {
+                DrawElement::Shape(element) => {
                     let shape = Shape {
-                        path: s.path.clone(),
-                        fill: s.fill.clone(),
+                        path: element.path.clone(),
+                        fill: element.fill.clone(),
                     };
-                    let sharp = if s.sharp { 1.0 } else { 0.0 };
+                    let sharp = if element.sharp { 1.0 } else { 0.0 };
                     if overlay {
                         self.draw_overlay_shape(
                             shape,
-                            s.border,
-                            s.blur_radius,
+                            element.border,
+                            element.blur_radius,
                             sharp,
-                            clip_edges(s.clip),
-                            s.rotation.in_radians(),
+                            clip_edges(element.clip),
+                            element.rotation.in_radians(),
                         );
                     } else {
                         self.draw_open_shape(
                             shape,
-                            s.border,
-                            s.blur_radius,
+                            element.border,
+                            element.blur_radius,
                             sharp,
-                            clip_edges(s.clip),
-                            s.rotation.in_radians(),
-                            s.reveal,
+                            clip_edges(element.clip),
+                            element.rotation.in_radians(),
+                            element.reveal,
                         );
                     }
                 }

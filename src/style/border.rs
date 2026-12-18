@@ -24,10 +24,10 @@ impl Border {
         Border { color, ..self }
     }
 
-    pub fn lerp(self, other: Border, t: f32) -> Border {
+    pub fn lerp(self, other: Border, amount: f32) -> Border {
         Border {
-            width: self.width + (other.width - self.width) * t,
-            color: self.color.lerp(other.color, t),
+            width: self.width + (other.width - self.width) * amount,
+            color: self.color.lerp(other.color, amount),
         }
     }
 }

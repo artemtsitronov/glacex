@@ -7,30 +7,34 @@ use crate::text::TextStyle;
 use winit::window::CursorIcon;
 
 pub trait Blend: Clone {
-    fn blend(&self, other: &Self, t: f32) -> Self;
+    fn blend(&self, other: &Self, amount: f32) -> Self;
 }
 
-fn snap<T: Clone>(a: &T, b: &T, t: f32) -> T {
-    if t >= 0.5 { b.clone() } else { a.clone() }
+fn snap<T: Clone>(from: &T, to: &T, amount: f32) -> T {
+    if amount >= 0.5 {
+        to.clone()
+    } else {
+        from.clone()
+    }
 }
 
 impl Blend for f32 {
-    fn blend(&self, other: &Self, t: f32) -> Self {
-        self + (other - self) * t
+    fn blend(&self, other: &Self, amount: f32) -> Self {
+        self + (other - self) * amount
     }
 }
 
 impl Blend for Point {
-    fn blend(&self, other: &Self, t: f32) -> Self {
+    fn blend(&self, other: &Self, amount: f32) -> Self {
         Point {
-            x: self.x.blend(&other.x, t),
-            y: self.y.blend(&other.y, t),
+            x: self.x.blend(&other.x, amount),
+            y: self.y.blend(&other.y, amount),
         }
     }
 }
 
 impl Blend for Color {
-    fn blend(&self, other: &Self, t: f32) -> Self {
+    fn blend(&self, other: &Self, amount: f32) -> Self {
         let from = if self.a <= 0.0 {
             other.with_alpha(0.0)
         } else {
@@ -41,81 +45,81 @@ impl Blend for Color {
         } else {
             *other
         };
-        from.lerp(to, t)
+        from.lerp(to, amount)
     }
 }
 
 impl Blend for Border {
-    fn blend(&self, other: &Self, t: f32) -> Self {
+    fn blend(&self, other: &Self, amount: f32) -> Self {
         Border::new(
-            self.width.blend(&other.width, t),
-            self.color.blend(&other.color, t),
+            self.width.blend(&other.width, amount),
+            self.color.blend(&other.color, amount),
         )
     }
 }
 
 impl Blend for Fill {
-    fn blend(&self, other: &Self, t: f32) -> Self {
+    fn blend(&self, other: &Self, amount: f32) -> Self {
         match (self, other) {
-            (Fill::Solid(a), Fill::Solid(b)) => Fill::Solid(a.blend(b, t)),
-            _ => snap(self, other, t),
+            (Fill::Solid(a), Fill::Solid(b)) => Fill::Solid(a.blend(b, amount)),
+            _ => snap(self, other, amount),
         }
     }
 }
 
 impl Blend for ShadowStyle {
-    fn blend(&self, other: &Self, t: f32) -> Self {
-        self.lerp(*other, t)
+    fn blend(&self, other: &Self, amount: f32) -> Self {
+        self.lerp(*other, amount)
     }
 }
 
 impl Blend for Option<ShadowStyle> {
-    fn blend(&self, other: &Self, t: f32) -> Self {
-        ShadowStyle::lerp_opt(*self, *other, t)
+    fn blend(&self, other: &Self, amount: f32) -> Self {
+        ShadowStyle::lerp_optional(*self, *other, amount)
     }
 }
 
 impl Blend for Option<Fill> {
-    fn blend(&self, other: &Self, t: f32) -> Self {
+    fn blend(&self, other: &Self, amount: f32) -> Self {
         match (self, other) {
-            (Some(a), Some(b)) => Some(a.blend(b, t)),
-            (Some(a), None) if t < 1.0 => Some(a.fade(1.0 - t)),
-            (None, Some(b)) if t > 0.0 => Some(b.fade(t)),
-            _ => snap(self, other, t),
+            (Some(a), Some(b)) => Some(a.blend(b, amount)),
+            (Some(a), None) if amount < 1.0 => Some(a.fade(1.0 - amount)),
+            (None, Some(b)) if amount > 0.0 => Some(b.fade(amount)),
+            _ => snap(self, other, amount),
         }
     }
 }
 
 impl Blend for Option<Color> {
-    fn blend(&self, other: &Self, t: f32) -> Self {
+    fn blend(&self, other: &Self, amount: f32) -> Self {
         match (self, other) {
-            (Some(a), Some(b)) => Some(a.blend(b, t)),
-            _ => snap(self, other, t),
+            (Some(a), Some(b)) => Some(a.blend(b, amount)),
+            _ => snap(self, other, amount),
         }
     }
 }
 
 impl Blend for TextStyle {
-    fn blend(&self, other: &Self, t: f32) -> Self {
-        let discrete = snap(self, other, t);
+    fn blend(&self, other: &Self, amount: f32) -> Self {
+        let discrete = snap(self, other, amount);
         TextStyle {
-            color: self.color.blend(&other.color, t),
-            font_size: self.font_size.blend(&other.font_size, t),
-            line_height: self.line_height.blend(&other.line_height, t),
+            color: self.color.blend(&other.color, amount),
+            font_size: self.font_size.blend(&other.font_size, amount),
+            line_height: self.line_height.blend(&other.line_height, amount),
             ..discrete
         }
     }
 }
 
 impl Blend for CursorIcon {
-    fn blend(&self, other: &Self, t: f32) -> Self {
-        snap(self, other, t)
+    fn blend(&self, other: &Self, amount: f32) -> Self {
+        snap(self, other, amount)
     }
 }
 
 impl Blend for Option<CursorIcon> {
-    fn blend(&self, other: &Self, t: f32) -> Self {
-        snap(self, other, t)
+    fn blend(&self, other: &Self, amount: f32) -> Self {
+        snap(self, other, amount)
     }
 }
 
@@ -141,23 +145,23 @@ impl StateWeights {
         if on { 1.0 } else { 0.0 }
     }
 
-    pub fn hovered(mut self, t: f32) -> Self {
-        self.hovered = t;
+    pub fn hovered(mut self, weight: f32) -> Self {
+        self.hovered = weight;
         self
     }
 
-    pub fn pressed(mut self, t: f32) -> Self {
-        self.pressed = t;
+    pub fn pressed(mut self, weight: f32) -> Self {
+        self.pressed = weight;
         self
     }
 
-    pub fn focused(mut self, t: f32) -> Self {
-        self.focused = t;
+    pub fn focused(mut self, weight: f32) -> Self {
+        self.focused = weight;
         self
     }
 
-    pub fn selected(mut self, t: f32) -> Self {
-        self.selected = t;
+    pub fn selected(mut self, weight: f32) -> Self {
+        self.selected = weight;
         self
     }
 
@@ -391,7 +395,7 @@ impl From<ShadowStyle> for Stateful<Option<ShadowStyle>> {
 
 impl From<Stateful<ShadowStyle>> for Stateful<Option<ShadowStyle>> {
     fn from(shadows: Stateful<ShadowStyle>) -> Self {
-        shadows.map(|s| Some(*s))
+        shadows.map(|shadow| Some(*shadow))
     }
 }
 

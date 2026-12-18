@@ -136,11 +136,11 @@ mod tests {
     }
 
     impl Widget for Spy {
-        fn measure(&self, _cx: &mut LayoutContext, constraints: Constraints) -> Size {
+        fn measure(&self, _context: &mut LayoutContext, constraints: Constraints) -> Size {
             constraints.max
         }
-        fn paint(&self, cx: &mut PaintContext<'_>, rect: Rect) {
-            let interaction = cx.interaction(rect);
+        fn paint(&self, context: &mut PaintContext<'_>, rect: Rect) {
+            let interaction = context.interaction(rect);
             self.seen.borrow_mut().push(interaction);
         }
     }
@@ -154,11 +154,11 @@ mod tests {
     }
 
     impl Widget for IdSpy {
-        fn measure(&self, _cx: &mut LayoutContext, constraints: Constraints) -> Size {
+        fn measure(&self, _context: &mut LayoutContext, constraints: Constraints) -> Size {
             constraints.max
         }
-        fn paint(&self, cx: &mut PaintContext<'_>, _rect: Rect) {
-            self.seen.set(Some(cx.id()));
+        fn paint(&self, context: &mut PaintContext<'_>, _rect: Rect) {
+            self.seen.set(Some(context.id()));
         }
     }
 
@@ -172,11 +172,11 @@ mod tests {
     struct Writer;
 
     impl Widget for Writer {
-        fn measure(&self, _cx: &mut LayoutContext, constraints: Constraints) -> Size {
+        fn measure(&self, _context: &mut LayoutContext, constraints: Constraints) -> Size {
             constraints.max
         }
-        fn paint(&self, cx: &mut PaintContext<'_>, _rect: Rect) {
-            *cx.state_or_init(|| 0i32) += 7;
+        fn paint(&self, context: &mut PaintContext<'_>, _rect: Rect) {
+            *context.state_or_init(|| 0i32) += 7;
         }
     }
 
@@ -201,7 +201,7 @@ mod tests {
             WINDOW,
             &mut FakeText::new(),
             FrameInfo {
-                dt: 0.016,
+                delta_time: 0.016,
                 scale_factor: 1.0,
                 theme: Theme::default(),
             },
@@ -256,7 +256,7 @@ mod tests {
             WINDOW,
             &mut FakeText::new(),
             FrameInfo {
-                dt: 0.016,
+                delta_time: 0.016,
                 scale_factor: 1.0,
                 theme: Theme::default(),
             },
@@ -270,7 +270,7 @@ mod tests {
             WINDOW,
             &mut FakeText::new(),
             FrameInfo {
-                dt: 0.016,
+                delta_time: 0.016,
                 scale_factor: 1.0,
                 theme: Theme::default(),
             },
@@ -290,7 +290,7 @@ mod tests {
             WINDOW,
             &mut FakeText::new(),
             FrameInfo {
-                dt: 0.016,
+                delta_time: 0.016,
                 scale_factor: 1.0,
                 theme: Theme::default(),
             },
@@ -317,7 +317,7 @@ mod tests {
                 WINDOW,
                 &mut FakeText::new(),
                 FrameInfo {
-                    dt: 0.016,
+                    delta_time: 0.016,
                     scale_factor: 1.0,
                     theme: Theme::default(),
                 },
@@ -346,7 +346,7 @@ mod tests {
             WINDOW,
             &mut FakeText::new(),
             FrameInfo {
-                dt: 0.016,
+                delta_time: 0.016,
                 scale_factor: 1.0,
                 theme: Theme::default(),
             },
@@ -364,7 +364,7 @@ mod tests {
             WINDOW,
             &mut FakeText::new(),
             FrameInfo {
-                dt: 0.016,
+                delta_time: 0.016,
                 scale_factor: 1.0,
                 theme: Theme::default(),
             },
@@ -387,7 +387,7 @@ mod tests {
             WINDOW,
             &mut FakeText::new(),
             FrameInfo {
-                dt: 0.0,
+                delta_time: 0.0,
                 scale_factor: 1.0,
                 theme: Theme::default(),
             },
@@ -410,7 +410,7 @@ mod tests {
             WINDOW,
             &mut FakeText::new(),
             FrameInfo {
-                dt: 0.016,
+                delta_time: 0.016,
                 scale_factor: 1.0,
                 theme: Theme::default(),
             },

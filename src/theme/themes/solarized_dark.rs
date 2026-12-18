@@ -32,7 +32,6 @@ impl Theme {
         warning: Color::rgb(181, 137, 0),
         error: Color::rgb(220, 50, 47),
         shadow_ambient: Color::rgba(0, 0, 0, 0.35),
-        shadow_key: Color::rgba(0, 0, 0, 0.55),
         selection: Color::rgba(38, 139, 210, 0.28),
         metrics: Metrics::DEFAULT,
         typography: Typography::DEFAULT,

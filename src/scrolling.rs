@@ -14,8 +14,8 @@ impl ScrollAnim {
         }
     }
 
-    pub(crate) fn update(&mut self, active: bool, dt: f32, half_life: f32) -> f32 {
-        self.visibility.update(active, dt, half_life)
+    pub(crate) fn update(&mut self, active: bool, delta_time: f32, half_life: f32) -> f32 {
+        self.visibility.update(active, delta_time, half_life)
     }
 
     pub(crate) fn is_settled(&self) -> bool {

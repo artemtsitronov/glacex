@@ -30,47 +30,47 @@ impl Label {
 }
 
 impl Widget for Label {
-    fn measure(&self, cx: &mut LayoutContext<'_>, constraints: Constraints) -> Size {
-        measure_line(cx, &self.text, self.style, constraints)
+    fn measure(&self, context: &mut LayoutContext<'_>, constraints: Constraints) -> Size {
+        measure_line(context, &self.text, self.style, constraints)
     }
 
-    fn paint(&self, cx: &mut PaintContext<'_>, rect: Rect) {
-        paint_line(cx, &self.text, self.style, rect);
+    fn paint(&self, context: &mut PaintContext<'_>, rect: Rect) {
+        paint_line(context, &self.text, self.style, rect);
     }
 }
 
 impl Capabilities for &'static str {}
 
 impl Widget for &'static str {
-    fn measure(&self, cx: &mut LayoutContext<'_>, constraints: Constraints) -> Size {
-        measure_line(cx, self, None, constraints)
+    fn measure(&self, context: &mut LayoutContext<'_>, constraints: Constraints) -> Size {
+        measure_line(context, self, None, constraints)
     }
 
-    fn paint(&self, cx: &mut PaintContext<'_>, rect: Rect) {
-        paint_line(cx, self, None, rect);
+    fn paint(&self, context: &mut PaintContext<'_>, rect: Rect) {
+        paint_line(context, self, None, rect);
     }
 }
 
 impl Capabilities for String {}
 
 impl Widget for String {
-    fn measure(&self, cx: &mut LayoutContext<'_>, constraints: Constraints) -> Size {
-        measure_line(cx, self, None, constraints)
+    fn measure(&self, context: &mut LayoutContext<'_>, constraints: Constraints) -> Size {
+        measure_line(context, self, None, constraints)
     }
 
-    fn paint(&self, cx: &mut PaintContext<'_>, rect: Rect) {
-        paint_line(cx, self, None, rect);
+    fn paint(&self, context: &mut PaintContext<'_>, rect: Rect) {
+        paint_line(context, self, None, rect);
     }
 }
 
 fn measure_line(
-    cx: &mut LayoutContext<'_>,
+    context: &mut LayoutContext<'_>,
     text: &str,
     style: Option<TextStyle>,
     constraints: Constraints,
 ) -> Size {
-    let style = resolve(style, cx.theme());
-    let width = cx.measure(text, &style);
+    let style = resolve(style, context.theme());
+    let width = context.measure(text, &style);
     constraints.constrain(Size {
         width,
         height: style.line_height,
@@ -100,11 +100,11 @@ mod tests {
     #[test]
     fn width_comes_from_measurer_and_is_clamped_by_constraints() {
         let mut fake = FakeText::new(); // 10 wide per character
-        let mut cx = LayoutContext::new(&mut fake, Theme::default());
+        let mut context = LayoutContext::new(&mut fake, Theme::default());
         let label = Label::new("hello");
 
         let roomy = label.measure(
-            &mut cx,
+            &mut context,
             Constraints::loose(Size {
                 width: 500.0,
                 height: 500.0,
@@ -119,7 +119,7 @@ mod tests {
         );
 
         let tight = label.measure(
-            &mut cx,
+            &mut context,
             Constraints::loose(Size {
                 width: 30.0,
                 height: 500.0,
@@ -138,11 +138,11 @@ mod tests {
     fn height_comes_from_the_style_line_height() {
         let mut fake = FakeText::new();
         let theme = Theme::default();
-        let mut cx = LayoutContext::new(&mut fake, theme);
+        let mut context = LayoutContext::new(&mut fake, theme);
         let label = Label::new("hi").style(theme.typography.display);
 
         let size = label.measure(
-            &mut cx,
+            &mut context,
             Constraints::loose(Size {
                 width: 500.0,
                 height: 500.0,

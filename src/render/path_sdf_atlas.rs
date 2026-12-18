@@ -10,9 +10,9 @@ const ATLAS_SIZE: u32 = 2048;
 const BAKE_MARGIN: f64 = 24.0;
 
 fn resolution_for_bounds(bounds: Rect, scale: f32) -> (u32, u32) {
-    let w = ((bounds.width() * scale as f64).ceil() as u32).clamp(32, 512);
-    let h = ((bounds.height() * scale as f64).ceil() as u32).clamp(32, 512);
-    (w, h)
+    let width = ((bounds.width() * scale as f64).ceil() as u32).clamp(32, 512);
+    let height = ((bounds.height() * scale as f64).ceil() as u32).clamp(32, 512);
+    (width, height)
 }
 
 fn f32_to_f16_bits(value: f32) -> u16 {
@@ -53,21 +53,21 @@ impl ShelfPacker {
         }
     }
 
-    pub fn alloc(&mut self, w: u32, h: u32) -> Option<(u32, u32)> {
-        if w > self.size {
+    pub fn alloc(&mut self, width: u32, height: u32) -> Option<(u32, u32)> {
+        if width > self.size {
             return None;
         }
-        if self.cursor_x + w > self.size {
+        if self.cursor_x + width > self.size {
             self.cursor_x = 0;
             self.cursor_y += self.shelf_height;
             self.shelf_height = 0;
         }
-        if self.cursor_y + h > self.size {
+        if self.cursor_y + height > self.size {
             return None;
         }
         let pos = (self.cursor_x, self.cursor_y);
-        self.cursor_x += w;
-        self.shelf_height = self.shelf_height.max(h);
+        self.cursor_x += width;
+        self.shelf_height = self.shelf_height.max(height);
         Some(pos)
     }
 }
@@ -134,15 +134,15 @@ impl PathSdfAtlas {
         &self.sampler
     }
 
-    fn alloc_or_flush(&mut self, w: u32, h: u32) -> (u32, u32) {
-        if let Some(pos) = self.shelf_packer.alloc(w, h) {
+    fn alloc_or_flush(&mut self, width: u32, height: u32) -> (u32, u32) {
+        if let Some(pos) = self.shelf_packer.alloc(width, height) {
             return pos;
         }
 
         self.cache.clear();
         self.shelf_packer = ShelfPacker::default();
         self.shelf_packer
-            .alloc(w, h)
+            .alloc(width, height)
             .expect("We got an error over here! 'single path is larger that the whole atlas'")
     }
 
@@ -151,7 +151,7 @@ impl PathSdfAtlas {
         queue: &Queue,
         field: Vec<[f32; 2]>,
         bounds: Rect,
-        (w, h): (u32, u32),
+        (width, height): (u32, u32),
         key: u64,
         total_length: f32,
     ) -> PathSdfHandle {
@@ -159,7 +159,7 @@ impl PathSdfAtlas {
             .iter()
             .flat_map(|pair| [f32_to_f16_bits(pair[0]), f32_to_f16_bits(pair[1])])
             .collect();
-        let (x, y) = self.alloc_or_flush(w, h);
+        let (x, y) = self.alloc_or_flush(width, height);
 
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
@@ -171,12 +171,12 @@ impl PathSdfAtlas {
             bytemuck::cast_slice(&field_f16),
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(w * 4),
-                rows_per_image: Some(h),
+                bytes_per_row: Some(width * 4),
+                rows_per_image: Some(height),
             },
             wgpu::Extent3d {
-                width: w,
-                height: h,
+                width,
+                height,
                 depth_or_array_layers: 1,
             },
         );
@@ -185,8 +185,8 @@ impl PathSdfAtlas {
             uv_rect: [
                 x as f32 / ATLAS_SIZE as f32,
                 y as f32 / ATLAS_SIZE as f32,
-                (x + w) as f32 / ATLAS_SIZE as f32,
-                (y + h) as f32 / ATLAS_SIZE as f32,
+                (x + width) as f32 / ATLAS_SIZE as f32,
+                (y + height) as f32 / ATLAS_SIZE as f32,
             ],
             origin: [bounds.x0 as f32, bounds.y0 as f32],
             size: [bounds.width() as f32, bounds.height() as f32],
@@ -216,18 +216,18 @@ impl PathSdfAtlas {
         }
 
         let bounds = path.bounding_box().inset(BAKE_MARGIN);
-        let (w, h) = resolution_for_bounds(bounds, scale);
-        let key = self.key_with_res(key, w, h);
+        let (width, height) = resolution_for_bounds(bounds, scale);
+        let key = self.key_with_res(key, width, height);
         if let Some(&handle) = self.cache.get(&key) {
             return handle;
         }
 
-        let field: Vec<[f32; 2]> = bake_sdf(path, bounds, w as usize, h as usize)
+        let field: Vec<[f32; 2]> = bake_sdf(path, bounds, width as usize, height as usize)
             .into_iter()
             .map(|d| [d, 0.0])
             .collect();
 
-        self.upload_and_cache(queue, field, bounds, (w, h), key, NO_LENGTH)
+        self.upload_and_cache(queue, field, bounds, (width, height), key, NO_LENGTH)
     }
 
     pub fn bake_open_cached(
@@ -243,16 +243,21 @@ impl PathSdfAtlas {
             return handle;
         }
 
-        let (w, h) = resolution_for_bounds(bounds, scale);
-        let key = self.key_with_res(key, w, h);
+        let (width, height) = resolution_for_bounds(bounds, scale);
+        let key = self.key_with_res(key, width, height);
         if let Some(&handle) = self.cache.get(&key) {
             return handle;
         }
 
-        let (field, total_length) =
-            bake_open_sdf(centerline, thickness, bounds, w as usize, h as usize);
+        let (field, total_length) = bake_open_sdf(
+            centerline,
+            thickness,
+            bounds,
+            width as usize,
+            height as usize,
+        );
 
-        self.upload_and_cache(queue, field, bounds, (w, h), key, total_length)
+        self.upload_and_cache(queue, field, bounds, (width, height), key, total_length)
     }
 }
 

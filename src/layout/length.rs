@@ -19,7 +19,7 @@ impl Length {
             Length::Fill | Length::Percent(_) if available.is_infinite() => content,
             Length::Fill => available,
             Length::Fixed(v) => *v,
-            Length::Percent(p) => available * p / 100.0,
+            Length::Percent(percent) => available * percent / 100.0,
         }
     }
 }

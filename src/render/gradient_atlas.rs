@@ -68,8 +68,8 @@ impl GradientAtlas {
         let mut pixels = [0u8; ATLAS_WIDTH as usize * 4];
 
         for x in 0..ATLAS_WIDTH as usize {
-            let t = x as f32 / (ATLAS_WIDTH - 1) as f32;
-            let bytes = sample_stops(stops, t).to_rgba_bytes();
+            let position = x as f32 / (ATLAS_WIDTH - 1) as f32;
+            let bytes = sample_stops(stops, position).to_rgba_bytes();
             pixels[x * 4..x * 4 + 4].copy_from_slice(&bytes);
         }
 
@@ -99,18 +99,18 @@ impl GradientAtlas {
 }
 
 // cpu copy of the shader's gradient mixing, used to bake the ramp texture
-fn sample_stops(stops: &[GradientStop], t: f32) -> Color {
+fn sample_stops(stops: &[GradientStop], position: f32) -> Color {
     if stops.is_empty() {
         return Color::TRANSPARENT;
     }
-    if t <= stops[0].position {
+    if position <= stops[0].position {
         return stops[0].color;
     }
     for window in stops.windows(2) {
         let (a, b) = (window[0], window[1]);
-        if t >= a.position && t <= b.position {
-            let local_t = (t - a.position) / (b.position - a.position).max(0.0001);
-            return a.color.lerp(b.color, local_t);
+        if position >= a.position && position <= b.position {
+            let local_position = (position - a.position) / (b.position - a.position).max(0.0001);
+            return a.color.lerp(b.color, local_position);
         }
     }
     stops.last().unwrap().color

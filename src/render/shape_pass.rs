@@ -25,9 +25,9 @@ fn hash_bezpath(path: &BezPath) -> u64 {
     let mut hasher = DefaultHasher::new();
     for el in path.elements() {
         match el {
-            PathEl::MoveTo(p) | PathEl::LineTo(p) => {
-                p.x.to_bits().hash(&mut hasher);
-                p.y.to_bits().hash(&mut hasher);
+            PathEl::MoveTo(point) | PathEl::LineTo(point) => {
+                point.x.to_bits().hash(&mut hasher);
+                point.y.to_bits().hash(&mut hasher);
             }
             PathEl::QuadTo(p1, p2) => {
                 p1.x.to_bits().hash(&mut hasher);

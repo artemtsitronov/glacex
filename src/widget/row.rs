@@ -1,18 +1,16 @@
 use super::axis::{Axis, Flex, arrange_flex, measure_flex};
+use crate::Id;
 use crate::advanced::Widget as WidgetDerive;
 use crate::geometry::{Constraints, Rect, Size};
 use crate::layout::{Align, Edges, IntoPixels, Justify, LayoutProps};
 use crate::widget::{LayoutContext, PaintContext, Widget};
-use crate::{Id, Metrics};
 
 #[derive(WidgetDerive)]
 pub struct Row {
     id: Option<Id>,
     disabled: bool,
     children: Vec<Box<dyn Widget>>,
-    gap: f32,
-    align: Align,
-    justify: Justify,
+    flex: Flex,
     layout: LayoutProps,
 }
 
@@ -22,9 +20,7 @@ impl Default for Row {
             id: None,
             disabled: false,
             children: Vec::new(),
-            gap: Metrics::default().space_2,
-            align: Align::default(),
-            justify: Justify::default(),
+            flex: Flex::new(Axis::Horizontal),
             layout: LayoutProps::default(),
         }
     }
@@ -32,7 +28,7 @@ impl Default for Row {
 
 impl Row {
     pub fn new() -> Self {
-        Row::default()
+        Self::default()
     }
 
     pub fn children<W: Widget + 'static>(mut self, children: impl IntoIterator<Item = W>) -> Self {
@@ -50,34 +46,34 @@ impl Row {
     }
 
     pub fn gap(mut self, gap: impl IntoPixels) -> Self {
-        self.gap = gap.into_pixels();
+        self.flex.gap = gap.into_pixels();
         self
     }
 
     pub fn align(mut self, align: Align) -> Self {
-        self.align = align;
+        self.flex.align = align;
         self
     }
 
     pub fn justify(mut self, justify: Justify) -> Self {
-        self.justify = justify;
+        self.flex.justify = justify;
         self
     }
 
-    fn flex_spec(&self) -> Flex {
-        Flex {
-            axis: Axis::Horizontal,
-            gap: self.gap,
-            align: self.align,
-            justify: self.justify,
-            padding: self.layout.padding_or(Edges::default()),
-        }
+    fn content_padding(&self) -> Edges {
+        self.layout.padding_or(Edges::default())
     }
 }
 
 impl Widget for Row {
     fn measure(&self, context: &mut LayoutContext, constraints: Constraints) -> Size {
-        measure_flex(&self.flex_spec(), &self.children, context, constraints)
+        measure_flex(
+            &self.flex,
+            self.content_padding(),
+            &self.children,
+            context,
+            constraints,
+        )
     }
 
     fn paint(&self, _context: &mut PaintContext<'_>, _rect: Rect) {}
@@ -87,7 +83,13 @@ impl Widget for Row {
     }
 
     fn arrange(&self, context: &mut LayoutContext, rect: Rect) -> Vec<Rect> {
-        arrange_flex(&self.flex_spec(), &self.children, context, rect)
+        arrange_flex(
+            &self.flex,
+            self.content_padding(),
+            &self.children,
+            context,
+            rect,
+        )
     }
 }
 

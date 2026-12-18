@@ -10,33 +10,57 @@ use crate::layout::LayoutProps;
 use crate::style::{Border, Fill, ShadowStyle, StateWeights, Stateful};
 use crate::{Color, Theme};
 
-// two strokes draw in sequence, left arm then right arm; t goes 0 to 1
-fn draw_checkmark(cx: &mut PaintContext<'_>, center: [f32; 2], t: f32, color: Color, size: f32) {
+// two strokes draw in sequence, left arm then right arm; progress goes 0 to 1
+fn draw_checkmark(
+    context: &mut PaintContext<'_>,
+    center: [f32; 2],
+    progress: f32,
+    color: Color,
+    size: f32,
+) {
     let scale = size / 18.0; // the points below are for an 18px box
-    let color = color.with_alpha(t.clamp(0.0, 1.0));
+    let color = color.with_alpha(progress.clamp(0.0, 1.0));
     let width = 2.0 * scale;
 
     let left = [center[0] - 4.0 * scale, center[1] + 0.5 * scale];
     let valley = [center[0] - 1.2 * scale, center[1] + 3.2 * scale];
     let right = [center[0] + 4.6 * scale, center[1] - 3.4 * scale];
 
-    let left_t = ease_out_cubic((t / 0.42).clamp(0.0, 1.0));
-    if left_t > 0.01 {
-        draw_stroke(cx, left, lerp2(left, valley, left_t), width, color);
+    let left_progress = ease_out_cubic((progress / 0.42).clamp(0.0, 1.0));
+    if left_progress > 0.01 {
+        draw_stroke(
+            context,
+            left,
+            lerp2(left, valley, left_progress),
+            width,
+            color,
+        );
     }
-    if t > 0.32 {
-        let right_t = ease_out_cubic(((t - 0.32) / 0.68).clamp(0.0, 1.0));
-        draw_stroke(cx, valley, lerp2(valley, right, right_t), width, color);
+    if progress > 0.32 {
+        let right_progress = ease_out_cubic(((progress - 0.32) / 0.68).clamp(0.0, 1.0));
+        draw_stroke(
+            context,
+            valley,
+            lerp2(valley, right, right_progress),
+            width,
+            color,
+        );
     }
 }
 
-fn draw_stroke(cx: &mut PaintContext<'_>, a: [f32; 2], b: [f32; 2], width: f32, color: Color) {
-    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-    let length = (dx * dx + dy * dy).sqrt();
+fn draw_stroke(
+    context: &mut PaintContext<'_>,
+    start: [f32; 2],
+    end: [f32; 2],
+    width: f32,
+    color: Color,
+) {
+    let (delta_x, delta_y) = (end[0] - start[0], end[1] - start[1]);
+    let length = (delta_x * delta_x + delta_y * delta_y).sqrt();
     if length < 0.2 {
         return;
     }
-    let middle = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+    let middle = [(start[0] + end[0]) / 2.0, (start[1] + end[1]) / 2.0];
     let path = MeasurablePath::rect(
         Rect::new(
             middle[0] - length / 2.0,
@@ -47,16 +71,19 @@ fn draw_stroke(cx: &mut PaintContext<'_>, a: [f32; 2], b: [f32; 2], width: f32, 
         [width / 2.0; 4],
     );
     let mut shape = ShapeElement::new(path, Fill::Solid(color));
-    shape.rotation = Angle::radians(dy.atan2(dx));
-    cx.draw_shape(shape);
+    shape.rotation = Angle::radians(delta_y.atan2(delta_x));
+    context.draw_shape(shape);
 }
 
-fn lerp2(a: [f32; 2], b: [f32; 2], t: f32) -> [f32; 2] {
-    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+fn lerp2(from: [f32; 2], to: [f32; 2], progress: f32) -> [f32; 2] {
+    [
+        from[0] + (to[0] - from[0]) * progress,
+        from[1] + (to[1] - from[1]) * progress,
+    ]
 }
 
-fn ease_out_cubic(t: f32) -> f32 {
-    1.0 - (1.0 - t).powi(3)
+fn ease_out_cubic(progress: f32) -> f32 {
+    1.0 - (1.0 - progress).powi(3)
 }
 
 #[derive(State, Debug, Clone)]
@@ -135,12 +162,12 @@ impl Default for Checkbox {
 }
 
 impl Widget for Checkbox {
-    fn measure(&self, cx: &mut LayoutContext, constraints: Constraints) -> Size {
-        let m = cx.theme().metrics;
+    fn measure(&self, context: &mut LayoutContext, constraints: Constraints) -> Size {
+        let metrics = context.theme().metrics;
 
         constraints.constrain(Size {
-            width: m.checkbox_size,
-            height: m.checkbox_size,
+            width: metrics.checkbox_size,
+            height: metrics.checkbox_size,
         })
     }
 
@@ -152,7 +179,7 @@ impl Widget for Checkbox {
             .merge_onto(CheckboxStyle::from_theme(theme));
         let interaction = context.interaction(rect);
         let disabled = context.is_disabled();
-        let delta_time = context.dt();
+        let delta_time = context.delta_time();
         let scale_factor = context.scale_factor();
 
         let default_checked = self.default_checked;

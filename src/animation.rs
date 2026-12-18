@@ -18,15 +18,15 @@ impl Fade {
         }
     }
 
-    pub(crate) fn update(&mut self, active: bool, dt: f32, half_life: f32) -> f32 {
+    pub(crate) fn update(&mut self, active: bool, delta_time: f32, half_life: f32) -> f32 {
         self.active = active;
         self.hold = if active {
             self.minimum_on
         } else {
-            (self.hold - dt).max(0.0)
+            (self.hold - delta_time).max(0.0)
         };
         self.target = if active || self.hold > 0.0 { 1.0 } else { 0.0 };
-        self.value = animate_towards(self.value, self.target, dt, half_life);
+        self.value = animate_towards(self.value, self.target, delta_time, half_life);
         self.value
     }
 
@@ -57,38 +57,38 @@ pub(crate) enum Ease {
 )]
 impl Ease {
     #[inline]
-    pub(crate) fn sample(self, t: f32) -> f32 {
-        let t = t.clamp(0.0, 1.0);
+    pub(crate) fn sample(self, progress: f32) -> f32 {
+        let progress = progress.clamp(0.0, 1.0);
         match self {
-            Ease::Linear => t,
-            Ease::OutQuad => 1.0 - (1.0 - t) * (1.0 - t),
+            Ease::Linear => progress,
+            Ease::OutQuad => 1.0 - (1.0 - progress) * (1.0 - progress),
             Ease::InOutQuad => {
-                if t < 0.5 {
-                    2.0 * t * t
+                if progress < 0.5 {
+                    2.0 * progress * progress
                 } else {
-                    1.0 - (-2.0 * t + 2.0).powi(2) / 2.0
+                    1.0 - (-2.0 * progress + 2.0).powi(2) / 2.0
                 }
             }
-            Ease::OutCubic => 1.0 - (1.0 - t).powi(3),
+            Ease::OutCubic => 1.0 - (1.0 - progress).powi(3),
             Ease::InOutCubic => {
-                if t < 0.5 {
-                    4.0 * t * t * t
+                if progress < 0.5 {
+                    4.0 * progress * progress * progress
                 } else {
-                    1.0 - (-2.0 * t + 2.0).powi(3) / 2.0
+                    1.0 - (-2.0 * progress + 2.0).powi(3) / 2.0
                 }
             }
-            Ease::OutQuart => 1.0 - (1.0 - t).powi(4),
+            Ease::OutQuart => 1.0 - (1.0 - progress).powi(4),
             Ease::OutExpo => {
-                if t >= 1.0 {
+                if progress >= 1.0 {
                     1.0
                 } else {
-                    1.0 - 2.0f32.powf(-10.0 * t)
+                    1.0 - 2.0f32.powf(-10.0 * progress)
                 }
             }
             Ease::OutBack => {
                 let c1 = 1.70158;
                 let c3 = c1 + 1.0;
-                1.0 + c3 * (t - 1.0).powi(3) + c1 * (t - 1.0).powi(2)
+                1.0 + c3 * (progress - 1.0).powi(3) + c1 * (progress - 1.0).powi(2)
             }
         }
     }
@@ -138,20 +138,20 @@ impl Motion {
     }
 }
 
-// exponential decay keeps this frame rate independent regardless of dt
+// exponential decay keeps this frame rate independent regardless of delta_time
 #[inline]
-pub(crate) fn animate_towards(current: f32, target: f32, dt: f32, half_life: f32) -> f32 {
+pub(crate) fn animate_towards(current: f32, target: f32, delta_time: f32, half_life: f32) -> f32 {
     if (current - target).abs() < 1e-4 {
         return target;
     }
-    let decay = (-dt * (std::f32::consts::LN_2 / half_life.max(1e-4))).exp();
+    let decay = (-delta_time * (std::f32::consts::LN_2 / half_life.max(1e-4))).exp();
     target + (current - target) * decay
 }
 
 #[expect(dead_code, reason = "used by widgets that are not ported to 0.3.0 yet")]
 #[inline]
-pub(crate) fn lerp(a: f32, b: f32, t: f32) -> f32 {
-    a + (b - a) * t
+pub(crate) fn lerp(from: f32, to: f32, amount: f32) -> f32 {
+    from + (to - from) * amount
 }
 
 #[cfg_attr(
@@ -207,15 +207,15 @@ impl Spring {
         self.target = target;
     }
 
-    pub(crate) fn update(&mut self, dt: f32) {
-        let dt = dt.min(0.05); // clamp avoids blowup after a stall
+    pub(crate) fn update(&mut self, delta_time: f32) {
+        let delta_time = delta_time.min(0.05); // clamp avoids blowup after a stall
         let displacement = self.value - self.target;
         let spring_force = -self.stiffness * displacement;
         let damping_force = -self.damping * self.velocity;
         let acceleration = spring_force + damping_force;
 
-        self.velocity += acceleration * dt;
-        self.value += self.velocity * dt;
+        self.velocity += acceleration * delta_time;
+        self.value += self.velocity * delta_time;
 
         if displacement.abs() < 0.0005 && self.velocity.abs() < 0.0005 {
             self.value = self.target;

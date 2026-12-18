@@ -62,7 +62,7 @@ fn clipped(clip: Option<Rect>, rect: Rect) -> Option<Rect> {
 
 #[derive(Clone, Copy)]
 pub(crate) struct FrameInfo {
-    pub(crate) dt: f32,
+    pub(crate) delta_time: f32,
     pub(crate) scale_factor: f32,
     pub(crate) theme: Theme,
 }
@@ -178,8 +178,8 @@ impl<'a> PaintContext<'a> {
         }
     }
 
-    pub fn dt(&self) -> f32 {
-        self.frame_info.dt
+    pub fn delta_time(&self) -> f32 {
+        self.frame_info.delta_time
     }
 
     pub(crate) fn set_clip(&mut self, rect: Option<Rect>) {
@@ -258,10 +258,10 @@ pub struct AccessibilityContext {}
 
 pub trait Widget: Capabilities {
     /// Size
-    fn measure(&self, cx: &mut LayoutContext, constraints: Constraints) -> Size;
+    fn measure(&self, context: &mut LayoutContext, constraints: Constraints) -> Size;
 
     /// Draw widget inside `rect`
-    fn paint(&self, cx: &mut PaintContext<'_>, rect: Rect);
+    fn paint(&self, context: &mut PaintContext<'_>, rect: Rect);
 
     /// Children if any
     fn children(&self) -> &[Box<dyn Widget>] {
@@ -270,12 +270,12 @@ pub trait Widget: Capabilities {
 
     /// Where each child goes inside `rect` (same order as children)
     /// Leaf widgets keep default
-    fn arrange(&self, _cx: &mut LayoutContext, _rect: Rect) -> Vec<Rect> {
+    fn arrange(&self, _context: &mut LayoutContext, _rect: Rect) -> Vec<Rect> {
         Vec::new()
     }
 
     /// Description to screen readers (opt)
-    fn accessibility(&self, _cx: &mut AccessibilityContext) {}
+    fn accessibility(&self, _context: &mut AccessibilityContext) {}
 }
 
 #[cfg(test)]
@@ -291,24 +291,24 @@ mod tests {
         let mouse = Mouse::default();
         let mut hit_map = HitMap::default();
         let mut draw_queue = DrawQueue::default();
-        let mut cx = PaintContext::new(
+        let mut context = PaintContext::new(
             &mut store,
             &pointer,
             &mouse,
             &mut hit_map,
             &mut draw_queue,
             FrameInfo {
-                dt: 0.016,
+                delta_time: 0.016,
                 scale_factor: 1.0,
                 theme: Theme::default(),
             },
         );
 
-        cx.request_frame_in(Duration::from_millis(500));
-        cx.request_frame_in(Duration::from_millis(100));
-        cx.request_frame_in(Duration::from_millis(300));
+        context.request_frame_in(Duration::from_millis(500));
+        context.request_frame_in(Duration::from_millis(100));
+        context.request_frame_in(Duration::from_millis(300));
 
-        assert_eq!(cx.wake_after, Some(Duration::from_millis(100)));
+        assert_eq!(context.wake_after, Some(Duration::from_millis(100)));
     }
 
     fn drawn_clips(context_clip: Option<Rect>, own_clip: Option<Rect>) -> Vec<Option<Rect>> {
@@ -324,7 +324,7 @@ mod tests {
             &mut hit_map,
             &mut draw_queue,
             FrameInfo {
-                dt: 0.016,
+                delta_time: 0.016,
                 scale_factor: 1.0,
                 theme: Theme::default(),
             },

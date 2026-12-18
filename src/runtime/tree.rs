@@ -34,7 +34,7 @@ pub(crate) fn paint_tree(
     let saved = paint_context.clip();
     if let Some(rect) = paint_context.take_child_clip() {
         paint_context.set_clip(Some(match saved {
-            Some(s) => s.intersect(rect).unwrap_or(Rect::default()),
+            Some(saved) => saved.intersect(rect).unwrap_or(Rect::default()),
             None => rect,
         }));
     }
@@ -88,11 +88,11 @@ mod tests {
     }
 
     impl Widget for Probe {
-        fn measure(&self, _cx: &mut LayoutContext, constraints: Constraints) -> Size {
+        fn measure(&self, _context: &mut LayoutContext, constraints: Constraints) -> Size {
             constraints.constrain(self.size)
         }
-        fn paint(&self, cx: &mut PaintContext<'_>, rect: Rect) {
-            self.log.borrow_mut().push((cx.id(), rect));
+        fn paint(&self, context: &mut PaintContext<'_>, rect: Rect) {
+            self.log.borrow_mut().push((context.id(), rect));
         }
     }
 
@@ -132,7 +132,7 @@ mod tests {
             &mut hit_map,
             &mut draw_queue,
             FrameInfo {
-                dt: 0.016,
+                delta_time: 0.016,
                 scale_factor: 1.0,
                 theme: Theme::default(),
             },
@@ -183,7 +183,7 @@ mod tests {
             &mut hit_map,
             &mut draw_queue,
             FrameInfo {
-                dt: 0.016,
+                delta_time: 0.016,
                 scale_factor: 2.0,
                 theme: Theme::default(),
             },
@@ -232,7 +232,7 @@ mod tests {
             &mut hit_map,
             draw_queue,
             FrameInfo {
-                dt: 0.016,
+                delta_time: 0.016,
                 scale_factor: 1.0,
                 theme: Theme::default(),
             },

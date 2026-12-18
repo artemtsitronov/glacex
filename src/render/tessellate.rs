@@ -3,14 +3,14 @@ use kurbo::{BezPath, PathEl, Point};
 pub const FLATTEN_TOLERANCE: f64 = 0.2;
 
 #[inline(always)]
-fn pt(p: Point) -> [f32; 2] {
-    [p.x as f32, p.y as f32]
+fn to_array(point: Point) -> [f32; 2] {
+    [point.x as f32, point.y as f32]
 }
 
 #[inline(always)]
-fn push_dedup(points: &mut Vec<[f32; 2]>, p: [f32; 2]) {
-    if points.last() != Some(&p) {
-        points.push(p);
+fn push_dedup(points: &mut Vec<[f32; 2]>, point: [f32; 2]) {
+    if points.last() != Some(&point) {
+        points.push(point);
     }
 }
 
@@ -33,11 +33,11 @@ pub fn flatten_contours(path: &BezPath, tolerance: f64) -> Vec<Vec<[f32; 2]>> {
     let mut current: Vec<[f32; 2]> = Vec::with_capacity(elements.len() * 4);
 
     kurbo::flatten(elements.iter().copied(), tolerance, |el| match el {
-        PathEl::MoveTo(p) => {
+        PathEl::MoveTo(point) => {
             finish_contour(&mut contours, &mut current);
-            current.push(pt(p));
+            current.push(to_array(point));
         }
-        PathEl::LineTo(p) => push_dedup(&mut current, pt(p)),
+        PathEl::LineTo(point) => push_dedup(&mut current, to_array(point)),
         PathEl::ClosePath => finish_contour(&mut contours, &mut current),
         PathEl::QuadTo(..) | PathEl::CurveTo(..) => {}
     });
@@ -52,15 +52,15 @@ pub fn flatten_polyline(path: &BezPath, tolerance: f64) -> Vec<[f32; 2]> {
     let mut start: Option<[f32; 2]> = None;
 
     kurbo::flatten(elements.iter().copied(), tolerance, |el| match el {
-        PathEl::MoveTo(p) => {
-            let p = pt(p);
-            start = Some(p);
-            push_dedup(&mut points, p);
+        PathEl::MoveTo(point) => {
+            let point = to_array(point);
+            start = Some(point);
+            push_dedup(&mut points, point);
         }
-        PathEl::LineTo(p) => push_dedup(&mut points, pt(p)),
+        PathEl::LineTo(point) => push_dedup(&mut points, to_array(point)),
         PathEl::ClosePath => {
-            if let Some(s) = start {
-                push_dedup(&mut points, s);
+            if let Some(start) = start {
+                push_dedup(&mut points, start);
             }
         }
         PathEl::QuadTo(..) | PathEl::CurveTo(..) => {}

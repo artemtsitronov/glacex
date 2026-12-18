@@ -69,7 +69,7 @@ fn frame_time(window: &Window) -> f32 {
     window
         .current_monitor()
         .and_then(|monitor| monitor.refresh_rate_millihertz())
-        .map(|mz| 1000.0 / mz as f32)
+        .map(|millihertz| 1000.0 / millihertz as f32)
         .unwrap_or(1.0 / 60.0)
 }
 
@@ -114,7 +114,7 @@ impl<A: App> ApplicationHandler for Runner<A> {
                 logical_size(&window),
                 &mut painter,
                 FrameInfo {
-                    dt: 0.0,
+                    delta_time: 0.0,
                     scale_factor,
                     theme: self.ui.theme(),
                 },
@@ -182,8 +182,8 @@ impl<A: App> ApplicationHandler for Runner<A> {
                         x: x * WHEEL_LINE_PIXELS,
                         y: y * WHEEL_LINE_PIXELS,
                     },
-                    PixelDelta(p) => {
-                        let logical = p.to_logical::<f32>(window.scale_factor());
+                    PixelDelta(delta) => {
+                        let logical = delta.to_logical::<f32>(window.scale_factor());
                         Point {
                             x: logical.x,
                             y: logical.y,
@@ -215,7 +215,7 @@ impl<A: App> ApplicationHandler for Runner<A> {
 
                 let now = Instant::now();
                 let elapsed = now.duration_since(self.last_frame).as_secs_f32();
-                let dt = if self.continuing {
+                let delta_time = if self.continuing {
                     elapsed.min(0.1)
                 } else {
                     frame_time(&window)
@@ -236,7 +236,7 @@ impl<A: App> ApplicationHandler for Runner<A> {
                         logical_size(&window),
                         painter,
                         FrameInfo {
-                            dt,
+                            delta_time,
                             scale_factor,
                             theme: self.ui.theme(),
                         },

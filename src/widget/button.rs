@@ -97,7 +97,7 @@ impl Widget for Button {
             .merge_onto(ButtonStyle::from_theme(theme));
         let interaction = context.interaction(rect);
         let disabled = context.is_disabled();
-        let delta_time = context.dt();
+        let delta_time = context.delta_time();
         let scale_factor = context.scale_factor();
 
         let state = context.state_or_init(|| ButtonState {
