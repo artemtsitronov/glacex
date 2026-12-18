@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use crate::layout::{Align, Justify};
 
 /// One child along the main axis.
@@ -50,6 +52,14 @@ pub fn justify(sizes: &[f32], available: f32, gap: f32, justify: Justify) -> Vec
                 (0.0, 0.0)
             }
         }
+        Justify::SpaceAround => {
+            if count > 0 {
+                let around = free / count as f32;
+                (around / 2.0, around)
+            } else {
+                (0.0, 0.0)
+            }
+        }
     };
     let mut cursor = start;
     let mut positions = Vec::with_capacity(count);
@@ -58,6 +68,27 @@ pub fn justify(sizes: &[f32], available: f32, gap: f32, justify: Justify) -> Vec
         cursor += size + gap + extra
     }
     positions
+}
+
+pub fn break_lines(sizes: &[f32], available: f32, gap: f32) -> Vec<Range<usize>> {
+    let mut lines = Vec::new();
+    let mut start = 0;
+    let mut used = 0.0;
+    for (index, size) in sizes.iter().enumerate() {
+        if index > start && used + gap + size > available {
+            lines.push(start..index);
+            start = index;
+            used = *size;
+        } else if index == start {
+            used = *size;
+        } else {
+            used += gap + size;
+        }
+    }
+    if start < sizes.len() {
+        lines.push(start..sizes.len());
+    }
+    lines
 }
 
 /// Offset & size of one child across main axis
@@ -166,6 +197,34 @@ mod tests {
             &justify(&[10.0, 10.0], f32::INFINITY, 0.0, Justify::Center),
             &[0.0, 10.0]
         ));
+    }
+
+    #[test]
+    fn space_around_puts_half_a_share_before_the_first_and_after_the_last_child() {
+        assert!(close(
+            &justify(&[10.0, 10.0], 100.0, 0.0, Justify::SpaceAround),
+            &[20.0, 70.0]
+        ));
+        assert!(close(
+            &justify(&[10.0], 100.0, 0.0, Justify::SpaceAround),
+            &[45.0]
+        ));
+    }
+
+    #[test]
+    fn a_child_that_no_longer_fits_starts_a_new_line() {
+        assert_eq!(
+            break_lines(&[40.0, 40.0, 40.0], 100.0, 10.0),
+            vec![0..2, 2..3]
+        );
+        assert_eq!(break_lines(&[45.0, 45.0], 100.0, 10.0), vec![0..2]);
+    }
+
+    #[test]
+    fn a_child_longer_than_the_line_gets_a_line_of_its_own() {
+        assert_eq!(break_lines(&[150.0, 20.0], 100.0, 0.0), vec![0..1, 1..2]);
+        assert_eq!(break_lines(&[20.0, 150.0], 100.0, 0.0), vec![0..1, 1..2]);
+        assert!(break_lines(&[], 100.0, 0.0).is_empty());
     }
 
     #[test]

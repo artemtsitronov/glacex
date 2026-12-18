@@ -1,6 +1,8 @@
 use crate::geometry::{Constraints, Point, Rect, Size};
+use std::ops::Range;
+
 use crate::layout::{
-    Align, Edges, FlexItem, Justify, LayoutProps, Length, align, distribute, justify,
+    Align, Edges, FlexItem, Justify, LayoutProps, Length, align, break_lines, distribute, justify,
 };
 use crate::theme::Metrics;
 use crate::widget::placement::{constraints_inside, measure_child, rect_in_slot, size_around};
@@ -11,6 +13,7 @@ pub(crate) struct Flex {
     pub(crate) gap: f32,
     pub(crate) align: Align,
     pub(crate) justify: Justify,
+    pub(crate) wrap: bool,
 }
 
 impl Flex {
@@ -20,11 +23,32 @@ impl Flex {
             gap: Metrics::default().space_2,
             align: Align::default(),
             justify: Justify::default(),
+            wrap: false,
         }
     }
 
     fn spacing(&self) -> f32 {
         self.gap.max(0.0)
+    }
+
+    fn lines(&self, sizes: &[Size], available_main: f32) -> Vec<Range<usize>> {
+        if !self.wrap || available_main.is_infinite() {
+            return std::iter::once(0..sizes.len()).collect();
+        }
+        let mains: Vec<f32> = sizes.iter().map(|size| self.axis.main(*size)).collect();
+        break_lines(&mains, available_main, self.spacing())
+    }
+
+    fn line_main(&self, sizes: &[Size]) -> f32 {
+        let gaps = sizes.len().saturating_sub(1) as f32 * self.spacing();
+        sizes.iter().map(|size| self.axis.main(*size)).sum::<f32>() + gaps
+    }
+
+    fn line_cross(&self, sizes: &[Size]) -> f32 {
+        sizes
+            .iter()
+            .map(|size| self.axis.cross(*size))
+            .fold(0.0, f32::max)
     }
 }
 
@@ -42,13 +66,18 @@ pub(crate) fn measure_flex(
         .iter()
         .map(|child| measure_child(child.as_ref(), context, child_constraints))
         .collect();
-    let gaps = children.len().saturating_sub(1) as f32 * flex.spacing();
 
-    let main = sizes.iter().map(|size| flex.axis.main(*size)).sum::<f32>() + gaps;
-    let cross = sizes
+    let lines = flex.lines(&sizes, flex.axis.main(content.max));
+    let main = lines
         .iter()
-        .map(|size| flex.axis.cross(*size))
+        .map(|line| flex.line_main(&sizes[line.clone()]))
         .fold(0.0, f32::max);
+    let line_gaps = lines.len().saturating_sub(1) as f32 * flex.spacing();
+    let cross = lines
+        .iter()
+        .map(|line| flex.line_cross(&sizes[line.clone()]))
+        .sum::<f32>()
+        + line_gaps;
 
     constraints.constrain(size_around(flex.axis.size(main, cross), padding))
 }
@@ -67,28 +96,39 @@ pub(crate) fn arrange_flex(
         .map(|child| measure_child(child.as_ref(), context, child_constraints))
         .collect();
 
-    let items: Vec<FlexItem> = children
-        .iter()
-        .zip(&outer)
-        .map(|(child, size)| FlexItem {
-            size: flex.axis.main(*size),
-            flex: flex.axis.share(&child.layout_props()),
-        })
-        .collect();
-
     let main_available = flex.axis.main(content.size);
-    let cross_available = flex.axis.cross(content.size);
+    let lines = flex.lines(&outer, main_available);
+    let single_line = lines.len() == 1 && !flex.wrap;
 
-    let mains = distribute(&items, main_available, flex.spacing());
-    let offsets = justify(&mains, main_available, flex.spacing(), flex.justify);
+    let mut rects = Vec::with_capacity(children.len());
+    let mut line_offset = 0.0;
+    for line in lines {
+        let line_children = &children[line.clone()];
+        let line_sizes = &outer[line];
+        let cross_available = if single_line {
+            flex.axis.cross(content.size)
+        } else {
+            flex.line_cross(line_sizes)
+        };
 
-    children
-        .iter()
-        .zip(&outer)
-        .zip(mains.iter().zip(&offsets))
-        .map(|((child, size), (&main, &offset))| {
+        let items: Vec<FlexItem> = line_children
+            .iter()
+            .zip(line_sizes)
+            .map(|(child, size)| FlexItem {
+                size: flex.axis.main(*size),
+                flex: flex.axis.share(&child.layout_props()),
+            })
+            .collect();
+        let mains = distribute(&items, main_available, flex.spacing());
+        let offsets = justify(&mains, main_available, flex.spacing(), flex.justify);
+
+        for ((child, size), (&main, &offset)) in line_children
+            .iter()
+            .zip(line_sizes)
+            .zip(mains.iter().zip(&offsets))
+        {
             let (cross_offset, cross) = align(flex.axis.cross(*size), cross_available, flex.align);
-            let position = flex.axis.point(offset, cross_offset);
+            let position = flex.axis.point(offset, line_offset + cross_offset);
             let slot = Rect {
                 origin: Point {
                     x: content.origin.x + position.x,
@@ -96,9 +136,11 @@ pub(crate) fn arrange_flex(
                 },
                 size: flex.axis.size(main, cross),
             };
-            rect_in_slot(child.as_ref(), slot)
-        })
-        .collect()
+            rects.push(rect_in_slot(child.as_ref(), slot));
+        }
+        line_offset += cross_available + flex.spacing();
+    }
+    rects
 }
 
 #[derive(Clone, Copy)]
@@ -178,6 +220,7 @@ mod tests {
                 gap,
                 align,
                 justify: Justify::Start,
+                wrap: false,
             },
             padding,
         }
@@ -325,6 +368,76 @@ mod tests {
         assert_eq!(
             measure(&negative, children(), constraints),
             measure(&none, children(), constraints)
+        );
+    }
+
+    fn row(gap: f32, wrap: bool) -> Spec {
+        Spec {
+            flex: Flex {
+                axis: Axis::Horizontal,
+                gap,
+                align: Align::Start,
+                justify: Justify::Start,
+                wrap,
+            },
+            padding: Edges::default(),
+        }
+    }
+
+    fn three_children() -> Vec<Box<dyn Widget>> {
+        vec![
+            Box::new(fixed(40.0, 20.0)),
+            Box::new(fixed(40.0, 30.0)),
+            Box::new(fixed(40.0, 20.0)),
+        ]
+    }
+
+    #[test]
+    fn a_wrapped_row_lays_out_each_line_like_a_row_and_stacks_the_lines() {
+        let rects = arrange(
+            &row(10.0, true),
+            three_children(),
+            rect(0.0, 0.0, 100.0, 200.0),
+        );
+        assert_eq!(
+            rects,
+            vec![
+                rect(0.0, 0.0, 40.0, 20.0),
+                rect(50.0, 0.0, 40.0, 30.0),
+                rect(0.0, 40.0, 40.0, 20.0),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_wrapped_rows_cross_size_is_the_sum_of_its_lines() {
+        let constraints = Constraints::loose(Size {
+            width: 100.0,
+            height: 200.0,
+        });
+        assert_eq!(
+            measure(&row(10.0, true), three_children(), constraints),
+            Size {
+                width: 90.0,
+                height: 60.0,
+            }
+        );
+    }
+
+    #[test]
+    fn a_row_without_wrap_keeps_every_child_on_one_line() {
+        let rects = arrange(
+            &row(10.0, false),
+            three_children(),
+            rect(0.0, 0.0, 100.0, 200.0),
+        );
+        assert_eq!(
+            rects,
+            vec![
+                rect(0.0, 0.0, 40.0, 20.0),
+                rect(50.0, 0.0, 40.0, 30.0),
+                rect(100.0, 0.0, 40.0, 20.0),
+            ]
         );
     }
 }

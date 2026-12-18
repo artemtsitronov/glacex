@@ -1,3 +1,5 @@
+use crate::layout::IntoPixels;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Length {
     #[default]
@@ -10,6 +12,10 @@ pub enum Length {
 impl Length {
     pub const AUTO: Length = Length::Auto;
     pub const FILL: Length = Length::Fill;
+
+    pub fn percent(percent: impl IntoPixels) -> Length {
+        Length::Percent(percent.into_pixels())
+    }
 
     /// Turns the request into pixels.
     /// `available` is the space the parent offers, `content` is what the widget wants.
@@ -48,7 +54,7 @@ mod tests {
     #[test]
     fn fill_and_percent_need_finite_space() {
         assert_eq!(Length::Fill.resolve(200.0, 50.0), 200.0);
-        assert_eq!(Length::Percent(50.0).resolve(200.0, 50.0), 100.0);
+        assert_eq!(Length::percent(50).resolve(200.0, 50.0), 100.0);
         assert_eq!(Length::Fill.resolve(f32::INFINITY, 50.0), 50.0);
         assert_eq!(Length::Percent(50.0).resolve(f32::INFINITY, 50.0), 50.0);
         assert_eq!(Length::Fixed(30.0).resolve(f32::INFINITY, 50.0), 30.0);

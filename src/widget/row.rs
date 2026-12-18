@@ -60,6 +60,11 @@ impl Row {
         self
     }
 
+    pub fn wrap(mut self, wrap: bool) -> Self {
+        self.flex.wrap = wrap;
+        self
+    }
+
     fn content_padding(&self) -> Edges {
         self.layout.padding_or(Edges::default())
     }

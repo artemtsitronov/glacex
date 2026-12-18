@@ -5,6 +5,7 @@ pub enum Justify {
     Center,
     End,
     SpaceBetween,
+    SpaceAround,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
