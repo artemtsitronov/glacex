@@ -3,6 +3,7 @@ mod button;
 mod checkbox;
 mod column;
 mod label;
+mod placement;
 mod row;
 
 pub use button::{Button, ButtonStyle};
@@ -10,6 +11,8 @@ pub use checkbox::{Checkbox, CheckboxState, CheckboxStyle};
 pub use column::Column;
 pub use label::Label;
 pub use row::Row;
+
+pub(crate) use placement::root_rect;
 
 use std::time::Duration;
 
@@ -80,6 +83,7 @@ pub struct PaintContext<'a> {
     child_offset: [f32; 2],
     clip: Option<Rect>,
     child_clip: Option<Rect>,
+    pub(crate) hidden_ids: Vec<Id>,
 }
 
 impl<'a> PaintContext<'a> {
@@ -104,6 +108,7 @@ impl<'a> PaintContext<'a> {
             frame_info,
             clip: None,
             child_clip: None,
+            hidden_ids: Vec::new(),
         }
     }
 
@@ -114,6 +119,10 @@ impl<'a> PaintContext<'a> {
 
     pub fn theme(&self) -> Theme {
         self.frame_info.theme
+    }
+
+    pub(crate) fn keep_hidden(&mut self, id: Id) {
+        self.hidden_ids.push(id);
     }
 
     pub(crate) fn set_id(&mut self, id: Id) {
@@ -257,7 +266,7 @@ mod tests {
 
     #[test]
     fn request_frame_in_keeps_the_shortest() {
-        let mut store = Store::new();
+        let mut store = Store::default();
         let pointer = Pointer::default();
         let mouse = Mouse::default();
         let mut hit_map = HitMap::default();

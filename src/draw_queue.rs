@@ -61,20 +61,8 @@ impl DrawQueue {
         self.elements.push((layer, element));
     }
 
-    pub fn sort_by_layer(&mut self) {
-        self.elements.sort_by_key(|(layer, _)| *layer);
-    }
-
     pub fn iter(&self) -> impl Iterator<Item = &(Layer, DrawElement)> {
         self.elements.iter()
-    }
-
-    pub fn len(&self) -> usize {
-        self.elements.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.elements.is_empty()
     }
 
     pub fn clear(&mut self) {

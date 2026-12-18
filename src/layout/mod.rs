@@ -6,6 +6,6 @@ mod props;
 
 pub use alignment::{Align, Justify};
 pub use edges::{Edges, IntoEdges};
+pub(crate) use flex::{FlexItem, align, distribute, justify};
 pub use length::Length;
 pub use props::LayoutProps;
-pub(crate) use flex::{FlexItem, align, distribute, justify};

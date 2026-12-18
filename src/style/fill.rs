@@ -16,8 +16,13 @@ pub enum GradientKind {
 
 #[derive(Debug, Clone, Copy)]
 pub enum GradientHandle {
-    Ramp { row: u32 },
-    Mesh { tile_index: u32 },
+    Ramp {
+        row: u32,
+    },
+    #[expect(dead_code, reason = "mesh gradients are not drawn yet")]
+    Mesh {
+        tile_index: u32,
+    },
 }
 
 #[derive(Debug, Clone)]

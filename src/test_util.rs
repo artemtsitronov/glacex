@@ -1,10 +1,10 @@
-use crate::advanced::Capabilities;
+use crate::advanced::Widget as WidgetDerive;
 use crate::geometry::{Constraints, Point, Rect, Size};
+use crate::id::Id;
 use crate::layout::LayoutProps;
 use crate::text::{TextMeasurer, TextStyle};
 use crate::widget::{LayoutContext, PaintContext, Widget};
 
-/// Text measurer for tests
 pub(crate) struct FakeText {
     pub(crate) char_width: f32,
     pub(crate) line_height: f32,
@@ -29,32 +29,28 @@ impl TextMeasurer for FakeText {
     }
 }
 
-/// A sample widget with fixed size (tests only)
+#[derive(WidgetDerive)]
 pub(crate) struct Fixed {
-    pub(crate) size: Size,
-    pub(crate) flex: f32,
+    id: Option<Id>,
+    layout: LayoutProps,
+    size: Size,
 }
 
 impl Widget for Fixed {
-    fn measure(&self, _cx: &mut LayoutContext, constraints: Constraints) -> Size {
+    fn measure(&self, _context: &mut LayoutContext, constraints: Constraints) -> Size {
         constraints.constrain(self.size)
     }
-    fn paint(&self, _cx: &mut PaintContext<'_>, _rect: Rect) {}
-}
 
-impl Capabilities for Fixed {
-    fn layout_props(&self) -> LayoutProps {
-        LayoutProps {
-            flex: self.flex,
-            ..LayoutProps::default()
-        }
+    fn paint(&self, context: &mut PaintContext<'_>, rect: Rect) {
+        context.interaction(rect);
     }
 }
 
 pub(crate) fn fixed(width: f32, height: f32) -> Fixed {
     Fixed {
+        id: None,
+        layout: LayoutProps::default(),
         size: Size { width, height },
-        flex: 0.0,
     }
 }
 

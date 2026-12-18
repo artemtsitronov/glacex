@@ -302,6 +302,7 @@ impl ShapePass {
         );
     }
 
+    #[expect(dead_code, reason = "image fills cannot be loaded by apps yet")]
     pub(super) fn load_image(
         &mut self,
         queue: &Queue,

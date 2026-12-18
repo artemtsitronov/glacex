@@ -2,31 +2,35 @@ use crate::geometry::{Point, Rect, snap_rect_to_device_pixels};
 use crate::id::Id;
 use crate::widget::{LayoutContext, PaintContext, Widget};
 
-/// Paints widget and eveyrthing below it. Parents are painted before children
 pub(crate) fn paint_tree(
     widget: &dyn Widget,
     id: Id,
     rect: Rect,
-    layout_cx: &mut LayoutContext,
-    paint_cx: &mut PaintContext<'_>,
+    layout_context: &mut LayoutContext,
+    paint_context: &mut PaintContext<'_>,
 ) {
     let explicit = widget.explicit_id();
     let id = explicit.unwrap_or(id);
 
-    let rect = snap_rect_to_device_pixels(rect, paint_cx.scale_factor());
-    paint_cx.set_id(id);
-    if explicit.is_some() {
-        paint_cx.register_hit(rect);
+    if !widget.layout_props().visible {
+        keep_hidden_subtree(widget, id, paint_context);
+        return;
     }
-    widget.paint(paint_cx, rect);
-    let [dx, dy] = paint_cx.take_child_offset();
 
-    let rects = widget.arrange(layout_cx, rect);
+    let rect = snap_rect_to_device_pixels(rect, paint_context.scale_factor());
+    paint_context.set_id(id);
+    if explicit.is_some() {
+        paint_context.register_hit(rect);
+    }
+    widget.paint(paint_context, rect);
+    let [dx, dy] = paint_context.take_child_offset();
+
+    let rects = widget.arrange(layout_context, rect);
     debug_assert_eq!(rects.len(), widget.children().len());
 
-    let saved = paint_cx.clip();
-    if let Some(rect) = paint_cx.take_child_clip() {
-        paint_cx.set_clip(Some(match saved {
+    let saved = paint_context.clip();
+    if let Some(rect) = paint_context.take_child_clip() {
+        paint_context.set_clip(Some(match saved {
             Some(s) => s.intersect(rect).unwrap_or(Rect::default()),
             None => rect,
         }));
@@ -44,11 +48,21 @@ pub(crate) fn paint_tree(
             child.as_ref(),
             id.child(index),
             child_rect,
-            layout_cx,
-            paint_cx,
+            layout_context,
+            paint_context,
         );
     }
-    paint_cx.set_clip(saved);
+    paint_context.set_clip(saved);
+}
+
+fn keep_hidden_subtree(widget: &dyn Widget, id: Id, paint_context: &mut PaintContext<'_>) {
+    if widget.explicit_id().is_some() {
+        paint_context.keep_hidden(id);
+    }
+    for (index, child) in widget.children().iter().enumerate() {
+        let child_id = child.explicit_id().unwrap_or(id.child(index));
+        keep_hidden_subtree(child.as_ref(), child_id, paint_context);
+    }
 }
 
 #[cfg(test)]
@@ -107,12 +121,12 @@ mod tests {
                     .child(probe(40.0, 15.0)),
             );
 
-        let mut store = Store::new();
+        let mut store = Store::default();
         let pointer = Pointer::default();
         let mouse = Mouse::default();
         let mut hit_map = HitMap::default();
         let mut draw_queue = DrawQueue::default();
-        let mut paint_cx = PaintContext::new(
+        let mut paint_context = PaintContext::new(
             &mut store,
             &pointer,
             &mouse,
@@ -131,7 +145,7 @@ mod tests {
             root,
             rect(0.0, 0.0, 300.0, 100.0),
             &mut LayoutContext::new(&mut FakeText::new(), Theme::default()),
-            &mut paint_cx,
+            &mut paint_context,
         );
 
         // Row:    A at x = 0; the column at x = 30 + 10 = 40, 40 wide, 10 + 5 + 15 = 30 tall.
@@ -158,12 +172,12 @@ mod tests {
             log: log.clone(),
         };
 
-        let mut store = Store::new();
+        let mut store = Store::default();
         let pointer = Pointer::default();
         let mouse = Mouse::default();
         let mut hit_map = HitMap::default();
         let mut draw_queue = DrawQueue::default();
-        let mut paint_cx = PaintContext::new(
+        let mut paint_context = PaintContext::new(
             &mut store,
             &pointer,
             &mouse,
@@ -182,7 +196,7 @@ mod tests {
             root,
             rect(10.3, 4.8, 20.2, 7.1),
             &mut LayoutContext::new(&mut FakeText::new(), Theme::default()),
-            &mut paint_cx,
+            &mut paint_context,
         );
 
         assert_eq!(*log.borrow(), vec![(root, rect(10.5, 5.0, 20.5, 7.5))]);

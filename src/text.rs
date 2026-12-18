@@ -99,6 +99,7 @@ impl Default for TextStyle {
 
 #[derive(Debug)]
 pub enum FontError {
+    #[expect(dead_code, reason = "custom fonts (ui.add_font) are not written yet")]
     Io(std::io::Error),
     Invalid,
 }

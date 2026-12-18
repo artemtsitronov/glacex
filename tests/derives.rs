@@ -29,6 +29,12 @@ impl Probe {
 #[derive(Widget)]
 struct Bare {}
 
+#[derive(Widget)]
+struct Container {
+    layout: LayoutProps,
+    children: Vec<u8>,
+}
+
 #[test]
 fn a_widget_with_every_field_answers_for_every_capability() {
     let probe = Probe::new()
@@ -36,7 +42,6 @@ fn a_widget_with_every_field_answers_for_every_capability() {
         .disabled(true)
         .width(120)
         .height(Length::FILL)
-        .padding([4u32, 8])
         .margin(2u32)
         .visible(false)
         .flex(2.0)
@@ -50,8 +55,6 @@ fn a_widget_with_every_field_answers_for_every_capability() {
     let layout = probe.layout_props();
     assert_eq!(layout.width, Length::Fixed(120.0));
     assert_eq!(layout.height, Length::Fill);
-    assert_eq!(layout.padding.top, 4.0);
-    assert_eq!(layout.padding.left, 8.0);
     assert_eq!(layout.margin.right, 2.0);
     assert!(!layout.visible);
     assert_eq!(layout.flex, 2.0);
@@ -67,6 +70,20 @@ fn a_widget_without_fields_keeps_the_default_answers() {
     assert!(!bare.is_disabled());
     assert!(!bare.is_focusable());
     assert_eq!(bare.layout_props(), LayoutProps::default());
+}
+
+#[test]
+fn only_a_widget_with_children_gets_a_padding_builder() {
+    let container = Container {
+        layout: LayoutProps::default(),
+        children: Vec::new(),
+    }
+    .padding([4u32, 8]);
+
+    let padding = container.layout_props().padding.unwrap();
+    assert_eq!(padding.top, 4.0);
+    assert_eq!(padding.left, 8.0);
+    assert!(container.children.is_empty());
 }
 
 #[test]
@@ -163,7 +180,11 @@ fn the_themes_style() -> RowStyle {
 fn only_the_fields_that_were_set_replace_the_themes() {
     let merged = RowStyle::new().gap(9.0).merge_onto(the_themes_style());
     assert_eq!(merged.gap, Stateful::new(9.0));
-    assert_eq!(merged.fill, Stateful::new(10), "not set: comes from the theme");
+    assert_eq!(
+        merged.fill,
+        Stateful::new(10),
+        "not set: comes from the theme"
+    );
 }
 
 #[test]
@@ -176,7 +197,9 @@ fn nothing_set_means_the_themes_look() {
 #[test]
 fn a_set_stateful_replaces_the_whole_field() {
     let hover = Stateful::new(1).hovered(2);
-    let merged = RowStyle::new().fill(hover.clone()).merge_onto(the_themes_style());
+    let merged = RowStyle::new()
+        .fill(hover.clone())
+        .merge_onto(the_themes_style());
     assert_eq!(merged.fill, hover);
 }
 

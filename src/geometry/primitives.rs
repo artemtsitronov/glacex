@@ -1,3 +1,5 @@
+use crate::Edges;
+
 const SNAP_TOLERANCE: f32 = 0.001;
 
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
@@ -77,6 +79,15 @@ impl Rect {
             self.y() - amount,
             (self.width() + amount * 2.0).max(0.0),
             (self.height() + amount * 2.0).max(0.0),
+        )
+    }
+
+    pub fn inset(&self, edges: Edges) -> Rect {
+        Rect::new(
+            self.x() + edges.left,
+            self.y() + edges.top,
+            (self.width() - edges.horizontal()).max(0.0),
+            (self.height() - edges.vertical()).max(0.0),
         )
     }
 }
@@ -184,6 +195,34 @@ mod tests {
                 width: 0.0,
                 height: 0.0
             }
+        );
+    }
+
+    #[test]
+    fn inset_moves_each_side_by_its_own_edge() {
+        let edges = Edges {
+            top: 1.0,
+            right: 2.0,
+            bottom: 3.0,
+            left: 4.0,
+        };
+        assert_eq!(
+            Rect::new(10.0, 20.0, 100.0, 50.0).inset(edges),
+            Rect::new(14.0, 21.0, 94.0, 46.0)
+        );
+    }
+
+    #[test]
+    fn inset_larger_than_the_rect_leaves_an_empty_rect() {
+        let edges = Edges {
+            top: 30.0,
+            right: 40.0,
+            bottom: 30.0,
+            left: 40.0,
+        };
+        assert_eq!(
+            Rect::new(0.0, 0.0, 50.0, 50.0).inset(edges),
+            Rect::new(40.0, 30.0, 0.0, 0.0)
         );
     }
 

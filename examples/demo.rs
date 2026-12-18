@@ -46,7 +46,8 @@ impl App for Demo {
                         .align(Align::Center)
                         .child("Hello World!")
                         .child("This is Glacex 0.3.0!")
-                        .child("Click this button to add another one!"),
+                        .child("Click this button to add another one!")
+                        .width(500),
                 )
                 .id("add"),
             )

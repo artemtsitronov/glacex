@@ -1,9 +1,8 @@
-use super::axis::{Axis, arrange_flex, measure_flex};
-use crate::geometry::{Constraints, Rect, Size};
-use crate::layout::LayoutProps;
-use crate::layout::{Align, Justify};
-use crate::widget::{LayoutContext, PaintContext, Widget};
+use super::axis::{Axis, Flex, arrange_flex, measure_flex};
 use crate::advanced::Widget as WidgetDerive;
+use crate::geometry::{Constraints, Rect, Size};
+use crate::layout::{Align, Edges, Justify, LayoutProps};
+use crate::widget::{LayoutContext, PaintContext, Widget};
 use crate::{Id, Metrics};
 
 #[derive(WidgetDerive)]
@@ -35,8 +34,11 @@ impl Column {
     }
 
     pub fn children<W: Widget + 'static>(mut self, children: impl IntoIterator<Item = W>) -> Self {
-        self.children
-            .extend(children.into_iter().map(|c| Box::new(c) as Box<dyn Widget>));
+        self.children.extend(
+            children
+                .into_iter()
+                .map(|child| Box::new(child) as Box<dyn Widget>),
+        );
         self
     }
 
@@ -59,29 +61,31 @@ impl Column {
         self.justify = justify;
         self
     }
+
+    fn flex_spec(&self) -> Flex {
+        Flex {
+            axis: Axis::Vertical,
+            gap: self.gap,
+            align: self.align,
+            justify: self.justify,
+            padding: self.layout.padding_or(Edges::default()),
+        }
+    }
 }
 
 impl Widget for Column {
-    fn measure(&self, cx: &mut LayoutContext, constraints: Constraints) -> Size {
-        measure_flex(Axis::Vertical, &self.children, self.gap, cx, constraints)
+    fn measure(&self, context: &mut LayoutContext, constraints: Constraints) -> Size {
+        measure_flex(&self.flex_spec(), &self.children, context, constraints)
     }
 
-    fn paint(&self, _cx: &mut PaintContext<'_>, _rect: Rect) {}
+    fn paint(&self, _context: &mut PaintContext<'_>, _rect: Rect) {}
 
     fn children(&self) -> &[Box<dyn Widget>] {
         &self.children
     }
 
-    fn arrange(&self, cx: &mut LayoutContext, rect: Rect) -> Vec<Rect> {
-        arrange_flex(
-            Axis::Vertical,
-            &self.children,
-            self.gap,
-            self.align,
-            self.justify,
-            cx,
-            rect,
-        )
+    fn arrange(&self, context: &mut LayoutContext, rect: Rect) -> Vec<Rect> {
+        arrange_flex(&self.flex_spec(), &self.children, context, rect)
     }
 }
 
@@ -89,13 +93,6 @@ impl Widget for Column {
 mod tests {
     use super::*;
     use crate::{Theme, test_util::*};
-
-    fn flexible(width: f32, flex: f32) -> Fixed {
-        Fixed {
-            size: Size { width, height: 0.0 },
-            flex,
-        }
-    }
 
     #[test]
     fn measure_is_widest_child_by_summed_heights() {
@@ -111,8 +108,6 @@ mod tests {
                 height: 200.0,
             }),
         );
-
-        // width: widest child = 60. height: 20 + 30 + one gap of 10 = 60.
         assert_eq!(size.width, 60.0);
         assert_eq!(size.height, 60.0);
     }
@@ -130,9 +125,6 @@ mod tests {
             &mut LayoutContext::new(&mut FakeText::new(), Theme::default()),
             rect(5.0, 5.0, 100.0, 200.0),
         );
-
-        // first:  x = 5 + (100 - 40) / 2 = 35, y = 5
-        // second: x = 5 + (100 - 60) / 2 = 25, y = 5 + 20 + 10 = 35
         assert_eq!(
             rects,
             vec![rect(35.0, 5.0, 40.0, 20.0), rect(25.0, 35.0, 60.0, 30.0)]
@@ -145,15 +137,12 @@ mod tests {
             .gap(10.0)
             .align(Align::Start)
             .child(fixed(30.0, 20.0))
-            .child(flexible(30.0, 1.0));
+            .child(fixed(30.0, 0.0).flex(1.0));
 
         let rects = column.arrange(
             &mut LayoutContext::new(&mut FakeText::new(), Theme::default()),
             rect(0.0, 0.0, 100.0, 200.0),
         );
-
-        // leftover = 200 - 20 - one gap of 10 = 170, so the flex child is 170 high,
-        // and it starts at y = 20 + 10 = 30.
         assert_eq!(
             rects,
             vec![rect(0.0, 0.0, 30.0, 20.0), rect(0.0, 30.0, 30.0, 170.0)]

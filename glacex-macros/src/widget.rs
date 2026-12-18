@@ -14,6 +14,9 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
 
     let mut builders = Vec::new();
     let mut overrides = Vec::new();
+    let is_container = fields
+        .iter()
+        .any(|field| field.ident.as_ref().is_some_and(|name| name == "children"));
 
     for field in &fields {
         let Some(name) = field.ident.as_ref() else {
@@ -70,10 +73,6 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
                         self.layout.height = height.into();
                         self
                     }
-                    pub fn padding(mut self, padding: impl #support::IntoEdges) -> Self {
-                        self.layout.padding = padding.into_edges();
-                        self
-                    }
                     pub fn margin(mut self, margin: impl #support::IntoEdges) -> Self {
                         self.layout.margin = margin.into_edges();
                         self
@@ -87,6 +86,14 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
                         self
                     }
                 });
+                if is_container {
+                    builders.push(quote! {
+                        pub fn padding(mut self, padding: impl #support::IntoEdges) -> Self {
+                            self.layout.padding = ::core::option::Option::Some(padding.into_edges());
+                            self
+                        }
+                    });
+                }
                 overrides.push(quote! {
                     fn layout_props(&self) -> #support::LayoutProps {
                         self.layout

@@ -1,7 +1,7 @@
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Length {
     #[default]
-    Auto,         // as big as the content wants
+    Auto, // as big as the content wants
     Fill,         // all the space the parent offers
     Fixed(f32),   // exactly this many pixels
     Percent(f32), // the space the parent offers in percents

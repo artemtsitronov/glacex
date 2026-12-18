@@ -9,10 +9,6 @@ pub(crate) struct Store {
 }
 
 impl Store {
-    pub fn new() -> Store {
-        Store::default()
-    }
-
     /// Look up a state
     pub fn get<S: 'static>(&mut self, id: Id) -> Option<&mut S> {
         self.map
@@ -29,11 +25,6 @@ impl Store {
             .unwrap()
     }
 
-    /// Remove every state associated with the ID
-    pub fn remove(&mut self, id: Id) {
-        self.map.retain(|(key_id, _), _| *key_id != id);
-    }
-
     /// Keep only the states of type `S` whose id passes `keep`; other types are untouched
     pub(crate) fn retain_type<S: 'static>(&mut self, keep: impl Fn(Id) -> bool) {
         let wanted = TypeId::of::<S>();
@@ -48,20 +39,20 @@ mod tests {
 
     #[test]
     fn missing_is_none() {
-        let mut store = Store::new();
+        let mut store = Store::default();
         assert!(store.get::<i32>(Id::new("a")).is_none());
     }
 
     #[test]
     fn insert_then_get() {
-        let mut store = Store::new();
+        let mut store = Store::default();
         *store.get_or_insert_with(Id::new("a"), || 5i32) += 1;
         assert_eq!(store.get::<i32>(Id::new("a")), Some(&mut 6));
     }
 
     #[test]
     fn init_runs_once() {
-        let mut store = Store::new();
+        let mut store = Store::default();
         store.get_or_insert_with(Id::new("a"), || 1i32);
         let again = store.get_or_insert_with(Id::new("a"), || 9i32);
         assert_eq!(*again, 1);
@@ -69,7 +60,7 @@ mod tests {
 
     #[test]
     fn same_id_different_types_are_separate() {
-        let mut store = Store::new();
+        let mut store = Store::default();
         store.get_or_insert_with(Id::new("a"), || 1i32);
         store.get_or_insert_with(Id::new("a"), || "text");
         assert_eq!(store.get::<i32>(Id::new("a")), Some(&mut 1));
@@ -77,20 +68,8 @@ mod tests {
     }
 
     #[test]
-    fn remove_drops_all_types_under_an_id() {
-        let mut store = Store::new();
-        store.get_or_insert_with(Id::new("a"), || 1i32);
-        store.get_or_insert_with(Id::new("a"), || "text");
-        store.get_or_insert_with(Id::new("b"), || 2i32);
-        store.remove(Id::new("a"));
-        assert!(store.get::<i32>(Id::new("a")).is_none());
-        assert!(store.get::<&str>(Id::new("a")).is_none());
-        assert_eq!(store.get::<i32>(Id::new("b")), Some(&mut 2));
-    }
-
-    #[test]
     fn retain_type_keeps_only_the_wanted_ids_of_that_type() {
-        let mut store = Store::new();
+        let mut store = Store::default();
         store.get_or_insert_with(Id::new("a"), || 1i32);
         store.get_or_insert_with(Id::new("b"), || 2i32);
         store.get_or_insert_with(Id::new("b"), || "other");

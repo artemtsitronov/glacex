@@ -35,50 +35,57 @@ impl Fade {
     }
 }
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "used by widgets that are not ported to 0.3.0 yet")
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ease {
-    // Take it easey  (get it, ease -> easey? ...ik im not funny)
     Linear,
-    EaseOutQuad,
-    EaseInOutQuad,
-    EaseOutCubic,
-    EaseInOutCubic,
-    EaseOutQuart,
-    EaseOutExpo,
-    EaseOutBack,
+    OutQuad,
+    InOutQuad,
+    OutCubic,
+    InOutCubic,
+    OutQuart,
+    OutExpo,
+    OutBack,
 }
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "used by widgets that are not ported to 0.3.0 yet")
+)]
 impl Ease {
     #[inline]
     pub fn sample(self, t: f32) -> f32 {
         let t = t.clamp(0.0, 1.0);
         match self {
             Ease::Linear => t,
-            Ease::EaseOutQuad => 1.0 - (1.0 - t) * (1.0 - t),
-            Ease::EaseInOutQuad => {
+            Ease::OutQuad => 1.0 - (1.0 - t) * (1.0 - t),
+            Ease::InOutQuad => {
                 if t < 0.5 {
                     2.0 * t * t
                 } else {
                     1.0 - (-2.0 * t + 2.0).powi(2) / 2.0
                 }
             }
-            Ease::EaseOutCubic => 1.0 - (1.0 - t).powi(3),
-            Ease::EaseInOutCubic => {
+            Ease::OutCubic => 1.0 - (1.0 - t).powi(3),
+            Ease::InOutCubic => {
                 if t < 0.5 {
                     4.0 * t * t * t
                 } else {
                     1.0 - (-2.0 * t + 2.0).powi(3) / 2.0
                 }
             }
-            Ease::EaseOutQuart => 1.0 - (1.0 - t).powi(4),
-            Ease::EaseOutExpo => {
+            Ease::OutQuart => 1.0 - (1.0 - t).powi(4),
+            Ease::OutExpo => {
                 if t >= 1.0 {
                     1.0
                 } else {
                     1.0 - 2.0f32.powf(-10.0 * t)
                 }
             }
-            Ease::EaseOutBack => {
+            Ease::OutBack => {
                 let c1 = 1.70158;
                 let c3 = c1 + 1.0;
                 1.0 + c3 * (t - 1.0).powi(3) + c1 * (t - 1.0).powi(2)
@@ -90,12 +97,20 @@ impl Ease {
 pub struct Motion;
 
 impl Motion {
+    #[expect(dead_code, reason = "used by widgets that are not ported to 0.3.0 yet")]
     pub const MICRO: f32 = 0.016;
+    #[expect(dead_code, reason = "used by widgets that are not ported to 0.3.0 yet")]
     pub const INSTANT: f32 = 0.030;
     pub const SNAPPY: f32 = 0.045;
+    #[expect(dead_code, reason = "used by widgets that are not ported to 0.3.0 yet")]
     pub const FLUID: f32 = 0.060;
+    #[expect(dead_code, reason = "used by widgets that are not ported to 0.3.0 yet")]
     pub const GENTLE: f32 = 0.090;
 
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "used by widgets that are not ported to 0.3.0 yet")
+    )]
     pub fn standard_spring() -> Spring {
         Spring {
             stiffness: 400.0,
@@ -104,6 +119,7 @@ impl Motion {
         }
     }
 
+    #[expect(dead_code, reason = "used by widgets that are not ported to 0.3.0 yet")]
     pub fn snappy_spring() -> Spring {
         Spring {
             stiffness: 450.0,
@@ -112,6 +128,7 @@ impl Motion {
         }
     }
 
+    #[expect(dead_code, reason = "used by widgets that are not ported to 0.3.0 yet")]
     pub fn fluid_spring() -> Spring {
         Spring {
             stiffness: 300.0,
@@ -131,11 +148,16 @@ pub fn animate_towards(current: f32, target: f32, dt: f32, half_life: f32) -> f3
     target + (current - target) * decay
 }
 
+#[expect(dead_code, reason = "used by widgets that are not ported to 0.3.0 yet")]
 #[inline]
 pub fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "used by widgets that are not ported to 0.3.0 yet")
+)]
 #[derive(Debug, Clone, Copy)]
 pub struct Spring {
     pub value: f32,
@@ -157,6 +179,10 @@ impl Default for Spring {
     }
 }
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "used by widgets that are not ported to 0.3.0 yet")
+)]
 impl Spring {
     pub fn new(initial: f32) -> Self {
         Spring {
@@ -166,6 +192,7 @@ impl Spring {
         }
     }
 
+    #[expect(dead_code, reason = "used by widgets that are not ported to 0.3.0 yet")]
     pub fn with_physics(initial: f32, stiffness: f32, damping: f32) -> Self {
         Spring {
             value: initial,
@@ -208,13 +235,13 @@ mod tests {
 
     const ALL: [Ease; 8] = [
         Ease::Linear,
-        Ease::EaseOutQuad,
-        Ease::EaseInOutQuad,
-        Ease::EaseOutCubic,
-        Ease::EaseInOutCubic,
-        Ease::EaseOutQuart,
-        Ease::EaseOutExpo,
-        Ease::EaseOutBack,
+        Ease::OutQuad,
+        Ease::InOutQuad,
+        Ease::OutCubic,
+        Ease::InOutCubic,
+        Ease::OutQuart,
+        Ease::OutExpo,
+        Ease::OutBack,
     ];
 
     #[test]

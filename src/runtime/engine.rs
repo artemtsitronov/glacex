@@ -11,7 +11,7 @@ use crate::input::Mouse;
 use crate::input::Pointer;
 use crate::store::Store;
 use crate::text::TextMeasurer;
-use crate::widget::{LayoutContext, PaintContext, Widget};
+use crate::widget::{LayoutContext, PaintContext, Widget, root_rect};
 use crate::{FrameInfo, Interaction};
 
 const ROOT: Id = Id::new("root");
@@ -30,6 +30,7 @@ pub(crate) struct Engine {
     pointer: Pointer,
     mouse: Mouse,
     hit_map: HitMap,
+    hidden_ids: Vec<Id>,
     draw_queue: DrawQueue,
 }
 
@@ -46,7 +47,7 @@ impl Engine {
 
         let mut next_hit_map = HitMap::new();
         let mut store = store.borrow_mut();
-        let mut paint_cx = PaintContext::new(
+        let mut paint_context = PaintContext::new(
             &mut store,
             &self.pointer,
             &self.mouse,
@@ -55,27 +56,33 @@ impl Engine {
             frame_info,
         );
 
-        let area = Rect {
+        let window = Rect {
             origin: Point { x: 0.0, y: 0.0 },
             size: window,
         };
+        let area = root_rect(root, window);
         paint_tree(
             root,
             ROOT,
             area,
             &mut LayoutContext::new(text, frame_info.theme),
-            &mut paint_cx,
+            &mut paint_context,
         );
 
         let request = FrameRequest {
-            wants_frame: paint_cx.wants_frame || !self.mouse.events().is_empty(),
-            wake_after: paint_cx.wake_after,
+            wants_frame: paint_context.wants_frame || !self.mouse.events().is_empty(),
+            wake_after: paint_context.wake_after,
         };
+        let hidden_ids = std::mem::take(&mut paint_context.hidden_ids);
 
-        let live: HashSet<Id> = next_hit_map.ids().collect();
+        let live: HashSet<Id> = next_hit_map
+            .ids()
+            .chain(hidden_ids.iter().copied())
+            .collect();
         store.retain_type::<Interaction>(|id| live.contains(&id));
 
         self.hit_map = next_hit_map;
+        self.hidden_ids = hidden_ids;
         self.mouse.end_frame();
         request
     }
@@ -85,6 +92,9 @@ impl Engine {
         for id in self.hit_map.ids() {
             *store.get_or_insert_with(id, Interaction::default) =
                 self.pointer.interaction(id, &self.mouse);
+        }
+        for id in &self.hidden_ids {
+            *store.get_or_insert_with(*id, Interaction::default) = Interaction::default();
         }
     }
 
@@ -104,7 +114,7 @@ mod tests {
     use crate::advanced::Capabilities;
     use crate::geometry::Constraints;
     use crate::input::Interaction;
-    use crate::test_util::FakeText;
+    use crate::test_util::{FakeText, fixed};
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
     use std::time::Instant;
@@ -174,7 +184,7 @@ mod tests {
     }
 
     fn run_frame(engine: &mut Engine, spy: &Spy) {
-        let mut store = RefCell::from(Store::new());
+        let mut store = RefCell::from(Store::default());
         engine.begin_frame(store.get_mut());
         engine.paint_frame(
             spy,
@@ -228,7 +238,7 @@ mod tests {
         let (spy, _) = spy();
         let mut engine = Engine::default();
         engine.mouse.set_left(true, Instant::now());
-        let mut store = RefCell::from(Store::new());
+        let mut store = RefCell::from(Store::default());
 
         engine.begin_frame(store.get_mut());
         let first = engine.paint_frame(
@@ -261,7 +271,7 @@ mod tests {
 
     #[test]
     fn painting_writes_into_the_store_it_was_given() {
-        let mut store = RefCell::new(Store::new());
+        let mut store = RefCell::new(Store::default());
         let mut engine = Engine::default();
 
         engine.begin_frame(store.get_mut());
@@ -282,7 +292,7 @@ mod tests {
 
     #[test]
     fn interactions_of_widgets_that_left_the_tree_are_dropped() {
-        let store = RefCell::new(Store::new());
+        let store = RefCell::new(Store::default());
         let mut engine = Engine::default();
         let spy = |name| IdSpy {
             explicit: Some(Id::new(name)),
@@ -313,7 +323,7 @@ mod tests {
     #[test]
     fn an_explicit_id_replaces_the_positional_one() {
         let seen = Rc::new(Cell::new(None));
-        let store = RefCell::new(Store::new());
+        let store = RefCell::new(Store::default());
         let mut engine = Engine::default();
 
         let plain = IdSpy {
@@ -355,7 +365,7 @@ mod tests {
 
     #[test]
     fn one_warm_up_frame_makes_explicit_ids_readable_before_the_first_update() {
-        let store = RefCell::new(Store::new());
+        let store = RefCell::new(Store::default());
         let mut engine = Engine::default();
         let named = IdSpy {
             explicit: Some(Id::new("x")),
@@ -380,6 +390,42 @@ mod tests {
                 .borrow_mut()
                 .get::<Interaction>(Id::new("x"))
                 .is_some()
+        );
+    }
+
+    fn frame_with(engine: &mut Engine, store: &RefCell<Store>, root: &dyn Widget) {
+        engine.begin_frame(&mut store.borrow_mut());
+        engine.paint_frame(
+            root,
+            store,
+            WINDOW,
+            &mut FakeText::new(),
+            FrameInfo {
+                dt: 0.016,
+                scale_factor: 1.0,
+                theme: Theme::default(),
+            },
+        );
+    }
+
+    #[test]
+    fn a_hidden_widget_keeps_a_default_interaction_instead_of_its_last_one() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        engine.mouse.move_to(Point { x: 10.0, y: 10.0 });
+        let shown = fixed(50.0, 50.0).id("x");
+        let hidden = fixed(50.0, 50.0).id("x").visible(false);
+
+        frame_with(&mut engine, &store, &shown);
+        frame_with(&mut engine, &store, &shown);
+        let hovered = *store.borrow_mut().get::<Interaction>(Id::new("x")).unwrap();
+        assert!(hovered.hovered());
+
+        frame_with(&mut engine, &store, &hidden);
+        frame_with(&mut engine, &store, &hidden);
+        assert_eq!(
+            store.borrow_mut().get::<Interaction>(Id::new("x")),
+            Some(&mut Interaction::default())
         );
     }
 }

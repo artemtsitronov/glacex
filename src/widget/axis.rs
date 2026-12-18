@@ -1,74 +1,85 @@
-use crate::layout::{Align, Justify};
-use crate::layout::{FlexItem, align, distribute, justify};
 use crate::geometry::{Constraints, Point, Rect, Size};
+use crate::layout::{
+    Align, Edges, FlexItem, Justify, LayoutProps, Length, align, distribute, justify,
+};
+use crate::widget::placement::{constraints_inside, measure_child, rect_in_slot, size_around};
 use crate::widget::{LayoutContext, Widget};
 
+pub(crate) struct Flex {
+    pub(crate) axis: Axis,
+    pub(crate) gap: f32,
+    pub(crate) align: Align,
+    pub(crate) justify: Justify,
+    pub(crate) padding: Edges,
+}
+
 pub(crate) fn measure_flex(
-    axis: Axis,
+    flex: &Flex,
     children: &[Box<dyn Widget>],
-    gap: f32,
-    cx: &mut LayoutContext,
+    context: &mut LayoutContext,
     constraints: Constraints,
 ) -> Size {
-    let child_constraints = Constraints::loose(constraints.max);
+    let content = constraints_inside(constraints, flex.padding);
+    let child_constraints =
+        Constraints::loose(flex.axis.size(f32::INFINITY, flex.axis.cross(content.max)));
     let sizes: Vec<Size> = children
         .iter()
-        .map(|c| c.measure(cx, child_constraints))
+        .map(|child| measure_child(child.as_ref(), context, child_constraints))
         .collect();
-    let gaps = children.len().saturating_sub(1) as f32 * gap;
+    let gaps = children.len().saturating_sub(1) as f32 * flex.gap;
 
-    let main = sizes.iter().map(|size| axis.main(*size)).sum::<f32>() + gaps;
+    let main = sizes.iter().map(|size| flex.axis.main(*size)).sum::<f32>() + gaps;
     let cross = sizes
         .iter()
-        .map(|size| axis.cross(*size))
+        .map(|size| flex.axis.cross(*size))
         .fold(0.0, f32::max);
 
-    constraints.constrain(axis.size(main, cross))
+    constraints.constrain(size_around(flex.axis.size(main, cross), flex.padding))
 }
 
 pub(crate) fn arrange_flex(
-    axis: Axis,
+    flex: &Flex,
     children: &[Box<dyn Widget>],
-    gap: f32,
-    cross_align: Align,
-    main_justify: Justify,
-    cx: &mut LayoutContext,
+    context: &mut LayoutContext,
     rect: Rect,
 ) -> Vec<Rect> {
-    let child_constraints = Constraints::loose(rect.size);
-    let natural: Vec<Size> = children
+    let content = rect.inset(flex.padding);
+    let child_constraints = Constraints::loose(content.size);
+    let outer: Vec<Size> = children
         .iter()
-        .map(|c| c.measure(cx, child_constraints))
+        .map(|child| measure_child(child.as_ref(), context, child_constraints))
         .collect();
 
     let items: Vec<FlexItem> = children
         .iter()
-        .zip(&natural)
+        .zip(&outer)
         .map(|(child, size)| FlexItem {
-            size: axis.main(*size),
-            flex: child.layout_props().flex,
+            size: flex.axis.main(*size),
+            flex: flex.axis.share(&child.layout_props()),
         })
         .collect();
 
-    let main_available = axis.main(rect.size);
-    let cross_available = axis.cross(rect.size);
+    let main_available = flex.axis.main(content.size);
+    let cross_available = flex.axis.cross(content.size);
 
-    let mains = distribute(&items, main_available, gap);
-    let offsets = justify(&mains, main_available, gap, main_justify);
+    let mains = distribute(&items, main_available, flex.gap);
+    let offsets = justify(&mains, main_available, flex.gap, flex.justify);
 
-    natural
+    children
         .iter()
+        .zip(&outer)
         .zip(mains.iter().zip(&offsets))
-        .map(|(size, (&main, &offset))| {
-            let (cross_offset, cross) = align(axis.cross(*size), cross_available, cross_align);
-            let at = axis.point(offset, cross_offset);
-            Rect {
+        .map(|((child, size), (&main, &offset))| {
+            let (cross_offset, cross) = align(flex.axis.cross(*size), cross_available, flex.align);
+            let position = flex.axis.point(offset, cross_offset);
+            let slot = Rect {
                 origin: Point {
-                    x: rect.origin.x + at.x,
-                    y: rect.origin.y + at.y,
+                    x: content.origin.x + position.x,
+                    y: content.origin.y + position.y,
                 },
-                size: axis.size(main, cross),
-            }
+                size: flex.axis.size(main, cross),
+            };
+            rect_in_slot(child.as_ref(), slot)
         })
         .collect()
 }
@@ -80,7 +91,6 @@ pub(crate) enum Axis {
 }
 
 impl Axis {
-    /// Size along main axis
     pub(crate) fn main(self, size: Size) -> f32 {
         match self {
             Axis::Horizontal => size.width,
@@ -88,7 +98,6 @@ impl Axis {
         }
     }
 
-    /// Size along cross axis
     pub(crate) fn cross(self, size: Size) -> f32 {
         match self {
             Axis::Horizontal => size.height,
@@ -96,7 +105,6 @@ impl Axis {
         }
     }
 
-    /// Size from main and cross axis
     pub(crate) fn size(self, main: f32, cross: f32) -> Size {
         match self {
             Axis::Horizontal => Size {
@@ -110,11 +118,165 @@ impl Axis {
         }
     }
 
-    /// Point from main and cross axis
     pub(crate) fn point(self, main: f32, cross: f32) -> Point {
         match self {
             Axis::Horizontal => Point { x: main, y: cross },
             Axis::Vertical => Point { x: cross, y: main },
         }
+    }
+
+    fn main_length(self, layout: &LayoutProps) -> Length {
+        match self {
+            Axis::Horizontal => layout.width,
+            Axis::Vertical => layout.height,
+        }
+    }
+
+    fn share(self, layout: &LayoutProps) -> f32 {
+        if layout.flex > 0.0 {
+            layout.flex
+        } else if self.main_length(layout) == Length::Fill {
+            1.0
+        } else {
+            0.0
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Theme;
+    use crate::test_util::{FakeText, fixed, rect};
+
+    fn column(gap: f32, align: Align, padding: Edges) -> Flex {
+        Flex {
+            axis: Axis::Vertical,
+            gap,
+            align,
+            justify: Justify::Start,
+            padding,
+        }
+    }
+
+    fn arrange(flex: &Flex, children: Vec<Box<dyn Widget>>, rect: Rect) -> Vec<Rect> {
+        arrange_flex(
+            flex,
+            &children,
+            &mut LayoutContext::new(&mut FakeText::new(), Theme::default()),
+            rect,
+        )
+    }
+
+    fn measure(flex: &Flex, children: Vec<Box<dyn Widget>>, constraints: Constraints) -> Size {
+        measure_flex(
+            flex,
+            &children,
+            &mut LayoutContext::new(&mut FakeText::new(), Theme::default()),
+            constraints,
+        )
+    }
+
+    fn edges(top: f32, right: f32, bottom: f32, left: f32) -> Edges {
+        Edges {
+            top,
+            right,
+            bottom,
+            left,
+        }
+    }
+
+    #[test]
+    fn padding_grows_the_container_and_insets_the_children() {
+        let flex = column(0.0, Align::Start, edges(1.0, 2.0, 3.0, 4.0));
+        let size = measure(
+            &flex,
+            vec![Box::new(fixed(40.0, 20.0))],
+            Constraints::loose(Size {
+                width: 500.0,
+                height: 500.0,
+            }),
+        );
+        assert_eq!(
+            size,
+            Size {
+                width: 46.0,
+                height: 24.0
+            }
+        );
+
+        let rects = arrange(
+            &flex,
+            vec![Box::new(fixed(40.0, 20.0))],
+            rect(0.0, 0.0, 100.0, 100.0),
+        );
+        assert_eq!(rects, vec![rect(4.0, 1.0, 40.0, 20.0)]);
+    }
+
+    #[test]
+    fn a_child_margin_takes_space_and_sits_outside_its_rect() {
+        let flex = column(10.0, Align::Start, Edges::default());
+        let rects = arrange(
+            &flex,
+            vec![
+                Box::new(fixed(40.0, 20.0).margin(5u32)),
+                Box::new(fixed(40.0, 20.0)),
+            ],
+            rect(0.0, 0.0, 100.0, 200.0),
+        );
+        assert_eq!(
+            rects,
+            vec![rect(5.0, 5.0, 40.0, 20.0), rect(0.0, 40.0, 40.0, 20.0)]
+        );
+    }
+
+    #[test]
+    fn fill_on_the_main_axis_shares_the_leftover_like_flex_one() {
+        let flex = column(10.0, Align::Start, Edges::default());
+        let rects = arrange(
+            &flex,
+            vec![
+                Box::new(fixed(30.0, 20.0)),
+                Box::new(fixed(30.0, 5.0).height(Length::FILL)),
+                Box::new(fixed(30.0, 0.0).flex(3.0)),
+            ],
+            rect(0.0, 0.0, 100.0, 200.0),
+        );
+        assert_eq!(
+            rects,
+            vec![
+                rect(0.0, 0.0, 30.0, 20.0),
+                rect(0.0, 30.0, 30.0, 40.0),
+                rect(0.0, 80.0, 30.0, 120.0),
+            ]
+        );
+    }
+
+    #[test]
+    fn fill_on_the_cross_axis_stretches() {
+        let flex = column(0.0, Align::Center, Edges::default());
+        let rects = arrange(
+            &flex,
+            vec![Box::new(fixed(30.0, 20.0).width(Length::FILL))],
+            rect(0.0, 0.0, 100.0, 200.0),
+        );
+        assert_eq!(rects, vec![rect(0.0, 0.0, 100.0, 20.0)]);
+    }
+
+    #[test]
+    fn a_hidden_child_keeps_its_space_and_its_gap() {
+        let flex = column(10.0, Align::Start, Edges::default());
+        let rects = arrange(
+            &flex,
+            vec![
+                Box::new(fixed(30.0, 20.0).visible(false)),
+                Box::new(fixed(30.0, 20.0)),
+            ],
+            rect(0.0, 0.0, 100.0, 200.0),
+        );
+        assert_eq!(
+            rects,
+            vec![rect(0.0, 0.0, 30.0, 20.0), rect(0.0, 30.0, 30.0, 20.0)]
+        );
     }
 }

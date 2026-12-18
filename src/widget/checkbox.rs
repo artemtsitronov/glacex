@@ -119,6 +119,12 @@ impl Checkbox {
     }
 }
 
+impl Default for Checkbox {
+    fn default() -> Self {
+        Checkbox::new()
+    }
+}
+
 impl Widget for Checkbox {
     fn measure(&self, cx: &mut LayoutContext, constraints: Constraints) -> Size {
         let m = cx.theme().metrics;

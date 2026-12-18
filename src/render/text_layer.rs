@@ -120,6 +120,7 @@ impl TextLayer {
         }
     }
 
+    #[expect(dead_code, reason = "custom fonts (ui.add_font) are not written yet")]
     pub(super) fn load_font_bytes(&mut self, data: Vec<u8>) -> Result<(), FontError> {
         let before = self.font_system.db().len();
         self.font_system.db_mut().load_font_data(data);

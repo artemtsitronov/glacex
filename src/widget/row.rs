@@ -1,9 +1,8 @@
-use super::axis::{Axis, arrange_flex, measure_flex};
-use crate::geometry::{Constraints, Rect, Size};
-use crate::layout::LayoutProps;
-use crate::layout::{Align, Justify};
-use crate::widget::{LayoutContext, PaintContext, Widget};
+use super::axis::{Axis, Flex, arrange_flex, measure_flex};
 use crate::advanced::Widget as WidgetDerive;
+use crate::geometry::{Constraints, Rect, Size};
+use crate::layout::{Align, Edges, Justify, LayoutProps};
+use crate::widget::{LayoutContext, PaintContext, Widget};
 use crate::{Id, Metrics};
 
 #[derive(WidgetDerive)]
@@ -30,13 +29,16 @@ impl Default for Row {
 }
 
 impl Row {
-    pub fn new() -> Row {
+    pub fn new() -> Self {
         Row::default()
     }
 
     pub fn children<W: Widget + 'static>(mut self, children: impl IntoIterator<Item = W>) -> Self {
-        self.children
-            .extend(children.into_iter().map(|c| Box::new(c) as Box<dyn Widget>));
+        self.children.extend(
+            children
+                .into_iter()
+                .map(|child| Box::new(child) as Box<dyn Widget>),
+        );
         self
     }
 
@@ -59,29 +61,31 @@ impl Row {
         self.justify = justify;
         self
     }
+
+    fn flex_spec(&self) -> Flex {
+        Flex {
+            axis: Axis::Horizontal,
+            gap: self.gap,
+            align: self.align,
+            justify: self.justify,
+            padding: self.layout.padding_or(Edges::default()),
+        }
+    }
 }
 
 impl Widget for Row {
-    fn measure(&self, cx: &mut LayoutContext, constraints: Constraints) -> Size {
-        measure_flex(Axis::Horizontal, &self.children, self.gap, cx, constraints)
+    fn measure(&self, context: &mut LayoutContext, constraints: Constraints) -> Size {
+        measure_flex(&self.flex_spec(), &self.children, context, constraints)
     }
 
-    fn paint(&self, _cx: &mut PaintContext<'_>, _rect: Rect) {}
+    fn paint(&self, _context: &mut PaintContext<'_>, _rect: Rect) {}
 
     fn children(&self) -> &[Box<dyn Widget>] {
         &self.children
     }
 
-    fn arrange(&self, cx: &mut LayoutContext, rect: Rect) -> Vec<Rect> {
-        arrange_flex(
-            Axis::Horizontal,
-            &self.children,
-            self.gap,
-            self.align,
-            self.justify,
-            cx,
-            rect,
-        )
+    fn arrange(&self, context: &mut LayoutContext, rect: Rect) -> Vec<Rect> {
+        arrange_flex(&self.flex_spec(), &self.children, context, rect)
     }
 }
 
@@ -89,14 +93,6 @@ impl Widget for Row {
 mod tests {
     use super::*;
     use crate::{Theme, test_util::*};
-
-    /// No width of its own, so any width it gets comes from flex.
-    fn flexible(height: f32, flex: f32) -> Fixed {
-        Fixed {
-            size: Size { width: 0.0, height },
-            flex,
-        }
-    }
 
     #[test]
     fn measure_is_summed_widths_by_tallest_child() {
@@ -112,8 +108,6 @@ mod tests {
                 height: 200.0,
             }),
         );
-
-        // width: 40 + 60 + one gap of 10 = 110. height: tallest child = 30.
         assert_eq!(size.width, 110.0);
         assert_eq!(size.height, 30.0);
     }
@@ -131,9 +125,6 @@ mod tests {
             &mut LayoutContext::new(&mut FakeText::new(), Theme::default()),
             rect(5.0, 5.0, 200.0, 100.0),
         );
-
-        // first:  x = 5, y = 5 + (100 - 20) / 2 = 45
-        // second: x = 5 + 40 + 10 = 55, y = 5 + (100 - 60) / 2 = 25
         assert_eq!(
             rects,
             vec![rect(5.0, 45.0, 40.0, 20.0), rect(55.0, 25.0, 30.0, 60.0)]
@@ -146,14 +137,12 @@ mod tests {
             .gap(10.0)
             .align(Align::Start)
             .child(fixed(20.0, 30.0))
-            .child(flexible(30.0, 1.0));
+            .child(fixed(0.0, 30.0).flex(1.0));
 
         let rects = row.arrange(
             &mut LayoutContext::new(&mut FakeText::new(), Theme::default()),
             rect(0.0, 0.0, 200.0, 100.0),
         );
-
-        // leftover = 200 - 20 - one gap of 10 = 170, starting at x = 20 + 10 = 30.
         assert_eq!(
             rects,
             vec![rect(0.0, 0.0, 20.0, 30.0), rect(30.0, 0.0, 170.0, 30.0)]

@@ -95,13 +95,6 @@ impl Painter {
         self.text.begin_frame();
     }
 
-    pub(crate) fn window_size(&self) -> [f32; 2] {
-        [
-            self.surface_config.width as f32 / self.scale_factor,
-            self.surface_config.height as f32 / self.scale_factor,
-        ]
-    }
-
     pub(crate) fn set_background(&mut self, color: Color) {
         self.background = wgpu::Color {
             r: color.r as f64,
@@ -111,41 +104,16 @@ impl Painter {
         };
     }
 
-    // loading and measuring
-
+    #[expect(dead_code, reason = "image fills cannot be loaded by apps yet")]
     pub(crate) fn load_image(&mut self, path: &str) -> Result<ImageHandle, image::ImageError> {
         self.shapes.load_image(&self.queue, path)
     }
 
+    #[expect(dead_code, reason = "custom fonts (ui.add_font) are not written yet")]
     pub(crate) fn load_font_bytes(&mut self, data: Vec<u8>) {
         self.text
             .load_font_bytes(data)
             .expect("failed to load font bytes")
-    }
-
-    // drawing
-
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn draw_shape(
-        &mut self,
-        shape: Shape,
-        border: Border,
-        blur_radius: f32,
-        sharp: f32,
-        clip: [f32; 4],
-        rotation: f32,
-    ) {
-        let instance = self.shapes.lower_shape(
-            &self.queue,
-            self.scale_factor,
-            shape,
-            border,
-            blur_radius,
-            sharp,
-            rotation,
-            1.0,
-        );
-        self.shapes.push(clip, instance);
     }
 
     #[allow(clippy::too_many_arguments)]

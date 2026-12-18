@@ -1,3 +1,4 @@
+use super::placement::{constraints_inside, measure_child, rect_in_slot, size_around};
 use super::{LayoutContext, PaintContext, Widget};
 use crate::Theme;
 use crate::advanced::{LayoutProps, Stateful, Style, StyleMask, Widget as WidgetDerive};
@@ -5,6 +6,7 @@ use crate::animation::{Fade, Motion};
 use crate::draw_queue::ShapeElement;
 use crate::geometry::{Constraints, MeasurablePath, Point, Rect, Size, snap_to_device_pixel};
 use crate::id::Id;
+use crate::layout::Edges;
 use crate::style::{Border, Fill, ShadowStyle, StateWeights};
 
 const MIN_PRESS_SECONDS: f32 = 0.08;
@@ -60,17 +62,27 @@ impl Button {
             children: vec![Box::new(content)],
         }
     }
+
+    fn resolved_padding(&self, theme: Theme) -> Edges {
+        self.layout.padding_or(Edges {
+            top: theme.metrics.control_pad_y,
+            right: theme.metrics.control_pad_x,
+            bottom: theme.metrics.control_pad_y,
+            left: theme.metrics.control_pad_x,
+        })
+    }
 }
 
 impl Widget for Button {
-    fn measure(&self, cx: &mut LayoutContext, constraints: Constraints) -> Size {
-        let m = cx.theme().metrics;
-
-        let content = self.children[0].measure(cx, constraints);
-        constraints.constrain(Size {
-            width: content.width + m.control_pad_x * 2.0,
-            height: content.height + m.control_pad_y * 2.0,
-        })
+    fn measure(&self, context: &mut LayoutContext, constraints: Constraints) -> Size {
+        let padding = self.resolved_padding(context.theme());
+        let available = constraints_inside(constraints, padding);
+        let content = measure_child(
+            self.children[0].as_ref(),
+            context,
+            Constraints::loose(available.max),
+        );
+        constraints.constrain(size_around(content, padding))
     }
 
     fn paint(&self, cx: &mut PaintContext<'_>, rect: Rect) {
@@ -130,18 +142,60 @@ impl Widget for Button {
         cx.draw_shape(shape);
     }
 
-    fn arrange(&self, cx: &mut LayoutContext<'_>, rect: Rect) -> Vec<Rect> {
-        let content = self.children[0].measure(cx, Constraints::loose(rect.size));
-        vec![Rect {
+    fn arrange(&self, context: &mut LayoutContext<'_>, rect: Rect) -> Vec<Rect> {
+        let area = rect.inset(self.resolved_padding(context.theme()));
+        let content = self.children[0].as_ref();
+        let outer = measure_child(content, context, Constraints::loose(area.size));
+        let slot = Rect {
             origin: Point {
-                x: rect.origin.x + (rect.size.width - content.width) / 2.0,
-                y: rect.origin.y + (rect.size.height - content.height) / 2.0,
+                x: area.origin.x + (area.size.width - outer.width) / 2.0,
+                y: area.origin.y + (area.size.height - outer.height) / 2.0,
             },
-            size: content,
-        }]
+            size: outer,
+        };
+        vec![rect_in_slot(content, slot)]
     }
 
     fn children(&self) -> &[Box<dyn Widget>] {
         &self.children
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_util::{FakeText, fixed};
+
+    fn measure(button: &Button) -> Size {
+        button.measure(
+            &mut LayoutContext::new(&mut FakeText::new(), Theme::default()),
+            Constraints::loose(Size {
+                width: 500.0,
+                height: 500.0,
+            }),
+        )
+    }
+
+    #[test]
+    fn the_default_padding_comes_from_the_theme() {
+        let metrics = Theme::default().metrics;
+        assert_eq!(
+            measure(&Button::new(fixed(40.0, 20.0))),
+            Size {
+                width: 40.0 + metrics.control_pad_x * 2.0,
+                height: 20.0 + metrics.control_pad_y * 2.0,
+            }
+        );
+    }
+
+    #[test]
+    fn an_explicit_padding_replaces_the_default() {
+        assert_eq!(
+            measure(&Button::new(fixed(40.0, 20.0)).padding(5u32)),
+            Size {
+                width: 50.0,
+                height: 30.0
+            }
+        );
     }
 }
