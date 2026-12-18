@@ -8,6 +8,7 @@ pub struct GradientStop {
 }
 
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub enum GradientKind {
     Linear { angle: Angle },
     Radial { center: Point, radius: f32 },
@@ -62,6 +63,7 @@ impl ImageHandle {
 }
 
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub enum Fill {
     Solid(Color),
     Gradient(Gradient),

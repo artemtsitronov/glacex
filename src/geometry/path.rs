@@ -3,16 +3,26 @@ use crate::style::Fill;
 use kurbo::{BezPath, Ellipse, Point as KurboPoint, RoundedRect, Shape as KurboShape};
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum MeasurablePath {
+pub struct MeasurablePath {
+    shape: PathShape,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum PathShape {
     Rect(RoundedRect),
     Ellipse(Ellipse),
+    #[expect(dead_code, reason = "free paths are not exposed in 0.3.0 yet")]
     Free(BezPath),
-    Open { centerline: BezPath, thickness: f32 },
+    #[expect(dead_code, reason = "open stroked paths are not exposed in 0.3.0 yet")]
+    Open {
+        centerline: BezPath,
+        thickness: f32,
+    },
 }
 
 impl MeasurablePath {
     pub fn rect(rect: Rect, radii: [f32; 4]) -> Self {
-        Self::Rect(RoundedRect::from_origin_size(
+        Self::from_shape(PathShape::Rect(RoundedRect::from_origin_size(
             (rect.origin.x as f64, rect.origin.y as f64),
             (rect.size.width as f64, rect.size.height as f64),
             (
@@ -21,7 +31,7 @@ impl MeasurablePath {
                 radii[2] as f64,
                 radii[3] as f64,
             ),
-        ))
+        )))
     }
 
     pub fn ellipse(bounds: Rect, rotation: Angle) -> Self {
@@ -33,16 +43,28 @@ impl MeasurablePath {
             bounds.origin.x as f64 + radii.0,
             bounds.origin.y as f64 + radii.1,
         );
-        Self::Ellipse(Ellipse::new(center, radii, rotation.in_radians() as f64))
+        Self::from_shape(PathShape::Ellipse(Ellipse::new(
+            center,
+            radii,
+            rotation.in_radians() as f64,
+        )))
+    }
+
+    fn from_shape(shape: PathShape) -> Self {
+        MeasurablePath { shape }
+    }
+
+    pub(crate) fn shape(&self) -> &PathShape {
+        &self.shape
     }
 
     pub fn contains(&self, point: Point) -> bool {
         let kurbo_point = KurboPoint::new(point.x as f64, point.y as f64);
-        match self {
-            Self::Rect(rect) => rect.contains(kurbo_point),
-            Self::Ellipse(ellipse) => ellipse.contains(kurbo_point),
-            Self::Free(bez_path) => bez_path.contains(kurbo_point),
-            Self::Open { .. } => false,
+        match &self.shape {
+            PathShape::Rect(rect) => rect.contains(kurbo_point),
+            PathShape::Ellipse(ellipse) => ellipse.contains(kurbo_point),
+            PathShape::Free(bez_path) => bez_path.contains(kurbo_point),
+            PathShape::Open { .. } => false,
         }
     }
 }

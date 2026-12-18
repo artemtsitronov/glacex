@@ -2,6 +2,7 @@ use crate::style::Color;
 use glyphon::{Family, Weight};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum FontFamily {
     Default,
     Mono,
@@ -19,6 +20,7 @@ impl FontFamily {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+#[non_exhaustive]
 pub enum FontWeight {
     #[default]
     Regular,

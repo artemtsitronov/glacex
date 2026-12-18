@@ -18,7 +18,7 @@ use super::image_atlas::ImageAtlas;
 use super::path_sdf_atlas::PathSdfAtlas;
 use super::shapes::{QUAD_VERTICES, QuadVertex, ShapeInstance};
 use super::tessellate::{FLATTEN_TOLERANCE, flatten_polyline};
-use crate::geometry::{MeasurablePath, Shape};
+use crate::geometry::{PathShape, Shape};
 use crate::style::{Border, Color, Fill, GradientHandle, GradientKind, ImageHandle};
 
 fn hash_bezpath(path: &BezPath) -> u64 {
@@ -343,12 +343,12 @@ impl ShapePass {
             0.0
         };
 
-        let path_sdf_handle = match &shape.path {
-            MeasurablePath::Free(bez_path) => {
+        let path_sdf_handle = match shape.path.shape() {
+            PathShape::Free(bez_path) => {
                 let key = hash_bezpath(bez_path);
                 Some(self.path_sdf_atlas.bake_cached(queue, bez_path, key, scale))
             }
-            MeasurablePath::Open {
+            PathShape::Open {
                 centerline,
                 thickness,
             } => {
@@ -364,8 +364,8 @@ impl ShapePass {
             }
             _ => None,
         };
-        let (shape_kind, position, size, corner_radius, extra_rotation) = match &shape.path {
-            MeasurablePath::Rect(rounded_rect) => {
+        let (shape_kind, position, size, corner_radius, extra_rotation) = match shape.path.shape() {
+            PathShape::Rect(rounded_rect) => {
                 let rect = rounded_rect.rect();
                 let radii = rounded_rect.radii();
                 (
@@ -381,7 +381,7 @@ impl ShapePass {
                     0.0,
                 )
             }
-            MeasurablePath::Ellipse(ellipse) => {
+            PathShape::Ellipse(ellipse) => {
                 let (radii, ellipse_rotation) = ellipse.radii_and_rotation();
                 let center = ellipse.center();
                 (
@@ -392,7 +392,7 @@ impl ShapePass {
                     ellipse_rotation as f32,
                 )
             }
-            MeasurablePath::Free(_) | MeasurablePath::Open { .. } => {
+            PathShape::Free(_) | PathShape::Open { .. } => {
                 let handle = path_sdf_handle.unwrap();
                 (2.0, handle.origin, handle.size, [0.0; 4], 0.0)
             }

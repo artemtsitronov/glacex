@@ -1,0 +1,34 @@
+error[E0433]: cannot find `kurbo` in `glacex`
+ --> tests/ui/measurable_path_hides_kurbo.rs:8:27
+  |
+8 |     let _: Option<glacex::kurbo::BezPath> = None;
+  |                           ^^^^^ could not find `kurbo` in `glacex`
+
+error[E0599]: no associated function or constant named `Rect` found for struct `MeasurablePath` in the current scope
+ --> tests/ui/measurable_path_hides_kurbo.rs:5:28
+  |
+5 |     if let MeasurablePath::Rect(_) = path {}
+  |                            ^^^^ associated function or constant not found in `MeasurablePath`
+  |
+help: there is an associated function `rect` with a similar name
+ --> src/geometry/path.rs
+  |
+  |     pub fn rect(rect: Rect, radii: [f32; 4]) -> Self {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0616]: field `shape` of struct `MeasurablePath` is private
+ --> tests/ui/measurable_path_hides_kurbo.rs:6:18
+  |
+6 |     let _ = path.shape;
+  |                  ^^^^^ private field
+
+error[E0624]: method `shape` is private
+ --> tests/ui/measurable_path_hides_kurbo.rs:7:18
+  |
+7 |     let _ = path.shape();
+  |                  ^^^^^ private method
+  |
+ ::: src/geometry/path.rs
+  |
+  |     pub(crate) fn shape(&self) -> &PathShape {
+  |     ---------------------------------------- private method defined here
