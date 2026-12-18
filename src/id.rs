@@ -78,6 +78,21 @@ macro_rules! integer_into_id {
 
 integer_into_id!(i32, i64, u32, u64, usize);
 
+macro_rules! tuple_into_id {
+    ($($part:ident: $index:tt),+) => {
+        impl<$($part: IntoId),+> IntoId for ($($part,)+) {
+            fn into_id(self) -> Id {
+                let mut hash = FNV_OFFSET_BASIS;
+                $(hash = fnv1a_from(hash, &self.$index.into_id().hash.to_le_bytes());)+
+                Id::from_hash(hash)
+            }
+        }
+    };
+}
+
+tuple_into_id!(First: 0, Second: 1);
+tuple_into_id!(First: 0, Second: 1, Third: 2);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,5 +145,22 @@ mod tests {
         assert_eq!(7_u32.into_id(), 7_i64.into_id());
         assert_ne!(7.into_id(), 8.into_id());
         assert_ne!((-1).into_id(), u64::MAX.into_id());
+    }
+
+    #[test]
+    fn tuple_parts_count_in_order() {
+        assert_ne!(("a", 1).into_id(), (1, "a").into_id());
+        assert_ne!(("a", 1, 2).into_id(), ("a", 2, 1).into_id());
+    }
+
+    #[test]
+    fn tuples_with_different_parts_differ() {
+        assert_ne!(("row", 7).into_id(), ("row", 8).into_id());
+        assert_eq!(("row", 7).into_id(), ("row", 7_usize).into_id());
+    }
+
+    #[test]
+    fn tuple_parts_do_not_run_into_each_other() {
+        assert_ne!(("ab", "").into_id(), ("a", "b").into_id());
     }
 }
