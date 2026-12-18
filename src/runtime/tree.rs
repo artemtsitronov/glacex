@@ -72,6 +72,7 @@ fn keep_hidden_subtree(widget: &dyn Widget, id: Id, paint_context: &mut PaintCon
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Theme;
     use crate::advanced::Capabilities;
     use crate::draw_queue::{DrawElement, DrawQueue};
     use crate::geometry::{Constraints, Size};
@@ -80,8 +81,8 @@ mod tests {
     use crate::store::Store;
     use crate::test_util::{FakeText, rect};
     use crate::widget::Column;
+    use crate::widget::FrameInfo;
     use crate::widget::Row;
-    use crate::{FrameInfo, Theme};
     use std::cell::RefCell;
     use std::rc::Rc;
 

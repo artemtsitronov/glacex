@@ -3,11 +3,11 @@ use crate::style::{Border, Fill};
 use crate::text::TextStyle;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Layer(pub i16);
+pub(crate) struct Layer(pub(crate) i16);
 
 impl Layer {
-    pub const BASE: Layer = Layer(0);
-    pub const OVERLAY: Layer = Layer(100);
+    pub(crate) const BASE: Layer = Layer(0);
+    pub(crate) const OVERLAY: Layer = Layer(100);
 }
 
 #[derive(Debug, Clone)]
@@ -46,26 +46,26 @@ pub struct TextElement {
 }
 
 #[derive(Debug, Clone)]
-pub enum DrawElement {
+pub(crate) enum DrawElement {
     Shape(ShapeElement),
     Text(TextElement),
 }
 
 #[derive(Debug, Default)]
-pub struct DrawQueue {
+pub(crate) struct DrawQueue {
     elements: Vec<(Layer, DrawElement)>,
 }
 
 impl DrawQueue {
-    pub fn push(&mut self, layer: Layer, element: DrawElement) {
+    pub(crate) fn push(&mut self, layer: Layer, element: DrawElement) {
         self.elements.push((layer, element));
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = &(Layer, DrawElement)> {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &(Layer, DrawElement)> {
         self.elements.iter()
     }
 
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.elements.clear();
     }
 }

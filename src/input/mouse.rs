@@ -5,14 +5,14 @@ const DOUBLE_CLICK_TIME: Duration = Duration::from_millis(400);
 const DOUBLE_CLICK_DISTANCE: f32 = 5.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MouseButton {
+pub(crate) enum MouseButton {
     Left,
     Middle,
     Right,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum MouseEvent {
+pub(crate) enum MouseEvent {
     Pressed {
         button: MouseButton,
         position: Point,
@@ -25,8 +25,8 @@ pub enum MouseEvent {
 }
 
 #[derive(Default)]
-pub struct Mouse {
-    pub position: Point,
+pub(crate) struct Mouse {
+    position: Point,
     held: [bool; 3], // Indexed by MouseButton: Left, Middle, Right
     click_count: u32,
     last_press: Option<(Instant, Point)>,
@@ -35,11 +35,15 @@ pub struct Mouse {
 }
 
 impl Mouse {
-    pub fn move_to(&mut self, position: Point) {
+    pub(crate) fn move_to(&mut self, position: Point) {
         self.position = position;
     }
 
-    pub fn is_held(&self, button: MouseButton) -> bool {
+    pub(crate) fn position(&self) -> Point {
+        self.position
+    }
+
+    pub(crate) fn is_held(&self, button: MouseButton) -> bool {
         self.held[button as usize]
     }
 
@@ -58,7 +62,7 @@ impl Mouse {
     }
 
     /// Window layer calls this on button events (left). Also responsible for click_count
-    pub fn set_left(&mut self, held: bool, now: Instant) {
+    pub(crate) fn set_left(&mut self, held: bool, now: Instant) {
         if held && !self.is_held(MouseButton::Left) {
             let is_repeat = match self.last_press {
                 Some((last_time, last_position)) => {
@@ -76,22 +80,22 @@ impl Mouse {
     }
 
     /// Window layer calls this on button events (middle)
-    pub fn set_middle(&mut self, held: bool) {
+    pub(crate) fn set_middle(&mut self, held: bool) {
         self.set_button(MouseButton::Middle, held, 1);
     }
 
     /// Window layer calls this on button events (right)
-    pub fn set_right(&mut self, held: bool) {
+    pub(crate) fn set_right(&mut self, held: bool) {
         self.set_button(MouseButton::Right, held, 1);
     }
 
     /// Clears the event list, held state stays.
-    pub fn end_frame(&mut self) {
+    pub(crate) fn end_frame(&mut self) {
         self.events.clear();
         self.wheel = Point::default();
     }
 
-    pub fn events(&self) -> &[MouseEvent] {
+    pub(crate) fn events(&self) -> &[MouseEvent] {
         &self.events
     }
 

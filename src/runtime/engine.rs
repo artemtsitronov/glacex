@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use super::tree::paint_tree;
+use crate::Interaction;
 use crate::draw_queue::DrawQueue;
 use crate::geometry::{Point, Rect, Size};
 use crate::id::Id;
@@ -11,8 +12,7 @@ use crate::input::Mouse;
 use crate::input::Pointer;
 use crate::store::Store;
 use crate::text::TextMeasurer;
-use crate::widget::{LayoutContext, PaintContext, Widget, root_rect};
-use crate::{FrameInfo, Interaction};
+use crate::widget::{FrameInfo, LayoutContext, PaintContext, Widget, root_rect};
 
 const ROOT: Id = Id::new("root");
 

@@ -1,13 +1,13 @@
 use super::placement::{constraints_inside, measure_child, rect_in_slot, size_around};
 use super::{LayoutContext, PaintContext, Widget};
 use crate::Theme;
-use crate::advanced::{LayoutProps, Stateful, Style, StyleMask, Widget as WidgetDerive};
+use crate::advanced::{LayoutProps, Style, StyleMask, Widget as WidgetDerive};
 use crate::animation::{Fade, Motion};
 use crate::draw_queue::ShapeElement;
 use crate::geometry::{Constraints, MeasurablePath, Point, Rect, Size, snap_to_device_pixel};
 use crate::id::Id;
 use crate::layout::Edges;
-use crate::style::{Border, Fill, ShadowStyle, StateWeights};
+use crate::style::{Border, Fill, ShadowStyle, StateWeights, Stateful};
 
 const MIN_PRESS_SECONDS: f32 = 0.08;
 

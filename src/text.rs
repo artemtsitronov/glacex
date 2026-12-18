@@ -9,7 +9,7 @@ pub enum FontFamily {
 }
 
 impl FontFamily {
-    pub fn to_glyphon(self) -> Family<'static> {
+    pub(crate) fn to_glyphon(self) -> Family<'static> {
         match self {
             FontFamily::Default => Family::Name("Geist"),
             FontFamily::Mono => Family::Name("Geist Mono"),
@@ -28,7 +28,7 @@ pub enum FontWeight {
 }
 
 impl FontWeight {
-    pub fn to_glyphon(self) -> Weight {
+    pub(crate) fn to_glyphon(self) -> Weight {
         match self {
             FontWeight::Regular => Weight::NORMAL,
             FontWeight::Medium => Weight::MEDIUM,
@@ -98,7 +98,7 @@ impl Default for TextStyle {
 }
 
 #[derive(Debug)]
-pub enum FontError {
+pub(crate) enum FontError {
     #[expect(dead_code, reason = "custom fonts (ui.add_font) are not written yet")]
     Io(std::io::Error),
     Invalid,

@@ -40,7 +40,7 @@ impl Fade {
     expect(dead_code, reason = "used by widgets that are not ported to 0.3.0 yet")
 )]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Ease {
+pub(crate) enum Ease {
     Linear,
     OutQuad,
     InOutQuad,
@@ -57,7 +57,7 @@ pub enum Ease {
 )]
 impl Ease {
     #[inline]
-    pub fn sample(self, t: f32) -> f32 {
+    pub(crate) fn sample(self, t: f32) -> f32 {
         let t = t.clamp(0.0, 1.0);
         match self {
             Ease::Linear => t,
@@ -94,24 +94,24 @@ impl Ease {
     }
 }
 
-pub struct Motion;
+pub(crate) struct Motion;
 
 impl Motion {
     #[expect(dead_code, reason = "used by widgets that are not ported to 0.3.0 yet")]
-    pub const MICRO: f32 = 0.016;
+    pub(crate) const MICRO: f32 = 0.016;
     #[expect(dead_code, reason = "used by widgets that are not ported to 0.3.0 yet")]
-    pub const INSTANT: f32 = 0.030;
-    pub const SNAPPY: f32 = 0.045;
+    pub(crate) const INSTANT: f32 = 0.030;
+    pub(crate) const SNAPPY: f32 = 0.045;
     #[expect(dead_code, reason = "used by widgets that are not ported to 0.3.0 yet")]
-    pub const FLUID: f32 = 0.060;
+    pub(crate) const FLUID: f32 = 0.060;
     #[expect(dead_code, reason = "used by widgets that are not ported to 0.3.0 yet")]
-    pub const GENTLE: f32 = 0.090;
+    pub(crate) const GENTLE: f32 = 0.090;
 
     #[cfg_attr(
         not(test),
         expect(dead_code, reason = "used by widgets that are not ported to 0.3.0 yet")
     )]
-    pub fn standard_spring() -> Spring {
+    pub(crate) fn standard_spring() -> Spring {
         Spring {
             stiffness: 400.0,
             damping: 25.0,
@@ -120,7 +120,7 @@ impl Motion {
     }
 
     #[expect(dead_code, reason = "used by widgets that are not ported to 0.3.0 yet")]
-    pub fn snappy_spring() -> Spring {
+    pub(crate) fn snappy_spring() -> Spring {
         Spring {
             stiffness: 450.0,
             damping: 32.0,
@@ -129,7 +129,7 @@ impl Motion {
     }
 
     #[expect(dead_code, reason = "used by widgets that are not ported to 0.3.0 yet")]
-    pub fn fluid_spring() -> Spring {
+    pub(crate) fn fluid_spring() -> Spring {
         Spring {
             stiffness: 300.0,
             damping: 26.0,
@@ -140,7 +140,7 @@ impl Motion {
 
 // exponential decay keeps this frame rate independent regardless of dt
 #[inline]
-pub fn animate_towards(current: f32, target: f32, dt: f32, half_life: f32) -> f32 {
+pub(crate) fn animate_towards(current: f32, target: f32, dt: f32, half_life: f32) -> f32 {
     if (current - target).abs() < 1e-4 {
         return target;
     }
@@ -150,7 +150,7 @@ pub fn animate_towards(current: f32, target: f32, dt: f32, half_life: f32) -> f3
 
 #[expect(dead_code, reason = "used by widgets that are not ported to 0.3.0 yet")]
 #[inline]
-pub fn lerp(a: f32, b: f32, t: f32) -> f32 {
+pub(crate) fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
@@ -159,12 +159,12 @@ pub fn lerp(a: f32, b: f32, t: f32) -> f32 {
     expect(dead_code, reason = "used by widgets that are not ported to 0.3.0 yet")
 )]
 #[derive(Debug, Clone, Copy)]
-pub struct Spring {
-    pub value: f32,
-    pub velocity: f32,
-    pub target: f32,
-    pub stiffness: f32,
-    pub damping: f32,
+pub(crate) struct Spring {
+    pub(crate) value: f32,
+    pub(crate) velocity: f32,
+    pub(crate) target: f32,
+    pub(crate) stiffness: f32,
+    pub(crate) damping: f32,
 }
 
 impl Default for Spring {
@@ -184,7 +184,7 @@ impl Default for Spring {
     expect(dead_code, reason = "used by widgets that are not ported to 0.3.0 yet")
 )]
 impl Spring {
-    pub fn new(initial: f32) -> Self {
+    pub(crate) fn new(initial: f32) -> Self {
         Spring {
             value: initial,
             target: initial,
@@ -193,7 +193,7 @@ impl Spring {
     }
 
     #[expect(dead_code, reason = "used by widgets that are not ported to 0.3.0 yet")]
-    pub fn with_physics(initial: f32, stiffness: f32, damping: f32) -> Self {
+    pub(crate) fn with_physics(initial: f32, stiffness: f32, damping: f32) -> Self {
         Spring {
             value: initial,
             target: initial,
@@ -203,11 +203,11 @@ impl Spring {
         }
     }
 
-    pub fn set_target(&mut self, target: f32) {
+    pub(crate) fn set_target(&mut self, target: f32) {
         self.target = target;
     }
 
-    pub fn update(&mut self, dt: f32) {
+    pub(crate) fn update(&mut self, dt: f32) {
         let dt = dt.min(0.05); // clamp avoids blowup after a stall
         let displacement = self.value - self.target;
         let spring_force = -self.stiffness * displacement;
@@ -224,7 +224,7 @@ impl Spring {
     }
 
     #[inline]
-    pub fn is_settled(&self) -> bool {
+    pub(crate) fn is_settled(&self) -> bool {
         (self.value - self.target).abs() < 0.0005 && self.velocity.abs() < 0.0005
     }
 }

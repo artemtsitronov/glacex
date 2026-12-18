@@ -22,15 +22,17 @@ mod widget;
 #[cfg(test)]
 mod test_util;
 
-pub use error::*;
-pub use geometry::*;
-pub use id::*;
-pub use input::*;
-pub use layout::*;
-pub use theme::*;
-pub use ui::*;
-pub use widget::*;
-
-// temp for example
-pub use draw_queue::ShapeElement;
-pub use style::{Color, Fill};
+pub use error::Error;
+pub use geometry::Point;
+pub use id::{Id, IntoId};
+pub use input::Interaction;
+pub use layout::{Align, Edges, IntoEdges, IntoPixels, Justify, Length};
+pub use style::{
+    Border, Color, Fill, Gradient, GradientKind, GradientStop, ImageHandle, ShadowStyle, Stateful,
+};
+pub use text::{FontFamily, FontWeight, TextStyle};
+pub use theme::{Metrics, Theme, Typography};
+pub use ui::{App, Ui};
+pub use widget::{
+    Button, ButtonStyle, Checkbox, CheckboxState, CheckboxStyle, Column, Label, Row, Widget,
+};

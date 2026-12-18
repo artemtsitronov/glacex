@@ -13,7 +13,8 @@ use crate::advanced::take_pending_change;
 use crate::error::Error;
 use crate::geometry::{Point, Size};
 use crate::render::Painter;
-use crate::{App, FrameInfo, Ui};
+use crate::widget::FrameInfo;
+use crate::{App, Ui};
 
 const WHEEL_LINE_PIXELS: f32 = 40.0;
 

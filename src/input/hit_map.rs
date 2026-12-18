@@ -4,28 +4,22 @@ use crate::id::Id;
 /// Who's under the pointer? Good questions.
 /// Filled while painting, read next frame
 #[derive(Default)]
-pub struct HitMap {
+pub(crate) struct HitMap {
     // TODO: non-rect widgets
     entries: Vec<(Id, Rect)>,
     scroll_regions: Vec<(Id, Rect)>,
 }
 
 impl HitMap {
-    pub fn new() -> HitMap {
+    pub(crate) fn new() -> HitMap {
         HitMap::default()
     }
 
-    /// Frame start - clears last frame's entries
-    pub fn clear(&mut self) {
-        self.entries.clear();
-        self.scroll_regions.clear();
-    }
-
-    pub fn add_scroll(&mut self, id: Id, rect: Rect) {
+    pub(crate) fn add_scroll(&mut self, id: Id, rect: Rect) {
         self.scroll_regions.push((id, rect));
     }
 
-    pub fn hit_scroll(&self, point: Point) -> Option<Id> {
+    pub(crate) fn hit_scroll(&self, point: Point) -> Option<Id> {
         self.scroll_regions
             .iter()
             .rev()
@@ -34,7 +28,7 @@ impl HitMap {
     }
 
     /// Add a widget
-    pub fn add(&mut self, id: Id, rect: Rect) {
+    pub(crate) fn add(&mut self, id: Id, rect: Rect) {
         if self.entries.last() == Some(&(id, rect)) {
             return;
         }
@@ -42,7 +36,7 @@ impl HitMap {
     }
 
     /// Topmost widget in a point
-    pub fn hit(&self, point: Point) -> Option<Id> {
+    pub(crate) fn hit(&self, point: Point) -> Option<Id> {
         self.entries
             .iter()
             .rev()

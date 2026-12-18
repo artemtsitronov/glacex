@@ -1,6 +1,5 @@
-//! Behaviour of the three derives. The compile errors are in `tests/compile.rs`.
-
 use glacex::advanced::*;
+use glacex::*;
 
 // ---------- #[derive(Widget)] ----------
 

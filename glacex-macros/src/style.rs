@@ -3,13 +3,14 @@ use quote::quote;
 use syn::spanned::Spanned;
 use syn::{DeriveInput, Type};
 
-use crate::util::{field_of_type, generic_arg, named_fields, support};
+use crate::util::{field_of_type, generic_arg, named_fields, root, support};
 
 const MAX_FIELDS: usize = 32;
 
 pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
     let fields = named_fields(&input, "Style")?;
     let support = support();
+    let root = root();
     let mask = field_of_type(
         &fields,
         "StyleMask",
@@ -37,7 +38,7 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
         builders.push(quote! {
             pub fn #name(
                 mut self,
-                value: impl ::core::convert::Into<#support::Stateful<#inner>>,
+                value: impl ::core::convert::Into<#root::Stateful<#inner>>,
             ) -> Self {
                 self.#name = value.into();
                 self.#mask_name.insert(#bit);
@@ -46,11 +47,7 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
         });
         merges.push(quote! {
             #name: if self.#mask_name.contains(#bit) {
-                let mut value = self.#name;
-                if value.disabled.is_none() {
-                    value.disabled = base.#name.disabled;
-                }
-                value
+                self.#name.or_disabled_from(base.#name)
             } else {
                 base.#name
             }
@@ -71,14 +68,13 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
             pub fn new() -> Self {
                 // The values are placeholders: nothing is marked as set, so `merge_onto`
                 // takes every field from the real theme at paint time.
-                let mut style = Self::from_theme(#support::Theme::default());
+                let mut style = Self::from_theme(#root::Theme::default());
                 style.#mask_name = #support::StyleMask::NONE;
                 style
             }
 
             #(#builders)*
 
-            #[allow(dead_code)]
             pub(crate) fn merge_onto(self, base: Self) -> Self {
                 Self {
                     #(#merges,)*

@@ -1,9 +1,8 @@
-use crate::MouseButton;
-use crate::MouseEvent;
 use crate::geometry::Point;
 use crate::id::Id;
 use crate::input::HitMap;
 use crate::input::Mouse;
+use crate::input::{MouseButton, MouseEvent};
 use std::collections::HashSet;
 
 const DRAG_THRESHOLD: f32 = 4.0;
@@ -97,18 +96,18 @@ impl Pointer {
     }
 
     /// Once per frame, before update
-    pub fn update(&mut self, mouse: &Mouse, hits: &HitMap) {
+    pub(crate) fn update(&mut self, mouse: &Mouse, hits: &HitMap) {
         self.pressed_on = None;
-        self.hovered = hits.hit(mouse.position);
+        self.hovered = hits.hit(mouse.position());
         self.clicked = None;
         self.right_clicked = None;
         self.double_clicked = false;
-        self.scroll_target = hits.hit_scroll(mouse.position);
+        self.scroll_target = hits.hit_scroll(mouse.position());
         self.wheel = mouse.wheel();
 
         if self.active.is_some() && mouse.is_held(MouseButton::Left) && !self.dragging {
-            let dx = mouse.position.x - self.press_origin.x;
-            let dy = mouse.position.y - self.press_origin.y;
+            let dx = mouse.position().x - self.press_origin.x;
+            let dy = mouse.position().y - self.press_origin.y;
             if dx * dx + dy * dy > DRAG_THRESHOLD * DRAG_THRESHOLD {
                 self.dragging = true;
             }
@@ -161,18 +160,18 @@ impl Pointer {
 
         self.drag_delta = if self.dragging {
             Point {
-                x: mouse.position.x - self.last_position.x,
-                y: mouse.position.y - self.last_position.y,
+                x: mouse.position().x - self.last_position.x,
+                y: mouse.position().y - self.last_position.y,
             }
         } else {
             Point::default()
         };
 
-        self.last_position = mouse.position;
+        self.last_position = mouse.position();
     }
 
     /// Widget interaction
-    pub fn interaction(&self, id: Id, mouse: &Mouse) -> Interaction {
+    pub(crate) fn interaction(&self, id: Id, mouse: &Mouse) -> Interaction {
         let mine = Some(id);
         let draggin = self.active == mine && self.dragging; // Draggin'
 

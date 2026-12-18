@@ -4,8 +4,9 @@ use crate::animation::{Fade, Motion};
 use crate::draw_queue::ShapeElement;
 use crate::geometry::{Constraints, MeasurablePath, Rect, Size, snap_to_device_pixel};
 use crate::id::Id;
+use crate::layout::LayoutProps;
 use crate::style::{Border, Fill, ShadowStyle, StateWeights, Stateful};
-use crate::{Color, LayoutProps, Theme};
+use crate::{Color, Theme};
 
 // two strokes draw in sequence, left arm then right arm; t goes 0 to 1
 fn draw_checkmark(cx: &mut PaintContext<'_>, center: [f32; 2], t: f32, color: Color, size: f32) {

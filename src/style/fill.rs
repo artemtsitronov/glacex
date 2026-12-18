@@ -15,7 +15,7 @@ pub enum GradientKind {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub enum GradientHandle {
+pub(crate) enum GradientHandle {
     Ramp {
         row: u32,
     },

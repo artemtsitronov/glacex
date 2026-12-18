@@ -337,8 +337,8 @@ impl ShapePass {
         rotation: f32,
         reveal: f32,
     ) -> ShapeInstance {
-        let border_width = if border.width > 0.0 {
-            (border.width * scale).round().max(1.0) / scale
+        let border_width = if border.width() > 0.0 {
+            (border.width() * scale).round().max(1.0) / scale
         } else {
             0.0
         };
@@ -426,7 +426,7 @@ impl ShapePass {
             size,
             color,
             corner_radius,
-            border_color: border.color,
+            border_color: border.color(),
             render_params: [border_width, blur_radius, sharp, fill_kind],
             shape_params: [shape_kind, gradient_angle, gradient_row, rotation],
             gradient_center,

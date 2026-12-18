@@ -3,8 +3,8 @@ use crate::style::Color;
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Border {
-    pub color: Color,
-    pub width: f32,
+    color: Color,
+    width: f32,
 }
 
 impl Border {

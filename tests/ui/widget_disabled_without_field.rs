@@ -1,3 +1,4 @@
+use glacex::Id;
 use glacex::advanced::*;
 
 #[derive(Widget)]

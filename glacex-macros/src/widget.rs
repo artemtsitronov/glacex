@@ -3,7 +3,7 @@ use quote::quote;
 use syn::spanned::Spanned;
 use syn::{DeriveInput, Field, Type};
 
-use crate::util::{generic_arg, named_fields, support, type_is};
+use crate::util::{generic_arg, named_fields, root, support, type_is};
 
 const VALID_KEYS: &str = "focusable";
 
@@ -11,6 +11,7 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
     let fields = named_fields(&input, "Widget")?;
     let focusable = parse_attributes(&input)?;
     let support = support();
+    let root = root();
 
     let mut builders = Vec::new();
     let mut overrides = Vec::new();
@@ -27,13 +28,13 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
                 expect_option_of(field, "Id", "`id` must be `Option<Id>`")?;
                 builders.push(quote! {
                     /// Names this widget, so the app can find its state and interaction.
-                    pub fn id(mut self, id: impl #support::IntoId) -> Self {
-                        self.id = ::core::option::Option::Some(#support::IntoId::into_id(id));
+                    pub fn id(mut self, id: impl #root::IntoId) -> Self {
+                        self.id = ::core::option::Option::Some(#root::IntoId::into_id(id));
                         self
                     }
                 });
                 overrides.push(quote! {
-                    fn explicit_id(&self) -> ::core::option::Option<#support::Id> {
+                    fn explicit_id(&self) -> ::core::option::Option<#root::Id> {
                         self.id
                     }
                 });
@@ -65,15 +66,15 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
                     ));
                 }
                 builders.push(quote! {
-                    pub fn width(mut self, width: impl ::core::convert::Into<#support::Length>) -> Self {
+                    pub fn width(mut self, width: impl ::core::convert::Into<#root::Length>) -> Self {
                         self.layout.width = width.into();
                         self
                     }
-                    pub fn height(mut self, height: impl ::core::convert::Into<#support::Length>) -> Self {
+                    pub fn height(mut self, height: impl ::core::convert::Into<#root::Length>) -> Self {
                         self.layout.height = height.into();
                         self
                     }
-                    pub fn margin(mut self, margin: impl #support::IntoEdges) -> Self {
+                    pub fn margin(mut self, margin: impl #root::IntoEdges) -> Self {
                         self.layout.margin = margin.into_edges();
                         self
                     }
@@ -88,7 +89,7 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
                 });
                 if is_container {
                     builders.push(quote! {
-                        pub fn padding(mut self, padding: impl #support::IntoEdges) -> Self {
+                        pub fn padding(mut self, padding: impl #root::IntoEdges) -> Self {
                             self.layout.padding = ::core::option::Option::Some(padding.into_edges());
                             self
                         }

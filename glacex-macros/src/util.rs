@@ -7,6 +7,10 @@ pub fn support() -> TokenStream {
     quote!(::glacex::advanced)
 }
 
+pub fn root() -> TokenStream {
+    quote!(::glacex)
+}
+
 pub fn named_fields(
     input: &DeriveInput,
     derive: &str,

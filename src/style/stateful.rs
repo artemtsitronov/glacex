@@ -44,10 +44,10 @@ impl Blend for Color {
 
 impl Blend for Border {
     fn blend(&self, other: &Self, t: f32) -> Self {
-        Border {
-            color: self.color.blend(&other.color, t),
-            width: self.width.blend(&other.width, t),
-        }
+        Border::new(
+            self.width().blend(&other.width(), t),
+            self.color().blend(&other.color(), t),
+        )
     }
 }
 
@@ -133,11 +133,11 @@ impl Blend for Path {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct StateWeights {
-    pub hovered: f32,
-    pub pressed: f32,
-    pub focused: f32,
-    pub selected: f32,
-    pub disabled: f32,
+    hovered: f32,
+    pressed: f32,
+    focused: f32,
+    selected: f32,
+    disabled: f32,
 }
 
 impl StateWeights {
@@ -181,13 +181,13 @@ impl StateWeights {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stateful<T> {
-    pub idle: T,
-    pub hovered: Option<T>,
-    pub pressed: Option<T>,
-    pub focused: Option<T>,
-    pub selected: Option<T>,
-    pub selected_hovered: Option<T>,
-    pub disabled: Option<T>,
+    idle: T,
+    hovered: Option<T>,
+    pressed: Option<T>,
+    focused: Option<T>,
+    selected: Option<T>,
+    selected_hovered: Option<T>,
+    disabled: Option<T>,
 }
 
 impl<T> Stateful<T> {
@@ -230,6 +230,14 @@ impl<T> Stateful<T> {
 
     pub fn disabled(mut self, value: T) -> Self {
         self.disabled = Some(value);
+        self
+    }
+
+    #[doc(hidden)]
+    pub fn or_disabled_from(mut self, base: Stateful<T>) -> Self {
+        if self.disabled.is_none() {
+            self.disabled = base.disabled;
+        }
         self
     }
 

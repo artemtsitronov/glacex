@@ -1,0 +1,54 @@
+error[E0432]: unresolved imports `glacex::DrawQueue`, `glacex::Edge`, `glacex::HitMap`, `glacex::Mouse`, `glacex::MouseEvent`, `glacex::Path`, `glacex::Rect`, `glacex::Shape`, `glacex::ShapeElement`
+ --> tests/ui/internal_names_are_not_public.rs:1:14
+  |
+1 | use glacex::{DrawQueue, Edge, HitMap, Mouse, MouseEvent, Path, Rect, Shape, ShapeElement};
+  |              ^^^^^^^^^  ^^^^  ^^^^^^  ^^^^^  ^^^^^^^^^^  ^^^^  ^^^^  ^^^^^  ^^^^^^^^^^^^ no `ShapeElement` in the root
+  |              |          |     |       |      |           |     |     |
+  |              |          |     |       |      |           |     |     no `Shape` in the root
+  |              |          |     |       |      |           |     no `Rect` in the root
+  |              |          |     |       |      |           no `Path` in the root
+  |              |          |     |       |      no `MouseEvent` in the root
+  |              |          |     |       no `Mouse` in the root
+  |              |          |     no `HitMap` in the root
+  |              |          no `Edge` in the root
+  |              no `DrawQueue` in the root
+  |
+  = help: consider importing this struct instead:
+          std::path::Path
+help: a similar name exists in the module
+  |
+1 - use glacex::{DrawQueue, Edge, HitMap, Mouse, MouseEvent, Path, Rect, Shape, ShapeElement};
+1 + use glacex::{draw_queue, Edge, HitMap, Mouse, MouseEvent, Path, Rect, Shape, ShapeElement};
+  |
+help: a similar name exists in the module
+  |
+1 | use glacex::{DrawQueue, Edges, HitMap, Mouse, MouseEvent, Path, Rect, Shape, ShapeElement};
+  |                             +
+
+error[E0432]: unresolved imports `glacex::advanced::IntoEdges`, `glacex::advanced::IntoPixels`, `glacex::advanced::Stateful`, `glacex::advanced::Theme`
+ --> tests/ui/internal_names_are_not_public.rs:2:28
+  |
+2 | use glacex::advanced::{Id, IntoEdges, IntoPixels, Stateful, Theme};
+  |                            ^^^^^^^^^  ^^^^^^^^^^  ^^^^^^^^  ^^^^^ no `Theme` in `advanced`
+  |                            |          |           |
+  |                            |          |           no `Stateful` in `advanced`
+  |                            |          no `IntoPixels` in `advanced`
+  |                            no `IntoEdges` in `advanced`
+
+error[E0433]: cannot find `straight_path` in `glacex`
+ --> tests/ui/internal_names_are_not_public.rs:5:13
+  |
+5 |     glacex::straight_path!(1.0, 1.0);
+  |             ^^^^^^^^^^^^^ could not find `straight_path` in `glacex`
+
+error[E0603]: struct `Id` is private
+ --> tests/ui/internal_names_are_not_public.rs:2:24
+  |
+2 | use glacex::advanced::{Id, IntoEdges, IntoPixels, Stateful, Theme};
+  |                        ^^ private struct
+  |
+note: the struct `Id` is defined here
+ --> src/advanced.rs
+  |
+  | use crate::id::Id;
+  |     ^^^^^^^^^^^^^

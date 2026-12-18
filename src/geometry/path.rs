@@ -2,9 +2,9 @@ use crate::style::Fill;
 use kurbo::{BezPath, Ellipse, Point, RoundedRect, Shape as KurboShape};
 use std::sync::Arc;
 
+#[expect(dead_code, reason = "used by widgets that are not ported to 0.3.0 yet")]
 #[derive(Clone, Copy)]
-pub enum Edge {
-    // don't judge me, I needed this for tabs
+pub(crate) enum Edge {
     Top,
     Bottom,
     Left,
@@ -60,43 +60,48 @@ impl MeasurablePath {
     }
 }
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "used by widgets that are not ported to 0.3.0 yet")
+)]
 #[derive(Clone)]
-pub struct Path(Arc<dyn Fn([f32; 2], [f32; 2]) -> MeasurablePath + Send + Sync>);
+pub(crate) struct Path(Arc<dyn Fn([f32; 2], [f32; 2]) -> MeasurablePath + Send + Sync>);
 
+#[expect(dead_code, reason = "used by widgets that are not ported to 0.3.0 yet")]
 impl Path {
-    pub fn from_fn(
+    pub(crate) fn from_fn(
         f: impl Fn([f32; 2], [f32; 2]) -> MeasurablePath + Send + Sync + 'static,
     ) -> Self {
         Path(Arc::new(f))
     }
 
-    pub fn size(self, size: [f32; 2]) -> Self {
+    pub(crate) fn size(self, size: [f32; 2]) -> Self {
         let inner = self.0;
         Path(Arc::new(move |position, _| inner(position, size)))
     }
 
-    pub fn width(self, width: f32) -> Self {
+    pub(crate) fn width(self, width: f32) -> Self {
         let inner = self.0;
         Path(Arc::new(move |position, [_, height]| {
             inner(position, [width, height])
         }))
     }
 
-    pub fn height(self, height: f32) -> Self {
+    pub(crate) fn height(self, height: f32) -> Self {
         let inner = self.0;
         Path(Arc::new(move |position, [width, _]| {
             inner(position, [width, height])
         }))
     }
 
-    pub fn offset(self, by: [f32; 2]) -> Self {
+    pub(crate) fn offset(self, by: [f32; 2]) -> Self {
         let inner = self.0;
         Path(Arc::new(move |position, size| {
             inner([position[0] + by[0], position[1] + by[1]], size)
         }))
     }
 
-    pub fn edge(self, edge: Edge, t: f32) -> Self {
+    pub(crate) fn edge(self, edge: Edge, t: f32) -> Self {
         let inner = self.0;
         Path(Arc::new(move |[x, y], [w, h]| match edge {
             Edge::Top => inner([x, y], [w, t]),
@@ -106,13 +111,13 @@ impl Path {
         }))
     }
 
-    pub fn rect(radii: [f32; 4]) -> Self {
+    pub(crate) fn rect(radii: [f32; 4]) -> Self {
         Path(Arc::new(move |position, size| {
             MeasurablePath::rect(position, size, radii)
         }))
     }
 
-    pub fn ellipse(rotation_degrees: f32) -> Self {
+    pub(crate) fn ellipse(rotation_degrees: f32) -> Self {
         Path(Arc::new(move |position, size| {
             let radii = [size[0] * 0.5, size[1] * 0.5];
             MeasurablePath::ellipse(
@@ -132,24 +137,21 @@ impl std::ops::Deref for Path {
     }
 }
 
-pub fn straight_path(length: f32, thickness: f32) -> MeasurablePath {
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "used by widgets that are not ported to 0.3.0 yet")
+)]
+pub(crate) fn straight_path(length: f32, thickness: f32) -> MeasurablePath {
     let mut path = BezPath::new();
     path.move_to((0.0, 0.0));
     path.line_to((length as f64, 0.0));
     MeasurablePath::open(path, thickness)
 }
 
-#[macro_export]
-macro_rules! straight_path {
-    ($length:expr, $thickness:expr) => {
-        $crate::straight_path($length, $thickness)
-    };
-}
-
 #[derive(Debug, Clone)]
-pub struct Shape {
-    pub path: MeasurablePath,
-    pub fill: Fill,
+pub(crate) struct Shape {
+    pub(crate) path: MeasurablePath,
+    pub(crate) fill: Fill,
 }
 
 #[cfg(test)]
