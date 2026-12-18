@@ -149,7 +149,7 @@ impl Color {
         }
     }
 
-    pub fn to_rgba_bytes(&self) -> [u8; 4] {
+    pub(crate) fn to_rgba_bytes(self) -> [u8; 4] {
         [
             (self.r.clamp(0.0, 1.0) * 255.0).round() as u8,
             (self.g.clamp(0.0, 1.0) * 255.0).round() as u8,
@@ -159,7 +159,7 @@ impl Color {
     }
 
     // no alpha
-    pub fn to_rgb_bytes(&self) -> [u8; 3] {
+    pub(crate) fn to_rgb_bytes(self) -> [u8; 3] {
         let [r, g, b, _] = self.to_rgba_bytes();
         [r, g, b]
     }
@@ -169,11 +169,7 @@ impl Color {
         format!("#{r:02x}{g:02x}{b:02x}")
     }
 
-    pub fn to_linear_rgb(&self) -> [f32; 3] {
-        [self.r, self.g, self.b]
-    }
-
-    pub fn to_linear_rgba(&self) -> [f32; 4] {
+    pub(crate) fn to_linear_rgba(self) -> [f32; 4] {
         [self.r, self.g, self.b, self.a]
     }
 

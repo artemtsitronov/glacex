@@ -4,8 +4,8 @@ use glacex::advanced::{
     TextElement, Widget as WidgetDerive,
 };
 use glacex::{
-    Align, App, Border, Button, ButtonStyle, Checkbox, CheckboxState, CheckboxStyle, Color, Column,
-    Edges, Error, Fill, FontFamily, FontWeight, Gradient, GradientKind, GradientStop, Id,
+    Align, Angle, App, Border, Button, ButtonStyle, Checkbox, CheckboxState, CheckboxStyle, Color,
+    Column, Edges, Error, Fill, FontFamily, FontWeight, Gradient, GradientKind, GradientStop, Id,
     ImageHandle, Interaction, IntoEdges, IntoId, IntoPixels, Justify, Label, Length, Metrics,
     Point, Row, ShadowStyle, Stateful, TextStyle, Theme, Typography, Ui, Widget,
 };
@@ -116,7 +116,7 @@ fn an_app_can_name_every_root_type_it_uses() {
 
     let gradient = Fill::Gradient(Gradient {
         kind: GradientKind::Linear {
-            angle: std::f32::consts::FRAC_PI_2,
+            angle: Angle::degrees(90.0),
         },
         stops: vec![
             GradientStop {

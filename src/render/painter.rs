@@ -200,7 +200,7 @@ impl Painter {
                             s.blur_radius,
                             sharp,
                             clip_edges(s.clip),
-                            s.rotation,
+                            s.rotation.in_radians(),
                         );
                     } else {
                         self.draw_open_shape(
@@ -209,7 +209,7 @@ impl Painter {
                             s.blur_radius,
                             sharp,
                             clip_edges(s.clip),
-                            s.rotation,
+                            s.rotation.in_radians(),
                             s.reveal,
                         );
                     }

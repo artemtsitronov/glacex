@@ -1,4 +1,4 @@
-use crate::geometry::{Point, Size};
+use crate::geometry::{Angle, Point, Size};
 use crate::style::Color;
 
 #[derive(Debug, Clone, Copy)]
@@ -9,7 +9,7 @@ pub struct GradientStop {
 
 #[derive(Debug, Clone)]
 pub enum GradientKind {
-    Linear { angle: f32 },
+    Linear { angle: Angle },
     Radial { center: Point, radius: f32 },
     Conic { center: Point },
     Mesh { corners: [Color; 4] }, // order: [top right] [top left] [bottom left] [bottom right]

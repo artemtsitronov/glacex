@@ -1,4 +1,4 @@
-use crate::geometry::{MeasurablePath, Point, Rect};
+use crate::geometry::{Angle, MeasurablePath, Point, Rect};
 use crate::style::{Border, Fill};
 use crate::text::TextStyle;
 
@@ -17,7 +17,7 @@ pub struct ShapeElement {
     pub border: Border,
     pub blur_radius: f32,
     pub sharp: bool,
-    pub rotation: f32,
+    pub rotation: Angle,
     pub reveal: f32,
     pub clip: Option<Rect>,
 }
@@ -30,7 +30,7 @@ impl ShapeElement {
             border: Border::NONE,
             blur_radius: 0.0,
             sharp: false,
-            rotation: 0.0,
+            rotation: Angle::default(),
             reveal: 1.0,
             clip: None,
         }

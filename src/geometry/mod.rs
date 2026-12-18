@@ -1,6 +1,8 @@
+mod angle;
 mod path;
 mod primitives;
 
+pub use angle::Angle;
 pub use path::MeasurablePath;
 pub(crate) use path::Shape;
 pub use primitives::{Constraints, Point, Rect, Size};

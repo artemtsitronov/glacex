@@ -408,14 +408,7 @@ impl ShapePass {
                         GradientHandle::Ramp { row } => row as f32,
                         GradientHandle::Mesh { .. } => 0.0,
                     };
-                    let (kind, param0, center) = match &gradient.kind {
-                        GradientKind::Linear { angle } => (1.0, *angle, [0.0, 0.0]),
-                        GradientKind::Radial { center, radius } => {
-                            (2.0, *radius, [center.x, center.y])
-                        }
-                        GradientKind::Conic { center } => (3.0, 0.0, [center.x, center.y]),
-                        GradientKind::Mesh { .. } => (4.0, 0.0, [0.0, 0.0]),
-                    };
+                    let (kind, param0, center) = gradient_parameters(&gradient.kind);
                     (kind, Color::TRANSPARENT, param0, center, row, [0.0; 4])
                 }
                 Fill::Image(handle) => {
@@ -536,5 +529,33 @@ impl ShapePass {
             }
             start = end;
         }
+    }
+}
+
+fn gradient_parameters(kind: &GradientKind) -> (f32, f32, [f32; 2]) {
+    match kind {
+        GradientKind::Linear { angle } => (1.0, angle.in_radians(), [0.0, 0.0]),
+        GradientKind::Radial { center, radius } => (2.0, *radius, [center.x, center.y]),
+        GradientKind::Conic { center } => (3.0, 0.0, [center.x, center.y]),
+        GradientKind::Mesh { .. } => (4.0, 0.0, [0.0, 0.0]),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_gradient_in_degrees_points_the_same_way_as_before_the_unit_change() {
+        let (_, angle_for_the_shader, _) = gradient_parameters(&GradientKind::Linear {
+            angle: crate::geometry::Angle::degrees(90.0),
+        });
+        let direction = (angle_for_the_shader.cos(), angle_for_the_shader.sin());
+        let degrees_converted_by_the_old_shader = 90.0_f32.to_radians();
+        let old_direction = (
+            degrees_converted_by_the_old_shader.cos(),
+            degrees_converted_by_the_old_shader.sin(),
+        );
+        assert_eq!(direction, old_direction);
     }
 }

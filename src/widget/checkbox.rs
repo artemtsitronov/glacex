@@ -2,7 +2,9 @@ use super::{LayoutContext, PaintContext, Widget};
 use crate::advanced::{Changed, State, Style, StyleMask, Widget as WidgetDerive};
 use crate::animation::{Fade, Motion};
 use crate::draw_queue::ShapeElement;
-use crate::geometry::{Constraints, MeasurablePath, Point, Rect, Size, snap_to_device_pixel};
+use crate::geometry::{
+    Angle, Constraints, MeasurablePath, Point, Rect, Size, snap_to_device_pixel,
+};
 use crate::id::Id;
 use crate::layout::LayoutProps;
 use crate::style::{Border, Fill, ShadowStyle, StateWeights, Stateful};
@@ -45,7 +47,7 @@ fn draw_stroke(cx: &mut PaintContext<'_>, a: [f32; 2], b: [f32; 2], width: f32, 
         [width / 2.0; 4],
     );
     let mut shape = ShapeElement::new(path, Fill::Solid(color));
-    shape.rotation = dy.atan2(dx);
+    shape.rotation = Angle::radians(dy.atan2(dx));
     cx.draw_shape(shape);
 }
 

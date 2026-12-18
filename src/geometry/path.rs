@@ -1,4 +1,4 @@
-use crate::geometry::{Point, Rect};
+use crate::geometry::{Angle, Point, Rect};
 use crate::style::Fill;
 use kurbo::{BezPath, Ellipse, Point as KurboPoint, RoundedRect, Shape as KurboShape};
 
@@ -24,7 +24,7 @@ impl MeasurablePath {
         ))
     }
 
-    pub fn ellipse(bounds: Rect, rotation: f32) -> Self {
+    pub fn ellipse(bounds: Rect, rotation: Angle) -> Self {
         let radii = (
             bounds.size.width as f64 / 2.0,
             bounds.size.height as f64 / 2.0,
@@ -33,7 +33,7 @@ impl MeasurablePath {
             bounds.origin.x as f64 + radii.0,
             bounds.origin.y as f64 + radii.1,
         );
-        Self::Ellipse(Ellipse::new(center, radii, rotation as f64))
+        Self::Ellipse(Ellipse::new(center, radii, rotation.in_radians() as f64))
     }
 
     pub fn contains(&self, point: Point) -> bool {
@@ -59,7 +59,7 @@ mod tests {
 
     #[test]
     fn an_ellipse_fills_its_bounds_and_nothing_outside() {
-        let ellipse = MeasurablePath::ellipse(Rect::new(10.0, 20.0, 40.0, 20.0), 0.0);
+        let ellipse = MeasurablePath::ellipse(Rect::new(10.0, 20.0, 40.0, 20.0), Angle::default());
         assert!(ellipse.contains(Point { x: 30.0, y: 30.0 }));
         assert!(ellipse.contains(Point { x: 11.0, y: 30.0 }));
         assert!(!ellipse.contains(Point { x: 12.0, y: 21.0 }));
@@ -69,7 +69,7 @@ mod tests {
     #[test]
     fn a_quarter_turn_swaps_the_ellipses_extent() {
         let rotated =
-            MeasurablePath::ellipse(Rect::new(0.0, 0.0, 40.0, 20.0), std::f32::consts::FRAC_PI_2);
+            MeasurablePath::ellipse(Rect::new(0.0, 0.0, 40.0, 20.0), Angle::degrees(90.0));
         assert!(rotated.contains(Point { x: 20.0, y: -8.0 }));
         assert!(!rotated.contains(Point { x: 2.0, y: 10.0 }));
     }

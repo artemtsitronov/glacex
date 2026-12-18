@@ -23,7 +23,7 @@ mod widget;
 mod test_util;
 
 pub use error::Error;
-pub use geometry::Point;
+pub use geometry::{Angle, Point};
 pub use id::{Id, IntoId};
 pub use input::Interaction;
 pub use layout::{Align, Edges, IntoEdges, IntoPixels, Justify, Length};
