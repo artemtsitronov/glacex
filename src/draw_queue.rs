@@ -1,4 +1,4 @@
-use crate::geometry::MeasurablePath;
+use crate::geometry::{MeasurablePath, Point, Rect};
 use crate::style::{Border, Fill};
 use crate::text::TextStyle;
 
@@ -19,7 +19,7 @@ pub struct ShapeElement {
     pub sharp: bool,
     pub rotation: f32,
     pub reveal: f32,
-    pub clip: [f32; 4],
+    pub clip: Option<Rect>,
 }
 
 impl ShapeElement {
@@ -32,7 +32,7 @@ impl ShapeElement {
             sharp: false,
             rotation: 0.0,
             reveal: 1.0,
-            clip: [0.0, 0.0, f32::MAX, f32::MAX],
+            clip: None,
         }
     }
 }
@@ -41,8 +41,8 @@ impl ShapeElement {
 pub struct TextElement {
     pub text: String,
     pub style: TextStyle,
-    pub position: [f32; 2],
-    pub bounds: [f32; 4],
+    pub position: Point,
+    pub bounds: Rect,
 }
 
 #[derive(Debug, Clone)]

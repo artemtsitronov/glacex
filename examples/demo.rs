@@ -25,7 +25,7 @@ impl Demo {
 impl App for Demo {
     fn on_start(&mut self, ui: &mut Ui) {
         ui.set_title("Glacex 0.3.0 demo");
-        ui.set_size([800, 600]);
+        ui.set_size(800, 600);
     }
 
     fn update(&mut self, ui: &mut Ui) {

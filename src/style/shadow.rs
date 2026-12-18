@@ -1,16 +1,16 @@
 use super::Color;
+use crate::geometry::Point;
 
-// single shadow layer
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ShadowStyle {
     pub color: Color,
     pub blur_radius: f32,
-    pub offset: [f32; 2],
+    pub offset: Point,
     pub spread: f32,
 }
 
 impl ShadowStyle {
-    pub const fn new(color: Color, blur_radius: f32, offset: [f32; 2]) -> Self {
+    pub const fn new(color: Color, blur_radius: f32, offset: Point) -> Self {
         ShadowStyle {
             color,
             blur_radius,
@@ -29,7 +29,7 @@ impl ShadowStyle {
         self
     }
 
-    pub fn offset(mut self, offset: [f32; 2]) -> Self {
+    pub fn offset(mut self, offset: Point) -> Self {
         self.offset = offset;
         self
     }
@@ -45,10 +45,10 @@ impl ShadowStyle {
         ShadowStyle {
             color: self.color.lerp(other.color, t),
             blur_radius: mix(self.blur_radius, other.blur_radius),
-            offset: [
-                mix(self.offset[0], other.offset[0]),
-                mix(self.offset[1], other.offset[1]),
-            ],
+            offset: Point {
+                x: mix(self.offset.x, other.offset.x),
+                y: mix(self.offset.y, other.offset.y),
+            },
             spread: mix(self.spread, other.spread),
         }
     }
@@ -65,6 +65,6 @@ impl ShadowStyle {
 
 impl Default for ShadowStyle {
     fn default() -> Self {
-        ShadowStyle::new(Color::rgba(0, 0, 0, 0.5), 8.0, [0.0, 2.0])
+        ShadowStyle::new(Color::rgba(0, 0, 0, 0.5), 8.0, Point { x: 0.0, y: 2.0 })
     }
 }

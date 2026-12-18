@@ -1,3 +1,4 @@
+use crate::geometry::{Point, Size};
 use crate::style::Color;
 
 #[derive(Debug, Clone, Copy)]
@@ -9,8 +10,8 @@ pub struct GradientStop {
 #[derive(Debug, Clone)]
 pub enum GradientKind {
     Linear { angle: f32 },
-    Radial { center: [f32; 2], radius: f32 },
-    Conic { center: [f32; 2] },
+    Radial { center: Point, radius: f32 },
+    Conic { center: Point },
     Mesh { corners: [Color; 4] }, // order: [top right] [top left] [bottom left] [bottom right]
 }
 
@@ -46,11 +47,17 @@ impl ImageHandle {
     pub fn height(&self) -> f32 {
         self.height as f32
     }
-    pub fn size(&self) -> [f32; 2] {
-        [self.width as f32, self.height as f32]
+    pub fn size(&self) -> Size {
+        Size {
+            width: self.width as f32,
+            height: self.height as f32,
+        }
     }
-    pub fn scale(&self, factor: f32) -> [f32; 2] {
-        [self.width as f32 * factor, self.height as f32 * factor]
+    pub fn scale(&self, factor: f32) -> Size {
+        Size {
+            width: self.width as f32 * factor,
+            height: self.height as f32 * factor,
+        }
     }
 }
 

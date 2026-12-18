@@ -24,7 +24,11 @@ impl SwatchStyle {
         SwatchStyle {
             fill: Stateful::new(Fill::Solid(theme.idle)).disabled(Fill::Solid(theme.disabled_bg)),
             border: Stateful::new(Border::new(metrics.border_width, theme.border)),
-            shadow: Stateful::new(Some(ShadowStyle::new(Color::BLACK, 4.0, [0.0, 1.0]))),
+            shadow: Stateful::new(Some(ShadowStyle::new(
+                Color::BLACK,
+                4.0,
+                Point { x: 0.0, y: 1.0 },
+            ))),
             set: StyleMask::NONE,
         }
     }
@@ -59,11 +63,7 @@ impl Widget for Swatch {
             .hovered(StateWeights::when(interaction.hovered()))
             .disabled(StateWeights::when(context.is_disabled()));
         let style = SwatchStyle::new().merge_onto(SwatchStyle::from_theme(theme));
-        let path = MeasurablePath::rect(
-            [rect.origin.x, rect.origin.y],
-            [rect.size.width, rect.size.height],
-            [theme.metrics.radius_sm; 4],
-        );
+        let path = MeasurablePath::rect(rect, [theme.metrics.radius_sm; 4]);
         let mut shape = ShapeElement::new(path, style.fill.resolve(weights));
         shape.border = style.border.resolve(weights);
         context.draw_shape(shape);
@@ -72,13 +72,8 @@ impl Widget for Swatch {
         context.draw_text(TextElement {
             text: "swatch".to_string(),
             style: typography.label.family(FontFamily::Mono),
-            position: [rect.origin.x, rect.origin.y],
-            bounds: [
-                rect.origin.x,
-                rect.origin.y,
-                rect.size.width,
-                rect.size.height,
-            ],
+            position: rect.origin,
+            bounds: rect,
         });
     }
 
@@ -120,7 +115,9 @@ fn an_app_can_name_every_root_type_it_uses() {
     let _state = std::any::type_name::<CheckboxState>();
 
     let gradient = Fill::Gradient(Gradient {
-        kind: GradientKind::Linear { angle: 90.0 },
+        kind: GradientKind::Linear {
+            angle: std::f32::consts::FRAC_PI_2,
+        },
         stops: vec![
             GradientStop {
                 position: 0.0,

@@ -1,4 +1,4 @@
-use crate::geometry::{Point, Rect, snap_rect_to_device_pixels};
+use crate::geometry::{Rect, snap_rect_to_device_pixels};
 use crate::id::Id;
 use crate::widget::{LayoutContext, PaintContext, Widget};
 
@@ -26,7 +26,7 @@ pub(crate) fn paint_tree(
         paint_context.register_hit(rect);
     }
     widget.paint(paint_context, rect);
-    let [dx, dy] = paint_context.take_child_offset();
+    let child_offset = paint_context.take_child_offset();
 
     let rects = widget.arrange(layout_context, rect);
     debug_assert_eq!(rects.len(), widget.children().len());
@@ -39,13 +39,7 @@ pub(crate) fn paint_tree(
         }));
     }
     for (index, (child, child_rect)) in widget.children().iter().zip(rects).enumerate() {
-        let child_rect = Rect {
-            origin: Point {
-                x: child_rect.origin.x + dx,
-                y: child_rect.origin.y + dy,
-            },
-            size: child_rect.size,
-        };
+        let child_rect = child_rect.translate(child_offset);
 
         paint_tree(
             child.as_ref(),

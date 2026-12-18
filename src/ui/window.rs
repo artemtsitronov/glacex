@@ -5,7 +5,7 @@ impl Ui {
         self.output.title = Some(title.into());
     }
 
-    pub fn set_size(&mut self, size: [u32; 2]) {
-        self.output.size = Some(size);
+    pub fn set_size(&mut self, width: u32, height: u32) {
+        self.output.size = Some([width, height]);
     }
 }

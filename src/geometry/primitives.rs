@@ -53,6 +53,16 @@ impl Rect {
     }
 
     /// True if the point's inside(topleft edges count, bottomright don't)
+    pub(crate) fn translate(&self, by: Point) -> Rect {
+        Rect {
+            origin: Point {
+                x: self.origin.x + by.x,
+                y: self.origin.y + by.y,
+            },
+            size: self.size,
+        }
+    }
+
     pub fn contains(&self, point: Point) -> bool {
         point.x >= self.x()
             && point.x < self.right()

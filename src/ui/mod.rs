@@ -26,7 +26,7 @@ impl Ui {
     pub fn set_theme(&mut self, theme: Theme) {
         if self.theme != theme {
             self.theme = theme;
-            self.request_redraw();
+            self.request_frame();
         }
     }
 }

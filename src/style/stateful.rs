@@ -1,7 +1,7 @@
 use super::border::Border;
 use super::fill::Fill;
 use super::shadow::ShadowStyle;
-use crate::geometry::Path;
+use crate::geometry::Point;
 use crate::style::Color;
 use crate::text::TextStyle;
 use winit::window::CursorIcon;
@@ -20,9 +20,12 @@ impl Blend for f32 {
     }
 }
 
-impl Blend for [f32; 2] {
+impl Blend for Point {
     fn blend(&self, other: &Self, t: f32) -> Self {
-        [self[0].blend(&other[0], t), self[1].blend(&other[1], t)]
+        Point {
+            x: self.x.blend(&other.x, t),
+            y: self.y.blend(&other.y, t),
+        }
     }
 }
 
@@ -92,15 +95,6 @@ impl Blend for Option<Color> {
     }
 }
 
-impl Blend for Option<[f32; 2]> {
-    fn blend(&self, other: &Self, t: f32) -> Self {
-        match (self, other) {
-            (Some(a), Some(b)) => Some(a.blend(b, t)),
-            _ => snap(self, other, t),
-        }
-    }
-}
-
 impl Blend for TextStyle {
     fn blend(&self, other: &Self, t: f32) -> Self {
         let discrete = snap(self, other, t);
@@ -120,12 +114,6 @@ impl Blend for CursorIcon {
 }
 
 impl Blend for Option<CursorIcon> {
-    fn blend(&self, other: &Self, t: f32) -> Self {
-        snap(self, other, t)
-    }
-}
-
-impl Blend for Path {
     fn blend(&self, other: &Self, t: f32) -> Self {
         snap(self, other, t)
     }

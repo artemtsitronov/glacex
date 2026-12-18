@@ -13,7 +13,7 @@ use super::shape_pass::ShapePass;
 use super::text_layer::TextLayer;
 use crate::Error;
 use crate::draw_queue::{DrawElement, DrawQueue, Layer};
-use crate::geometry::Shape;
+use crate::geometry::{Rect, Shape};
 use crate::style::{Border, Color, ImageHandle};
 use crate::text::{TextMeasurer, TextStyle};
 
@@ -199,7 +199,7 @@ impl Painter {
                             s.border,
                             s.blur_radius,
                             sharp,
-                            s.clip,
+                            clip_edges(s.clip),
                             s.rotation,
                         );
                     } else {
@@ -208,17 +208,19 @@ impl Painter {
                             s.border,
                             s.blur_radius,
                             sharp,
-                            s.clip,
+                            clip_edges(s.clip),
                             s.rotation,
                             s.reveal,
                         );
                     }
                 }
-                DrawElement::Text(t) => {
+                DrawElement::Text(text) => {
+                    let position = [text.position.x, text.position.y];
+                    let bounds = rect_edges(text.bounds);
                     if overlay {
-                        self.draw_overlay_text(&t.text, &t.style, t.position, t.bounds);
+                        self.draw_overlay_text(&text.text, &text.style, position, bounds);
                     } else {
-                        self.draw_text(&t.text, &t.style, t.position, t.bounds);
+                        self.draw_text(&text.text, &text.style, position, bounds);
                     }
                 }
             }
@@ -314,4 +316,12 @@ impl TextMeasurer for Painter {
     fn line_height(&self) -> f32 {
         self.text.line_height()
     }
+}
+
+fn rect_edges(rect: Rect) -> [f32; 4] {
+    [rect.x(), rect.y(), rect.right(), rect.bottom()]
+}
+
+fn clip_edges(clip: Option<Rect>) -> [f32; 4] {
+    clip.map_or([0.0, 0.0, f32::MAX, f32::MAX], rect_edges)
 }

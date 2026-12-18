@@ -151,8 +151,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
     var t: f32 = 0.0;
     if fill_kind == 1.0 { // linear
-        let angle_rad = radians(gradient_angle);
-        let direction = vec2<f32>(cos(angle_rad), sin(angle_rad));
+        let direction = vec2<f32>(cos(gradient_angle), sin(gradient_angle));
         let projected = dot(in.local_pos, direction);
         t = (projected + in.half_size.x) / (in.half_size.x * 2.0);
     } else if fill_kind == 2.0 { // radial

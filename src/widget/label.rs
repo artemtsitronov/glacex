@@ -84,13 +84,11 @@ fn paint_line(context: &mut PaintContext<'_>, text: &str, style: Option<TextStyl
     } else {
         resolve(style, theme).or_color(theme.text_primary)
     };
-    let left = rect.origin.x;
-    let top = rect.origin.y;
     context.draw_text(TextElement {
         text: String::from(text),
         style,
-        position: [left, top],
-        bounds: [left, top, left + rect.size.width, top + rect.size.height],
+        position: rect.origin,
+        bounds: rect,
     });
 }
 

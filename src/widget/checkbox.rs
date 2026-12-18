@@ -2,7 +2,7 @@ use super::{LayoutContext, PaintContext, Widget};
 use crate::advanced::{Changed, State, Style, StyleMask, Widget as WidgetDerive};
 use crate::animation::{Fade, Motion};
 use crate::draw_queue::ShapeElement;
-use crate::geometry::{Constraints, MeasurablePath, Rect, Size, snap_to_device_pixel};
+use crate::geometry::{Constraints, MeasurablePath, Point, Rect, Size, snap_to_device_pixel};
 use crate::id::Id;
 use crate::layout::LayoutProps;
 use crate::style::{Border, Fill, ShadowStyle, StateWeights, Stateful};
@@ -36,8 +36,12 @@ fn draw_stroke(cx: &mut PaintContext<'_>, a: [f32; 2], b: [f32; 2], width: f32, 
     }
     let middle = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
     let path = MeasurablePath::rect(
-        [middle[0] - length / 2.0, middle[1] - width / 2.0],
-        [length, width],
+        Rect::new(
+            middle[0] - length / 2.0,
+            middle[1] - width / 2.0,
+            length,
+            width,
+        ),
         [width / 2.0; 4],
     );
     let mut shape = ShapeElement::new(path, Fill::Solid(color));
@@ -69,7 +73,7 @@ pub struct CheckboxStyle {
     fill: Stateful<Fill>,
     border: Stateful<Border>,
     shadow: Stateful<Option<ShadowStyle>>,
-    offset: Stateful<[f32; 2]>,
+    offset: Stateful<Point>,
     set: StyleMask,
 }
 
@@ -89,7 +93,7 @@ impl CheckboxStyle {
                 .selected_hovered(Border::new(border_width, theme.border_strong_hover))
                 .disabled(Border::new(border_width, theme.disabled_border)),
             shadow: Stateful::new(Some(theme.shadow_xs())).disabled(None),
-            offset: Stateful::new([0.0, 0.0]).pressed([0.0, 2.0]),
+            offset: Stateful::new(Point::default()).pressed(Point { x: 0.0, y: 2.0 }),
             set: StyleMask::NONE,
         }
     }
@@ -179,10 +183,11 @@ impl Widget for Checkbox {
             .hovered(hover_weight)
             .selected(check_weight)
             .disabled(StateWeights::when(disabled));
-        let offset = style
-            .offset
-            .resolve(weights)
-            .map(|value| snap_to_device_pixel(value, scale_factor));
+        let offset = style.offset.resolve(weights);
+        let offset = Point {
+            x: snap_to_device_pixel(offset.x, scale_factor),
+            y: snap_to_device_pixel(offset.y, scale_factor),
+        };
 
         let fill = style.fill.resolve(weights);
         let border = style.border.resolve(weights);
@@ -193,32 +198,31 @@ impl Widget for Checkbox {
             theme.on_active()
         };
 
-        let origin = [rect.origin.x + offset[0], rect.origin.y + offset[1]];
-        let size = [rect.size.width, rect.size.height];
+        let body = rect.translate(offset);
         let radius = [theme.metrics.radius_sm; 4];
 
         if let Some(shadow) = shadow {
-            let path = MeasurablePath::rect(
-                [
-                    origin[0] + shadow.offset[0] - shadow.spread,
-                    origin[1] + shadow.offset[1] - shadow.spread,
-                ],
-                [
-                    (size[0] + shadow.spread * 2.0).max(0.0),
-                    (size[1] + shadow.spread * 2.0).max(0.0),
-                ],
-                radius,
-            );
+            let path =
+                MeasurablePath::rect(body.translate(shadow.offset).inflate(shadow.spread), radius);
             let mut shadow_shape = ShapeElement::new(path, Fill::Solid(shadow.color));
             shadow_shape.blur_radius = shadow.blur_radius;
             context.draw_shape(shadow_shape);
         }
 
-        let mut shape = ShapeElement::new(MeasurablePath::rect(origin, size, radius), fill);
+        let mut shape = ShapeElement::new(MeasurablePath::rect(body, radius), fill);
         shape.border = border;
         context.draw_shape(shape);
 
-        let center = [origin[0] + size[0] / 2.0, origin[1] + size[1] / 2.0];
-        draw_checkmark(context, center, check_weight, checkmark_color, size[0]);
+        let center = [
+            body.origin.x + body.size.width / 2.0,
+            body.origin.y + body.size.height / 2.0,
+        ];
+        draw_checkmark(
+            context,
+            center,
+            check_weight,
+            checkmark_color,
+            body.size.width,
+        );
     }
 }

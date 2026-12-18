@@ -410,8 +410,10 @@ impl ShapePass {
                     };
                     let (kind, param0, center) = match &gradient.kind {
                         GradientKind::Linear { angle } => (1.0, *angle, [0.0, 0.0]),
-                        GradientKind::Radial { center, radius } => (2.0, *radius, *center),
-                        GradientKind::Conic { center } => (3.0, 0.0, *center),
+                        GradientKind::Radial { center, radius } => {
+                            (2.0, *radius, [center.x, center.y])
+                        }
+                        GradientKind::Conic { center } => (3.0, 0.0, [center.x, center.y]),
                         GradientKind::Mesh { .. } => (4.0, 0.0, [0.0, 0.0]),
                     };
                     (kind, Color::TRANSPARENT, param0, center, row, [0.0; 4])

@@ -2,7 +2,6 @@ use super::Ui;
 use std::time::Duration;
 
 impl Ui {
-    /// Runs another frame after `delay`
     pub fn request_frame_in(&mut self, delay: Duration) {
         self.output.wake_after = Some(
             self.output
@@ -11,7 +10,7 @@ impl Ui {
         );
     }
 
-    pub fn request_redraw(&mut self) {
+    pub fn request_frame(&mut self) {
         self.request_frame_in(Duration::ZERO);
     }
 }

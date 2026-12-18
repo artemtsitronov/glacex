@@ -53,21 +53,18 @@ impl<'a> LayoutContext<'a> {
     }
 }
 
+fn clipped(clip: Option<Rect>, rect: Rect) -> Option<Rect> {
+    match clip {
+        Some(clip) => clip.intersect(rect),
+        None => Some(rect),
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct FrameInfo {
     pub(crate) dt: f32,
     pub(crate) scale_factor: f32,
     pub(crate) theme: Theme,
-}
-
-fn clip_edges(clip: Option<Rect>, edges: [f32; 4]) -> [f32; 4] {
-    let Some(rect) = clip else { return edges };
-    [
-        edges[0].max(rect.x()),
-        edges[1].max(rect.y()),
-        edges[2].min(rect.right()),
-        edges[3].min(rect.bottom()),
-    ]
 }
 
 pub struct PaintContext<'a> {
@@ -80,7 +77,7 @@ pub struct PaintContext<'a> {
     frame_info: FrameInfo,
     pub(crate) wants_frame: bool,
     pub(crate) wake_after: Option<Duration>,
-    child_offset: [f32; 2],
+    child_offset: Point,
     clip: Option<Rect>,
     child_clip: Option<Rect>,
     pub(crate) hidden_ids: Vec<Id>,
@@ -106,7 +103,7 @@ impl<'a> PaintContext<'a> {
             id: Id::new(""),
             wants_frame: false,
             wake_after: None,
-            child_offset: [0.0, 0.0],
+            child_offset: Point::default(),
             frame_info,
             clip: None,
             child_clip: None,
@@ -141,11 +138,11 @@ impl<'a> PaintContext<'a> {
         self.id = id;
     }
 
-    pub fn offset_children(&mut self, offset: [f32; 2]) {
+    pub fn offset_children(&mut self, offset: Point) {
         self.child_offset = offset;
     }
 
-    pub(crate) fn take_child_offset(&mut self) -> [f32; 2] {
+    pub(crate) fn take_child_offset(&mut self) -> Point {
         std::mem::take(&mut self.child_offset)
     }
 
@@ -215,21 +212,22 @@ impl<'a> PaintContext<'a> {
     }
 
     pub fn draw_text(&mut self, mut element: TextElement) {
-        let bounds = clip_edges(self.clip, element.bounds);
-        if bounds[2] <= bounds[0] || bounds[3] <= bounds[1] {
+        let Some(bounds) = clipped(self.clip, element.bounds) else {
             return;
-        }
+        };
         element.bounds = bounds;
         self.draw_queue
             .push(Layer::BASE, DrawElement::Text(element));
     }
 
     pub fn draw_shape(&mut self, mut element: ShapeElement) {
-        let clip = clip_edges(self.clip, element.clip);
-        if clip[2] <= clip[0] || clip[3] <= clip[1] {
-            return; // fully clipped away
-        }
-        element.clip = clip;
+        element.clip = match (self.clip, element.clip) {
+            (Some(clip), Some(own)) => match clip.intersect(own) {
+                Some(visible) => Some(visible),
+                None => return,
+            },
+            (clip, own) => clip.or(own),
+        };
         self.draw_queue
             .push(Layer::BASE, DrawElement::Shape(element));
     }
@@ -283,6 +281,8 @@ pub trait Widget: Capabilities {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::geometry::MeasurablePath;
+    use crate::style::{Color, Fill};
 
     #[test]
     fn request_frame_in_keeps_the_shortest() {
@@ -311,24 +311,55 @@ mod tests {
         assert_eq!(cx.wake_after, Some(Duration::from_millis(100)));
     }
 
-    #[test]
-    fn clip_edges_without_a_clip_changes_nothing() {
-        assert_eq!(clip_edges(None, [1.0, 2.0, 3.0, 4.0]), [1.0, 2.0, 3.0, 4.0]);
-    }
-
-    #[test]
-    fn clip_edges_keeps_the_overlap() {
-        let clip = Some(Rect::new(10.0, 10.0, 20.0, 20.0)); // 10..30
-        assert_eq!(
-            clip_edges(clip, [0.0, 15.0, 20.0, 100.0]),
-            [10.0, 15.0, 20.0, 30.0]
+    fn drawn_clips(context_clip: Option<Rect>, own_clip: Option<Rect>) -> Vec<Option<Rect>> {
+        let mut store = Store::default();
+        let pointer = Pointer::default();
+        let mouse = Mouse::default();
+        let mut hit_map = HitMap::default();
+        let mut draw_queue = DrawQueue::default();
+        let mut context = PaintContext::new(
+            &mut store,
+            &pointer,
+            &mouse,
+            &mut hit_map,
+            &mut draw_queue,
+            FrameInfo {
+                dt: 0.016,
+                scale_factor: 1.0,
+                theme: Theme::default(),
+            },
         );
+        context.set_clip(context_clip);
+        let mut shape = ShapeElement::new(
+            MeasurablePath::rect(Rect::new(0.0, 0.0, 10.0, 10.0), [0.0; 4]),
+            Fill::Solid(Color::RED),
+        );
+        shape.clip = own_clip;
+        context.draw_shape(shape);
+        draw_queue
+            .iter()
+            .map(|(_, element)| match element {
+                DrawElement::Shape(shape) => shape.clip,
+                DrawElement::Text(_) => panic!("expected a shape"),
+            })
+            .collect()
     }
 
     #[test]
-    fn clip_edges_gives_an_inverted_rect_when_nothing_overlaps() {
-        let clip = Some(Rect::new(10.0, 10.0, 20.0, 20.0));
-        let out = clip_edges(clip, [50.0, 50.0, 60.0, 60.0]);
-        assert!(out[2] <= out[0] || out[3] <= out[1]);
+    fn a_shape_keeps_whichever_clip_is_set() {
+        let clip = Rect::new(0.0, 0.0, 5.0, 5.0);
+        assert_eq!(drawn_clips(None, None), vec![None]);
+        assert_eq!(drawn_clips(Some(clip), None), vec![Some(clip)]);
+        assert_eq!(drawn_clips(None, Some(clip)), vec![Some(clip)]);
+    }
+
+    #[test]
+    fn a_shape_is_clipped_to_the_overlap_of_both_clips_and_dropped_without_one() {
+        let context_clip = Rect::new(0.0, 0.0, 20.0, 20.0);
+        assert_eq!(
+            drawn_clips(Some(context_clip), Some(Rect::new(10.0, 10.0, 20.0, 20.0))),
+            vec![Some(Rect::new(10.0, 10.0, 10.0, 10.0))]
+        );
+        assert!(drawn_clips(Some(context_clip), Some(Rect::new(30.0, 30.0, 5.0, 5.0))).is_empty());
     }
 }
