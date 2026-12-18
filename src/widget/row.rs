@@ -1,7 +1,7 @@
 use super::axis::{Axis, Flex, arrange_flex, measure_flex};
 use crate::advanced::Widget as WidgetDerive;
 use crate::geometry::{Constraints, Rect, Size};
-use crate::layout::{Align, Edges, Justify, LayoutProps};
+use crate::layout::{Align, Edges, IntoPixels, Justify, LayoutProps};
 use crate::widget::{LayoutContext, PaintContext, Widget};
 use crate::{Id, Metrics};
 
@@ -47,8 +47,8 @@ impl Row {
         self
     }
 
-    pub fn gap(mut self, gap: f32) -> Self {
-        self.gap = gap;
+    pub fn gap(mut self, gap: impl IntoPixels) -> Self {
+        self.gap = gap.into_pixels();
         self
     }
 
@@ -97,7 +97,7 @@ mod tests {
     #[test]
     fn measure_is_summed_widths_by_tallest_child() {
         let row = Row::new()
-            .gap(10.0)
+            .gap(10)
             .child(fixed(40.0, 20.0))
             .child(fixed(60.0, 30.0));
 
@@ -115,7 +115,7 @@ mod tests {
     #[test]
     fn arrange_places_children_along_the_row() {
         let row = Row::new()
-            .gap(10.0)
+            .gap(10)
             .align(Align::Center)
             .justify(Justify::Start)
             .child(fixed(40.0, 20.0))
@@ -134,7 +134,7 @@ mod tests {
     #[test]
     fn arrange_gives_the_leftover_width_to_a_flex_child() {
         let row = Row::new()
-            .gap(10.0)
+            .gap(10)
             .align(Align::Start)
             .child(fixed(20.0, 30.0))
             .child(fixed(0.0, 30.0).flex(1.0));

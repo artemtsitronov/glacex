@@ -37,7 +37,7 @@ impl App for Demo {
 
     fn view(&self, _ui: &Ui) -> impl Widget {
         Column::new()
-            .gap(10.0)
+            .gap(10)
             .justify(Justify::Center)
             .align(Align::Center)
             .child(

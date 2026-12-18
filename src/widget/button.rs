@@ -191,7 +191,7 @@ mod tests {
     #[test]
     fn an_explicit_padding_replaces_the_default() {
         assert_eq!(
-            measure(&Button::new(fixed(40.0, 20.0)).padding(5u32)),
+            measure(&Button::new(fixed(40.0, 20.0)).padding(5)),
             Size {
                 width: 50.0,
                 height: 30.0

@@ -42,7 +42,7 @@ fn a_widget_with_every_field_answers_for_every_capability() {
         .disabled(true)
         .width(120)
         .height(Length::FILL)
-        .margin(2u32)
+        .margin(2)
         .visible(false)
         .flex(2.0)
         .style(7)
@@ -78,7 +78,7 @@ fn only_a_widget_with_children_gets_a_padding_builder() {
         layout: LayoutProps::default(),
         children: Vec::new(),
     }
-    .padding([4u32, 8]);
+    .padding([4, 8]);
 
     let padding = container.layout_props().padding.unwrap();
     assert_eq!(padding.top, 4.0);

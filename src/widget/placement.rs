@@ -90,7 +90,7 @@ mod tests {
 
     #[test]
     fn a_percent_is_of_the_space_left_after_the_margin() {
-        let child = fixed(40.0, 20.0).width(Length::Percent(50.0)).margin(10u32);
+        let child = fixed(40.0, 20.0).width(Length::Percent(50.0)).margin(10);
         assert_eq!(
             measure(&child, loose(220.0, 100.0)),
             Size {
@@ -102,7 +102,7 @@ mod tests {
 
     #[test]
     fn the_margin_is_outside_the_rect_the_child_gets() {
-        let child = fixed(40.0, 20.0).margin([5u32, 10]);
+        let child = fixed(40.0, 20.0).margin([5, 10]);
         assert_eq!(
             rect_in_slot(&child, rect(0.0, 0.0, 60.0, 30.0)),
             rect(10.0, 5.0, 40.0, 20.0)
@@ -120,7 +120,7 @@ mod tests {
 
     #[test]
     fn a_root_keeps_its_margin_and_fixed_size_within_the_window() {
-        let root = fixed(40.0, 20.0).margin(10u32).width(300).height(900);
+        let root = fixed(40.0, 20.0).margin(10).width(300).height(900);
         assert_eq!(
             root_rect(&root, rect(0.0, 0.0, 800.0, 600.0)),
             rect(10.0, 10.0, 300.0, 580.0)

@@ -1,7 +1,7 @@
 use std::cell::Cell;
 
 pub use crate::id::{Id, IntoId};
-pub use crate::layout::{IntoEdges, LayoutProps, Length};
+pub use crate::layout::{IntoEdges, IntoPixels, LayoutProps, Length};
 pub use crate::style::Stateful;
 pub use crate::theme::Theme;
 pub use glacex_macros::{State, Style, Widget};

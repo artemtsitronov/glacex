@@ -13,6 +13,12 @@ pub(crate) struct Flex {
     pub(crate) padding: Edges,
 }
 
+impl Flex {
+    fn spacing(&self) -> f32 {
+        self.gap.max(0.0)
+    }
+}
+
 pub(crate) fn measure_flex(
     flex: &Flex,
     children: &[Box<dyn Widget>],
@@ -26,7 +32,7 @@ pub(crate) fn measure_flex(
         .iter()
         .map(|child| measure_child(child.as_ref(), context, child_constraints))
         .collect();
-    let gaps = children.len().saturating_sub(1) as f32 * flex.gap;
+    let gaps = children.len().saturating_sub(1) as f32 * flex.spacing();
 
     let main = sizes.iter().map(|size| flex.axis.main(*size)).sum::<f32>() + gaps;
     let cross = sizes
@@ -62,8 +68,8 @@ pub(crate) fn arrange_flex(
     let main_available = flex.axis.main(content.size);
     let cross_available = flex.axis.cross(content.size);
 
-    let mains = distribute(&items, main_available, flex.gap);
-    let offsets = justify(&mains, main_available, flex.gap, flex.justify);
+    let mains = distribute(&items, main_available, flex.spacing());
+    let offsets = justify(&mains, main_available, flex.spacing(), flex.justify);
 
     children
         .iter()
@@ -219,7 +225,7 @@ mod tests {
         let rects = arrange(
             &flex,
             vec![
-                Box::new(fixed(40.0, 20.0).margin(5u32)),
+                Box::new(fixed(40.0, 20.0).margin(5)),
                 Box::new(fixed(40.0, 20.0)),
             ],
             rect(0.0, 0.0, 100.0, 200.0),
@@ -277,6 +283,28 @@ mod tests {
         assert_eq!(
             rects,
             vec![rect(0.0, 0.0, 30.0, 20.0), rect(0.0, 30.0, 30.0, 20.0)]
+        );
+    }
+
+    #[test]
+    fn a_negative_gap_behaves_as_no_gap() {
+        let children = || -> Vec<Box<dyn Widget>> {
+            vec![Box::new(fixed(30.0, 20.0)), Box::new(fixed(30.0, 20.0))]
+        };
+        let negative = column(-15.0, Align::Start, Edges::default());
+        let none = column(0.0, Align::Start, Edges::default());
+        let area = rect(0.0, 0.0, 100.0, 200.0);
+        assert_eq!(
+            arrange(&negative, children(), area),
+            arrange(&none, children(), area)
+        );
+        let constraints = Constraints::loose(Size {
+            width: 100.0,
+            height: 200.0,
+        });
+        assert_eq!(
+            measure(&negative, children(), constraints),
+            measure(&none, children(), constraints)
         );
     }
 }

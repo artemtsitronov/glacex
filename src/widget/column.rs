@@ -1,7 +1,7 @@
 use super::axis::{Axis, Flex, arrange_flex, measure_flex};
 use crate::advanced::Widget as WidgetDerive;
 use crate::geometry::{Constraints, Rect, Size};
-use crate::layout::{Align, Edges, Justify, LayoutProps};
+use crate::layout::{Align, Edges, IntoPixels, Justify, LayoutProps};
 use crate::widget::{LayoutContext, PaintContext, Widget};
 use crate::{Id, Metrics};
 
@@ -47,8 +47,8 @@ impl Column {
         self
     }
 
-    pub fn gap(mut self, gap: f32) -> Self {
-        self.gap = gap;
+    pub fn gap(mut self, gap: impl IntoPixels) -> Self {
+        self.gap = gap.into_pixels();
         self
     }
 
@@ -97,7 +97,7 @@ mod tests {
     #[test]
     fn measure_is_widest_child_by_summed_heights() {
         let column = Column::new()
-            .gap(10.0)
+            .gap(10)
             .child(fixed(40.0, 20.0))
             .child(fixed(60.0, 30.0));
 
@@ -115,7 +115,7 @@ mod tests {
     #[test]
     fn arrange_places_children_down_the_column() {
         let column = Column::new()
-            .gap(10.0)
+            .gap(10)
             .align(Align::Center)
             .justify(Justify::Start)
             .child(fixed(40.0, 20.0))
@@ -134,7 +134,7 @@ mod tests {
     #[test]
     fn arrange_gives_the_leftover_to_a_flex_child() {
         let column = Column::new()
-            .gap(10.0)
+            .gap(10)
             .align(Align::Start)
             .child(fixed(30.0, 20.0))
             .child(fixed(30.0, 0.0).flex(1.0));
@@ -146,6 +146,18 @@ mod tests {
         assert_eq!(
             rects,
             vec![rect(0.0, 0.0, 30.0, 20.0), rect(0.0, 30.0, 30.0, 170.0)]
+        );
+    }
+
+    #[test]
+    fn integer_and_float_literals_give_the_same_gap_margin_and_padding() {
+        let integers = Column::new().gap(20).margin(8).padding([4, 8]);
+        let floats = Column::new().gap(20.0).margin(8.0).padding([4.0, 8.0]);
+        assert_eq!(integers.gap, floats.gap);
+        assert_eq!(integers.layout, floats.layout);
+        assert_eq!(
+            Column::new().gap(20u32).padding(8).layout,
+            Column::new().gap(20.0).padding(8.0).layout
         );
     }
 }

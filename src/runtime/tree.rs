@@ -108,13 +108,13 @@ mod tests {
         };
 
         let tree = Row::new()
-            .gap(10.0)
+            .gap(10)
             .align(Align::Start)
             .justify(Justify::Start)
             .child(probe(30.0, 20.0))
             .child(
                 Column::new()
-                    .gap(5.0)
+                    .gap(5)
                     .align(Align::Start)
                     .justify(Justify::Start)
                     .child(probe(40.0, 10.0))
