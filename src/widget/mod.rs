@@ -137,6 +137,12 @@ impl<'a> PaintContext<'a> {
         self.hidden_ids.push(id);
     }
 
+    pub(crate) fn forget_interaction(&mut self, id: Id) {
+        if let Some(interaction) = self.store.get::<Interaction>(id) {
+            *interaction = Interaction::default();
+        }
+    }
+
     pub(crate) fn keep_live(&mut self, id: Id) {
         self.live_ids.push(id);
     }

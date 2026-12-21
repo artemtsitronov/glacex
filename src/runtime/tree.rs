@@ -64,6 +64,8 @@ fn keep_hidden_subtree(widget: &dyn Widget, id: Id, paint_context: &mut PaintCon
     paint_context.keep_live(id);
     if widget.explicit_id().is_some() {
         paint_context.keep_hidden(id);
+    } else {
+        paint_context.forget_interaction(id);
     }
     for (index, child) in widget.children().iter().enumerate() {
         let child_id = child.explicit_id().unwrap_or(widget.child_id(id, index));

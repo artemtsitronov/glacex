@@ -438,6 +438,31 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_positional_widget_hidden_while_hovered_is_not_hovered_when_shown_again() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        engine.mouse.move_to(Point { x: 10.0, y: 10.0 });
+        let tree = |visible: bool| Column::new().child(fixed(50.0, 50.0).visible(visible));
+        let id = ROOT.child(0);
+        let hovered = |store: &RefCell<Store>| {
+            store
+                .borrow_mut()
+                .get::<Interaction>(id)
+                .is_some_and(|interaction| interaction.hovered())
+        };
+
+        frame_with(&mut engine, &store, &tree(true));
+        frame_with(&mut engine, &store, &tree(true));
+        engine.begin_frame(&mut store.borrow_mut());
+        assert!(hovered(&store));
+
+        frame_with(&mut engine, &store, &tree(false));
+        frame_with(&mut engine, &store, &tree(false));
+        engine.begin_frame(&mut store.borrow_mut());
+        assert!(!hovered(&store));
+    }
+
     fn click(engine: &mut Engine, store: &RefCell<Store>, root: &dyn Widget) {
         let now = Instant::now();
         engine.mouse.set_left(true, now);
