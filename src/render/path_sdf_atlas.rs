@@ -233,7 +233,7 @@ impl PathSdfAtlas {
     pub fn bake_open_cached(
         &mut self,
         queue: &Queue,
-        centerline: &[[f32; 2]],
+        polylines: &[Vec<[f32; 2]>],
         thickness: f32,
         bounds: Rect,
         key: u64,
@@ -250,7 +250,7 @@ impl PathSdfAtlas {
         }
 
         let (field, total_length) = bake_open_sdf(
-            centerline,
+            polylines,
             thickness,
             bounds,
             width as usize,

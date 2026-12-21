@@ -32,3 +32,9 @@ error[E0624]: method `shape` is private
   |
   |     pub(crate) fn shape(&self) -> &PathShape {
   |     ---------------------------------------- private method defined here
+
+error[E0616]: field `path` of struct `PathBuilder` is private
+ --> tests/ui/measurable_path_hides_kurbo.rs:9:32
+  |
+9 |     let _ = PathBuilder::new().path;
+  |                                ^^^^ private field

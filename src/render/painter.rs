@@ -187,6 +187,7 @@ impl Painter {
         for (layer, element) in queue.iter() {
             let overlay = *layer >= Layer::OVERLAY;
             match element {
+                DrawElement::Shape(element) if element.path.is_empty() => {}
                 DrawElement::Shape(element) => {
                     let shape = Shape {
                         path: element.path.clone(),

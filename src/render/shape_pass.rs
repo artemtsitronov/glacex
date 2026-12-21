@@ -17,7 +17,7 @@ use super::gradient_atlas::GradientAtlas;
 use super::image_atlas::ImageAtlas;
 use super::path_sdf_atlas::PathSdfAtlas;
 use super::shapes::{QUAD_VERTICES, QuadVertex, ShapeInstance};
-use super::tessellate::{FLATTEN_TOLERANCE, flatten_polyline};
+use super::tessellate::{FLATTEN_TOLERANCE, flatten_polylines};
 use crate::geometry::{PathShape, Shape};
 use crate::style::{Border, Color, Fill, GradientHandle, GradientKind, ImageHandle};
 
@@ -352,14 +352,14 @@ impl ShapePass {
                 centerline,
                 thickness,
             } => {
-                let polyline = flatten_polyline(centerline, FLATTEN_TOLERANCE);
+                let polylines = flatten_polylines(centerline, FLATTEN_TOLERANCE);
                 let key = hash_open_path(centerline, *thickness);
                 let tight = KurboShape::bounding_box(centerline);
                 let margin = *thickness as f64 * 0.5 + 24.0;
                 let bounds = tight.inset(margin);
                 Some(
                     self.path_sdf_atlas
-                        .bake_open_cached(queue, &polyline, *thickness, bounds, key, scale),
+                        .bake_open_cached(queue, &polylines, *thickness, bounds, key, scale),
                 )
             }
             _ => None,

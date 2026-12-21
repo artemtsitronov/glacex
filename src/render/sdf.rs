@@ -76,48 +76,60 @@ fn segment_distance_and_fraction(point: [f32; 2], start: [f32; 2], end: [f32; 2]
     (distance, fraction)
 }
 
+struct StrokeSegment {
+    start: [f32; 2],
+    end: [f32; 2],
+    length_before: f32,
+    length: f32,
+}
+
 pub fn bake_open_sdf(
-    centerline: &[[f32; 2]],
+    polylines: &[Vec<[f32; 2]>],
     thickness: f32,
     bounds: Rect,
     width: usize,
     height: usize,
 ) -> (Vec<[f32; 2]>, f32) {
-    let centerline = &subdivide_polyline(centerline, (thickness * 0.25).max(1.0));
-    let mut cumulative = vec![0.0f32; centerline.len()];
-    for i in 1..centerline.len() {
-        let d = ((centerline[i][0] - centerline[i - 1][0]).powi(2)
-            + (centerline[i][1] - centerline[i - 1][1]).powi(2))
-        .sqrt();
-        cumulative[i] = cumulative[i - 1] + d;
+    let mut segments = Vec::new();
+    let mut total_length = 0.0f32;
+    for polyline in polylines {
+        for pair in subdivide_polyline(polyline, (thickness * 0.25).max(1.0)).windows(2) {
+            let length =
+                ((pair[1][0] - pair[0][0]).powi(2) + (pair[1][1] - pair[0][1]).powi(2)).sqrt();
+            segments.push(StrokeSegment {
+                start: pair[0],
+                end: pair[1],
+                length_before: total_length,
+                length,
+            });
+            total_length += length;
+        }
     }
-    let total_len = cumulative.last().copied().unwrap_or(1.0).max(1e-6);
+    let total_length = total_length.max(1e-6);
     let half_width = thickness * 0.5;
 
     let mut field = vec![[0.0f32; 2]; width * height];
-    for y in 0..height {
-        for x in 0..width {
-            let px = bounds.x0 as f32 + (x as f32 + 0.5) / width as f32 * bounds.width() as f32;
-            let py = bounds.y0 as f32 + (y as f32 + 0.5) / height as f32 * bounds.height() as f32;
-
-            let mut best = (f32::MAX, 0.0, 0usize);
-            for i in 0..centerline.len() - 1 {
-                let (d, fraction) =
-                    segment_distance_and_fraction([px, py], centerline[i], centerline[i + 1]);
-                if d < best.0 {
-                    best = (d, fraction, i);
+    for row in 0..height {
+        for column in 0..width {
+            let point = [
+                bounds.x0 as f32 + (column as f32 + 0.5) / width as f32 * bounds.width() as f32,
+                bounds.y0 as f32 + (row as f32 + 0.5) / height as f32 * bounds.height() as f32,
+            ];
+            let mut nearest = (f32::MAX, 0.0);
+            for segment in &segments {
+                let (distance, fraction) =
+                    segment_distance_and_fraction(point, segment.start, segment.end);
+                if distance < nearest.0 {
+                    nearest = (
+                        distance,
+                        (segment.length_before + fraction * segment.length) / total_length,
+                    );
                 }
             }
-            let (perp_dist, fraction, seg_i) = best;
-            let seg_len = ((centerline[seg_i + 1][0] - centerline[seg_i][0]).powi(2)
-                + (centerline[seg_i + 1][1] - centerline[seg_i][1]).powi(2))
-            .sqrt();
-            let length_param = (cumulative[seg_i] + fraction * seg_len) / total_len;
-
-            field[y * width + x] = [perp_dist - half_width, length_param];
+            field[row * width + column] = [nearest.0 - half_width, nearest.1];
         }
     }
-    (field, total_len)
+    (field, total_length)
 }
 
 #[cfg(test)]
@@ -132,6 +144,31 @@ mod tests {
         path.line_to((0.0, 10.0));
         path.close_path();
         path
+    }
+
+    #[test]
+    fn separate_pieces_of_a_stroke_are_not_joined() {
+        let pieces = [
+            vec![[0.0, 0.0], [10.0, 0.0]],
+            vec![[30.0, 0.0], [40.0, 0.0]],
+        ];
+        let bounds = Rect::new(0.0, -5.0, 40.0, 5.0);
+        let (field, total_length) = bake_open_sdf(&pieces, 2.0, bounds, 40, 10);
+        assert!((total_length - 20.0).abs() < 1e-3);
+        let between = field[5 * 40 + 19];
+        assert!(between[0] > 5.0);
+        let on_the_second_piece = field[5 * 40 + 35];
+        assert!(on_the_second_piece[0] < 0.0);
+        assert!(on_the_second_piece[1] > 0.5);
+    }
+
+    #[test]
+    fn a_stroke_without_segments_bakes_to_all_outside() {
+        let bounds = Rect::new(0.0, 0.0, 10.0, 10.0);
+        for pieces in [vec![], vec![vec![[5.0, 5.0]]]] {
+            let (field, _) = bake_open_sdf(&pieces, 2.0, bounds, 4, 4);
+            assert!(field.iter().all(|sample| sample[0] > 0.0));
+        }
     }
 
     #[test]

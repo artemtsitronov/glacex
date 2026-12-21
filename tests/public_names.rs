@@ -1,7 +1,7 @@
 use glacex::advanced::{
     AccessibilityContext, Blend, Capabilities, Changed, Constraints, LayoutContext, LayoutProps,
-    MeasurablePath, PaintContext, Rect, ShapeElement, Size, State, StateWeights, Style, StyleMask,
-    TextElement, Widget as WidgetDerive,
+    MeasurablePath, PaintContext, PathBuilder, Rect, ShapeElement, Size, State, StateWeights,
+    Style, StyleMask, TextElement, Widget as WidgetDerive,
 };
 use glacex::{
     Align, Angle, App, Border, Button, ButtonStyle, Checkbox, CheckboxState, CheckboxStyle, Color,
@@ -67,6 +67,15 @@ impl Widget for Swatch {
         let mut shape = ShapeElement::new(path, style.fill.resolve(weights));
         shape.border = style.border.resolve(weights);
         context.draw_shape(shape);
+        let underline = PathBuilder::new()
+            .move_to(rect.origin)
+            .line_to(Point {
+                x: rect.origin.x + rect.size.width,
+                y: rect.origin.y,
+            })
+            .stroke_width(2.0)
+            .build();
+        context.draw_shape(ShapeElement::new(underline, style.fill.resolve(weights)));
 
         let typography: &Typography = &theme.typography;
         context.draw_text(TextElement {

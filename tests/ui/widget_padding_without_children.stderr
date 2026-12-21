@@ -1,14 +1,11 @@
 error[E0599]: no method named `padding` found for struct `Leaf` in the current scope
   --> tests/ui/widget_padding_without_children.rs:12:6
    |
- 4 |   struct Leaf {
-   |   ----------- method `padding` not found for this struct
+ 4 | struct Leaf {
+   | ----------- method `padding` not found for this struct
 ...
- 9 |       let _ = Leaf {
-   |  _____________-
-10 | |         layout: LayoutProps::default(),
-11 | |     }
-12 | |     .padding(4);
-   | |     -^^^^^^^ method not found in `Leaf`
-   | |_____|
-   |
+ 9 |     let _ = Leaf {
+10 |         layout: LayoutProps::default(),
+11 |     }
+12 |     .padding(4);
+   |      ^^^^^^^ method not found in `Leaf`

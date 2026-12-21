@@ -3,7 +3,7 @@ use std::cell::Cell;
 use crate::id::Id;
 
 pub use crate::draw_queue::{ShapeElement, TextElement};
-pub use crate::geometry::{Constraints, MeasurablePath, Rect, Size};
+pub use crate::geometry::{Constraints, MeasurablePath, PathBuilder, Rect, Size};
 pub use crate::layout::LayoutProps;
 pub use crate::style::{Blend, StateWeights};
 pub use crate::widget::{AccessibilityContext, LayoutContext, PaintContext};
