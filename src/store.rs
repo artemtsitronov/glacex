@@ -25,6 +25,15 @@ impl Store {
             .unwrap()
     }
 
+    #[cfg(debug_assertions)]
+    pub(crate) fn ids_of<S: 'static>(&self) -> impl Iterator<Item = Id> + '_ {
+        let wanted = TypeId::of::<S>();
+        self.map
+            .keys()
+            .filter(move |(_, type_id)| *type_id == wanted)
+            .map(|(id, _)| *id)
+    }
+
     pub(crate) fn retain_ids(&mut self, keep: impl Fn(Id) -> bool) {
         self.map.retain(|(id, _), _| keep(*id));
     }

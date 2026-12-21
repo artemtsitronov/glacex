@@ -8,14 +8,19 @@ pub use app::App;
 pub(crate) use output::*;
 
 use super::store::Store;
+use crate::id::Id;
 use crate::theme::Theme;
+use std::any::TypeId;
 use std::cell::RefCell;
+use std::collections::HashSet;
 
 #[derive(Default)]
 pub struct Ui {
     pub(crate) output: Output,
     pub(crate) store: RefCell<Store>,
     theme: Theme,
+    dummies: Store,
+    reported_misses: HashSet<(Id, TypeId)>,
 }
 
 impl Ui {

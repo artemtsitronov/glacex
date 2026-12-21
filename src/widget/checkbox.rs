@@ -86,7 +86,7 @@ fn ease_out_cubic(progress: f32) -> f32 {
     1.0 - (1.0 - progress).powi(3)
 }
 
-#[derive(State, Debug, Clone)]
+#[derive(State, Debug, Clone, Default)]
 pub struct CheckboxState {
     checked: bool,
     changed: Changed,

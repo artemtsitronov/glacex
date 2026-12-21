@@ -746,6 +746,7 @@ mod tests {
         assert!(ui.state::<Interaction>("box").is_none());
     }
 
+    #[cfg(any(debug_assertions, feature = "strict"))]
     #[test]
     #[should_panic(expected = "with id")]
     fn expect_on_a_collected_id_panics_like_an_unknown_id() {

@@ -834,6 +834,7 @@ dependencies = [
  "glyphon",
  "image",
  "kurbo",
+ "log",
  "pollster",
  "trybuild",
  "wgpu",

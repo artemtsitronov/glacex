@@ -22,12 +22,16 @@ include = [
 [dependencies]
 bytemuck = { version = "1.25.2", features = ["derive"] }
 glyphon = "0.12.0"
+log = "0.4"
 pollster = "1.0.1"
 wgpu = "30.0.1"
 winit = "0.30.13"
 image = "0.25.10"
 kurbo = "0.13.1"
 glacex-macros = { path = "glacex-macros", version = "0.3.0" }
+
+[features]
+strict = []
 
 [dev-dependencies]
 trybuild = "1"

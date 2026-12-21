@@ -17,44 +17,48 @@ fn segment_distance(point: [f32; 2], start: [f32; 2], end: [f32; 2]) -> f32 {
 pub fn bake_sdf(path: &BezPath, bounds: Rect, width: usize, height: usize) -> Vec<f32> {
     let edges: Vec<[[f32; 2]; 2]> = flatten_contours(path, FLATTEN_TOLERANCE)
         .iter()
-        .flat_map(|c| (0..c.len()).map(|i| [c[i], c[(i + 1) % c.len()]]))
+        .flat_map(|contour| {
+            (0..contour.len()).map(|index| [contour[index], contour[(index + 1) % contour.len()]])
+        })
         .collect();
 
     let mut field = vec![0.0f32; width * height];
     for y in 0..height {
         for x in 0..width {
-            let px = bounds.x0 as f32 + (x as f32 + 0.5) / width as f32 * bounds.width() as f32;
-            let py = bounds.y0 as f32 + (y as f32 + 0.5) / height as f32 * bounds.height() as f32;
-            let dist = edges
+            let point_x =
+                bounds.x0 as f32 + (x as f32 + 0.5) / width as f32 * bounds.width() as f32;
+            let point_y =
+                bounds.y0 as f32 + (y as f32 + 0.5) / height as f32 * bounds.height() as f32;
+            let distance = edges
                 .iter()
-                .map(|[a, b]| segment_distance([px, py], *a, *b))
+                .map(|[a, b]| segment_distance([point_x, point_y], *a, *b))
                 .fold(f32::MAX, f32::min);
-            let inside = path.contains(Point::new(px as f64, py as f64));
-            field[y * width + x] = if inside { -dist } else { dist };
+            let inside = path.contains(Point::new(point_x as f64, point_y as f64));
+            field[y * width + x] = if inside { -distance } else { distance };
         }
     }
     field
 }
 
 // segments longer than the stroke half width show round bumps at every joint
-fn subdivide_polyline(points: &[[f32; 2]], max_len: f32) -> Vec<[f32; 2]> {
+fn subdivide_polyline(points: &[[f32; 2]], max_length: f32) -> Vec<[f32; 2]> {
     if points.len() < 2 {
         return points.to_vec();
     }
-    let mut out = vec![points[0]];
+    let mut subdivided = vec![points[0]];
     for pair in points.windows(2) {
         let (a, b) = (pair[0], pair[1]);
-        let len = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
-        let steps = (len / max_len).ceil().max(1.0) as usize;
-        for i in 1..=steps {
-            let fraction = i as f32 / steps as f32;
-            out.push([
+        let length = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+        let steps = (length / max_length).ceil().max(1.0) as usize;
+        for step in 1..=steps {
+            let fraction = step as f32 / steps as f32;
+            subdivided.push([
                 a[0] + (b[0] - a[0]) * fraction,
                 a[1] + (b[1] - a[1]) * fraction,
             ]);
         }
     }
-    out
+    subdivided
 }
 
 fn segment_distance_and_fraction(point: [f32; 2], start: [f32; 2], end: [f32; 2]) -> (f32, f32) {

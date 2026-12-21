@@ -179,9 +179,13 @@ impl Names {
 }
 
 #[cfg(debug_assertions)]
+static NAMES: std::sync::Mutex<Option<Names>> = std::sync::Mutex::new(None);
+
+#[cfg(debug_assertions)]
 fn remember(name: &str) -> Option<&'static str> {
-    static NAMES: std::sync::Mutex<Option<Names>> = std::sync::Mutex::new(None);
-    let mut names = NAMES.lock().ok()?;
+    let mut names = NAMES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     names
         .get_or_insert_with(|| Names {
             known: std::collections::HashSet::new(),
@@ -311,5 +315,20 @@ mod tests {
     #[test]
     fn a_release_id_is_only_its_hash() {
         assert_eq!(std::mem::size_of::<Id>(), std::mem::size_of::<u64>());
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn a_poisoned_name_set_still_remembers_names() {
+        let poisoner = std::thread::spawn(|| {
+            let _guard = NAMES.lock();
+            panic!("poisoning the name set on purpose");
+        });
+        assert!(poisoner.join().is_err());
+        assert!(NAMES.is_poisoned());
+        assert_eq!(
+            format!("{:?}", String::from("after poison").into_id()),
+            "Id(\"after poison\")"
+        );
     }
 }
