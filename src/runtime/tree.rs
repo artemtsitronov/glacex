@@ -74,9 +74,9 @@ mod tests {
     use crate::layout::{Align, Justify};
     use crate::store::Store;
     use crate::test_util::{FakeText, rect};
-    use crate::widget::Column;
     use crate::widget::FrameInfo;
     use crate::widget::Row;
+    use crate::widget::{Button, Column};
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -286,5 +286,54 @@ mod tests {
                 ("normal".to_string(), Some(theme.text_primary)),
             ]
         );
+    }
+
+    fn painted_ids(tree: &dyn Widget, log: &Log) -> Vec<Id> {
+        log.borrow_mut().clear();
+        paint_into(tree, &mut DrawQueue::default());
+        log.borrow().iter().map(|(id, _)| *id).collect()
+    }
+
+    #[test]
+    fn siblings_keep_their_positional_ids_around_a_none() {
+        let log: Log = Rc::new(RefCell::new(Vec::new()));
+        let probe = || Probe {
+            size: Size {
+                width: 10.0,
+                height: 10.0,
+            },
+            log: log.clone(),
+        };
+        let tree = |middle: Option<Probe>| Row::new().child(probe()).child(middle).child(probe());
+        let root = Id::new("root");
+
+        assert_eq!(
+            painted_ids(&tree(Some(probe())), &log),
+            vec![root.child(0), root.child(1), root.child(2)]
+        );
+        assert_eq!(
+            painted_ids(&tree(None), &log),
+            vec![root.child(0), root.child(2)]
+        );
+        assert_eq!(
+            painted_ids(
+                &Row::new().child(probe()).child(probe()).child(probe()),
+                &log
+            ),
+            vec![root.child(0), root.child(1), root.child(2)]
+        );
+    }
+
+    #[test]
+    fn none_and_unit_draw_nothing() {
+        let tree = Row::new()
+            .child(None::<Button>)
+            .child(())
+            .child(Some(Button::new("shown")));
+        let mut draw_queue = DrawQueue::default();
+        paint_into(&tree, &mut draw_queue);
+        let mut only_button = DrawQueue::default();
+        paint_into(&Row::new().child(Button::new("shown")), &mut only_button);
+        assert_eq!(draw_queue.iter().count(), only_button.iter().count());
     }
 }

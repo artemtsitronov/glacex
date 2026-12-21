@@ -3,6 +3,7 @@ mod button;
 mod checkbox;
 mod column;
 mod label;
+mod optional;
 mod placement;
 mod row;
 
@@ -276,6 +277,11 @@ pub trait Widget: Capabilities {
 
     /// Description to screen readers (opt)
     fn accessibility(&self, _context: &mut AccessibilityContext) {}
+
+    #[doc(hidden)]
+    fn is_absent(&self) -> bool {
+        false
+    }
 }
 
 #[cfg(test)]

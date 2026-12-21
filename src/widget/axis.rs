@@ -62,9 +62,9 @@ pub(crate) fn measure_flex(
     let content = constraints_inside(constraints, padding);
     let child_constraints =
         Constraints::loose(flex.axis.size(f32::INFINITY, flex.axis.cross(content.max)));
-    let sizes: Vec<Size> = children
-        .iter()
-        .map(|child| measure_child(child.as_ref(), context, child_constraints))
+    let sizes: Vec<Size> = present(children)
+        .into_iter()
+        .map(|child| measure_child(child, context, child_constraints))
         .collect();
 
     let lines = flex.lines(&sizes, flex.axis.main(content.max));
@@ -91,19 +91,20 @@ pub(crate) fn arrange_flex(
 ) -> Vec<Rect> {
     let content = rect.inset(padding);
     let child_constraints = Constraints::loose(content.size);
-    let outer: Vec<Size> = children
+    let present = present(children);
+    let outer: Vec<Size> = present
         .iter()
-        .map(|child| measure_child(child.as_ref(), context, child_constraints))
+        .map(|child| measure_child(*child, context, child_constraints))
         .collect();
 
     let main_available = flex.axis.main(content.size);
     let lines = flex.lines(&outer, main_available);
     let single_line = lines.len() == 1 && !flex.wrap;
 
-    let mut rects = Vec::with_capacity(children.len());
+    let mut rects = Vec::with_capacity(present.len());
     let mut line_offset = 0.0;
     for line in lines {
-        let line_children = &children[line.clone()];
+        let line_children = &present[line.clone()];
         let line_sizes = &outer[line];
         let cross_available = if single_line {
             flex.axis.cross(content.size)
@@ -136,11 +137,32 @@ pub(crate) fn arrange_flex(
                 },
                 size: flex.axis.size(main, cross),
             };
-            rects.push(rect_in_slot(child.as_ref(), slot));
+            rects.push(rect_in_slot(*child, slot));
         }
         line_offset += cross_available + flex.spacing();
     }
-    rects
+    let mut present_rects = rects.into_iter();
+    children
+        .iter()
+        .map(|child| {
+            if child.is_absent() {
+                Rect {
+                    origin: content.origin,
+                    size: Size::default(),
+                }
+            } else {
+                present_rects.next().unwrap_or_default()
+            }
+        })
+        .collect()
+}
+
+fn present(children: &[Box<dyn Widget>]) -> Vec<&dyn Widget> {
+    children
+        .iter()
+        .map(|child| child.as_ref())
+        .filter(|child| !child.is_absent())
+        .collect()
 }
 
 #[derive(Clone, Copy)]
@@ -206,6 +228,7 @@ impl Axis {
 mod tests {
     use super::*;
     use crate::Theme;
+    use crate::test_util::Fixed;
     use crate::test_util::{FakeText, fixed, rect};
 
     struct Spec {
@@ -439,5 +462,53 @@ mod tests {
                 rect(100.0, 0.0, 40.0, 20.0),
             ]
         );
+    }
+
+    fn with_absent_children() -> Vec<Box<dyn Widget>> {
+        vec![
+            Box::new(fixed(30.0, 20.0)),
+            Box::new(None::<Fixed>),
+            Box::new(()),
+            Box::new(fixed(30.0, 20.0)),
+        ]
+    }
+
+    #[test]
+    fn an_absent_child_takes_no_space_and_adds_no_gap() {
+        let rects = arrange(
+            &row(10.0, false),
+            with_absent_children(),
+            rect(0.0, 0.0, 200.0, 100.0),
+        );
+        assert_eq!(
+            rects,
+            vec![
+                rect(0.0, 0.0, 30.0, 20.0),
+                rect(0.0, 0.0, 0.0, 0.0),
+                rect(0.0, 0.0, 0.0, 0.0),
+                rect(40.0, 0.0, 30.0, 20.0),
+            ]
+        );
+        let constraints = Constraints::loose(Size {
+            width: 200.0,
+            height: 100.0,
+        });
+        assert_eq!(
+            measure(&row(10.0, false), with_absent_children(), constraints),
+            Size {
+                width: 70.0,
+                height: 20.0,
+            }
+        );
+    }
+
+    #[test]
+    fn an_absent_child_does_not_push_its_siblings_onto_a_new_line() {
+        let rects = arrange(
+            &row(10.0, true),
+            with_absent_children(),
+            rect(0.0, 0.0, 70.0, 100.0),
+        );
+        assert_eq!(rects[3], rect(40.0, 0.0, 30.0, 20.0));
     }
 }
