@@ -771,7 +771,7 @@ mod tests {
 
         assert_eq!(engine.warnings.len(), 1);
         let warning = &engine.warnings[0];
-        assert!(warning.contains(&format!("{:?}", Id::new("same"))));
+        assert!(warning.contains("the explicit id \"same\" in one frame"));
         assert!(warning.contains("the one at root › child 1 › child 0 (20×20 at 0, "));
         assert!(warning.contains("the hidden one at root › child 2"));
     }

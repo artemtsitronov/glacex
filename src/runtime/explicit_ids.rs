@@ -12,9 +12,13 @@ pub(crate) struct Duplicate {
 
 impl Duplicate {
     pub(crate) fn warning(&self) -> String {
+        let id = match self.id.name() {
+            Some(name) => format!("{name:?}"),
+            None => format!("{:?}", self.id),
+        };
         format!(
-            "glacex: two widgets declare the explicit id {:?} in one frame: {} and {}. They share one state; give each its own id.",
-            self.id, self.first, self.second
+            "glacex: two widgets declare the explicit id {id} in one frame: {} and {}. They share one state; give each its own id.",
+            self.first, self.second
         )
     }
 }

@@ -16,20 +16,76 @@ const fn fnv1a(bytes: &[u8]) -> u64 {
     fnv1a_from(FNV_OFFSET_BASIS, bytes)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy)]
 pub struct Id {
     hash: u64,
+    #[cfg(debug_assertions)]
+    name: Option<&'static str>,
+}
+
+impl PartialEq for Id {
+    fn eq(&self, other: &Id) -> bool {
+        self.hash == other.hash
+    }
+}
+
+impl Eq for Id {}
+
+impl std::hash::Hash for Id {
+    fn hash<State: std::hash::Hasher>(&self, state: &mut State) {
+        self.hash.hash(state);
+    }
+}
+
+impl std::fmt::Debug for Id {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.name() {
+            Some(name) => write!(f, "Id({name:?})"),
+            None => write!(f, "Id(#{:016x})", self.hash),
+        }
+    }
 }
 
 impl Id {
     pub const fn new(name: &'static str) -> Id {
         Id {
             hash: fnv1a(name.as_bytes()),
+            #[cfg(debug_assertions)]
+            name: Some(name),
         }
     }
 
     fn from_hash(hash: u64) -> Id {
-        Id { hash }
+        Id {
+            hash,
+            #[cfg(debug_assertions)]
+            name: None,
+        }
+    }
+
+    fn named(hash: u64, name: impl FnOnce() -> Option<String>) -> Id {
+        #[cfg(debug_assertions)]
+        {
+            Id {
+                hash,
+                name: name().and_then(|name| remember(&name)),
+            }
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            let _ = name;
+            Id::from_hash(hash)
+        }
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) fn name(&self) -> Option<&'static str> {
+        self.name
+    }
+
+    #[cfg(not(debug_assertions))]
+    pub(crate) fn name(&self) -> Option<&'static str> {
+        None
     }
 
     /// Id of the `index`th child of this widget (positional ids).
@@ -50,7 +106,7 @@ impl IntoId for Id {
 
 impl IntoId for &str {
     fn into_id(self) -> Id {
-        Id::from_hash(fnv1a(self.as_bytes()))
+        Id::named(fnv1a(self.as_bytes()), || Some(self.to_owned()))
     }
 }
 
@@ -70,7 +126,7 @@ macro_rules! integer_into_id {
     ($($integer:ty),*) => {$(
         impl IntoId for $integer {
             fn into_id(self) -> Id {
-                Id::from_hash(fnv1a(&(self as i128).to_le_bytes()))
+                Id::named(fnv1a(&(self as i128).to_le_bytes()), || Some(self.to_string()))
             }
         }
     )*};
@@ -82,9 +138,14 @@ macro_rules! tuple_into_id {
     ($($part:ident: $index:tt),+) => {
         impl<$($part: IntoId),+> IntoId for ($($part,)+) {
             fn into_id(self) -> Id {
-                let mut hash = FNV_OFFSET_BASIS;
-                $(hash = fnv1a_from(hash, &self.$index.into_id().hash.to_le_bytes());)+
-                Id::from_hash(hash)
+                let parts = [$(self.$index.into_id()),+];
+                let hash = parts.iter().fold(FNV_OFFSET_BASIS, |hash, part| {
+                    fnv1a_from(hash, &part.hash.to_le_bytes())
+                });
+                Id::named(hash, || {
+                    let names: Option<Vec<&str>> = parts.iter().map(Id::name).collect();
+                    names.map(|names| format!("({})", names.join(", ")))
+                })
             }
         }
     };
@@ -92,6 +153,42 @@ macro_rules! tuple_into_id {
 
 tuple_into_id!(First: 0, Second: 1);
 tuple_into_id!(First: 0, Second: 1, Third: 2);
+
+#[cfg(debug_assertions)]
+const NAME_LIMIT: usize = 10_000;
+
+#[cfg(debug_assertions)]
+struct Names {
+    known: std::collections::HashSet<&'static str>,
+    limit: usize,
+}
+
+#[cfg(debug_assertions)]
+impl Names {
+    fn remember(&mut self, name: &str) -> Option<&'static str> {
+        if let Some(known) = self.known.get(name) {
+            return Some(known);
+        }
+        if self.known.len() >= self.limit {
+            return None;
+        }
+        let leaked: &'static str = Box::leak(name.to_owned().into_boxed_str());
+        self.known.insert(leaked);
+        Some(leaked)
+    }
+}
+
+#[cfg(debug_assertions)]
+fn remember(name: &str) -> Option<&'static str> {
+    static NAMES: std::sync::Mutex<Option<Names>> = std::sync::Mutex::new(None);
+    let mut names = NAMES.lock().ok()?;
+    names
+        .get_or_insert_with(|| Names {
+            known: std::collections::HashSet::new(),
+            limit: NAME_LIMIT,
+        })
+        .remember(name)
+}
 
 #[cfg(test)]
 mod tests {
@@ -162,5 +259,57 @@ mod tests {
     #[test]
     fn tuple_parts_do_not_run_into_each_other() {
         assert_ne!(("ab", "").into_id(), ("a", "b").into_id());
+    }
+
+    #[test]
+    fn the_same_string_gives_equal_ids_from_a_const_or_a_runtime_string() {
+        const SAVE: Id = Id::new("save");
+        let runtime = String::from("sa") + "ve";
+        assert_eq!(SAVE, runtime.as_str().into_id());
+        assert_eq!(SAVE, runtime.into_id());
+    }
+
+    #[test]
+    fn equality_and_hashing_ignore_the_name() {
+        let named = Id::new("save");
+        let unnamed = Id::from_hash(named.hash);
+        assert_eq!(named, unnamed);
+        let set: std::collections::HashSet<Id> = [named].into();
+        assert!(set.contains(&unnamed));
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn debug_shows_the_name_when_known_and_the_hash_otherwise() {
+        assert_eq!(format!("{:?}", Id::new("save")), "Id(\"save\")");
+        assert_eq!(
+            format!("{:?}", String::from("open").into_id()),
+            "Id(\"open\")"
+        );
+        assert_eq!(format!("{:?}", ("row", 7).into_id()), "Id(\"(row, 7)\")");
+        let positional = Id::new("root").child(0);
+        assert_eq!(
+            format!("{positional:?}"),
+            format!("Id(#{:016x})", positional.hash)
+        );
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn names_past_the_limit_are_not_remembered() {
+        let mut names = Names {
+            known: std::collections::HashSet::new(),
+            limit: 2,
+        };
+        assert_eq!(names.remember("a"), Some("a"));
+        assert_eq!(names.remember("b"), Some("b"));
+        assert_eq!(names.remember("c"), None);
+        assert_eq!(names.remember("a"), Some("a"));
+    }
+
+    #[cfg(not(debug_assertions))]
+    #[test]
+    fn a_release_id_is_only_its_hash() {
+        assert_eq!(std::mem::size_of::<Id>(), std::mem::size_of::<u64>());
     }
 }
