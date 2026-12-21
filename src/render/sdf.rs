@@ -31,7 +31,7 @@ pub fn bake_sdf(path: &BezPath, bounds: Rect, width: usize, height: usize) -> Ve
                 bounds.y0 as f32 + (y as f32 + 0.5) / height as f32 * bounds.height() as f32;
             let distance = edges
                 .iter()
-                .map(|[a, b]| segment_distance([point_x, point_y], *a, *b))
+                .map(|[start, end]| segment_distance([point_x, point_y], *start, *end))
                 .fold(f32::MAX, f32::min);
             let inside = path.contains(Point::new(point_x as f64, point_y as f64));
             field[y * width + x] = if inside { -distance } else { distance };
@@ -47,14 +47,14 @@ fn subdivide_polyline(points: &[[f32; 2]], max_length: f32) -> Vec<[f32; 2]> {
     }
     let mut subdivided = vec![points[0]];
     for pair in points.windows(2) {
-        let (a, b) = (pair[0], pair[1]);
-        let length = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+        let (start, end) = (pair[0], pair[1]);
+        let length = ((end[0] - start[0]).powi(2) + (end[1] - start[1]).powi(2)).sqrt();
         let steps = (length / max_length).ceil().max(1.0) as usize;
         for step in 1..=steps {
             let fraction = step as f32 / steps as f32;
             subdivided.push([
-                a[0] + (b[0] - a[0]) * fraction,
-                a[1] + (b[1] - a[1]) * fraction,
+                start[0] + (end[0] - start[0]) * fraction,
+                start[1] + (end[1] - start[1]) * fraction,
             ]);
         }
     }

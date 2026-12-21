@@ -18,15 +18,15 @@ fn resolution_for_bounds(bounds: Rect, scale: f32) -> (u32, u32) {
 fn f32_to_f16_bits(value: f32) -> u16 {
     let bits = value.to_bits();
     let sign = ((bits >> 16) & 0x8000) as u16;
-    let exp = ((bits >> 23) & 0xff) as i32 - 127 + 15;
+    let exponent = ((bits >> 23) & 0xff) as i32 - 127 + 15;
     let mantissa = bits & 0x7fffff;
 
-    if exp <= 0 {
+    if exponent <= 0 {
         sign
-    } else if exp >= 0x1f {
+    } else if exponent >= 0x1f {
         sign | 0x7c00
     } else {
-        sign | ((exp as u16) << 10) | (mantissa >> 13) as u16
+        sign | ((exponent as u16) << 10) | (mantissa >> 13) as u16
     }
 }
 
