@@ -1,4 +1,4 @@
-use super::axis::{Axis, Flex, arrange_flex, measure_flex};
+use super::axis::{Axis, ChildSlots, Flex, arrange_flex, measure_flex};
 use crate::Id;
 use crate::advanced::Widget as WidgetDerive;
 use crate::geometry::{Constraints, Rect, Size};
@@ -10,6 +10,7 @@ pub struct Column {
     id: Option<Id>,
     disabled: bool,
     children: Vec<Box<dyn Widget>>,
+    slots: ChildSlots,
     flex: Flex,
     layout: LayoutProps,
 }
@@ -20,6 +21,7 @@ impl Default for Column {
             id: None,
             disabled: false,
             children: Vec::new(),
+            slots: ChildSlots::default(),
             flex: Flex::new(Axis::Vertical),
             layout: LayoutProps::default(),
         }
@@ -32,16 +34,19 @@ impl Column {
     }
 
     pub fn children<W: Widget + 'static>(mut self, children: impl IntoIterator<Item = W>) -> Self {
+        let before = self.children.len();
         self.children.extend(
             children
                 .into_iter()
                 .map(|child| Box::new(child) as Box<dyn Widget>),
         );
+        self.slots.push_list(self.children.len() - before);
         self
     }
 
     pub fn child(mut self, child: impl Widget + 'static) -> Self {
         self.children.push(Box::from(child));
+        self.slots.push_child();
         self
     }
 
@@ -85,6 +90,10 @@ impl Widget for Column {
 
     fn children(&self) -> &[Box<dyn Widget>] {
         &self.children
+    }
+
+    fn child_id(&self, id: Id, index: usize) -> Id {
+        self.slots.child_id(id, index)
     }
 
     fn arrange(&self, context: &mut LayoutContext, rect: Rect) -> Vec<Rect> {

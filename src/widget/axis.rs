@@ -1,4 +1,5 @@
 use crate::geometry::{Constraints, Point, Rect, Size};
+use crate::id::Id;
 use std::ops::Range;
 
 use crate::layout::{
@@ -49,6 +50,48 @@ impl Flex {
             .iter()
             .map(|size| self.axis.cross(*size))
             .fold(0.0, f32::max)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ChildSlot {
+    slot: usize,
+    item: Option<usize>,
+}
+
+#[derive(Default)]
+pub(crate) struct ChildSlots {
+    slots: Vec<ChildSlot>,
+    next_slot: usize,
+}
+
+impl ChildSlots {
+    pub(crate) fn push_child(&mut self) {
+        self.slots.push(ChildSlot {
+            slot: self.next_slot,
+            item: None,
+        });
+        self.next_slot += 1;
+    }
+
+    pub(crate) fn push_list(&mut self, count: usize) {
+        let slot = self.next_slot;
+        self.slots.extend((0..count).map(|item| ChildSlot {
+            slot,
+            item: Some(item),
+        }));
+        self.next_slot += 1;
+    }
+
+    pub(crate) fn child_id(&self, id: Id, index: usize) -> Id {
+        match self.slots.get(index) {
+            Some(ChildSlot {
+                slot,
+                item: Some(item),
+            }) => id.child(*slot).child(*item),
+            Some(ChildSlot { slot, item: None }) => id.child(*slot),
+            None => id.child(index),
+        }
     }
 }
 

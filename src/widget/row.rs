@@ -1,4 +1,4 @@
-use super::axis::{Axis, Flex, arrange_flex, measure_flex};
+use super::axis::{Axis, ChildSlots, Flex, arrange_flex, measure_flex};
 use crate::Id;
 use crate::advanced::Widget as WidgetDerive;
 use crate::geometry::{Constraints, Rect, Size};
@@ -10,6 +10,7 @@ pub struct Row {
     id: Option<Id>,
     disabled: bool,
     children: Vec<Box<dyn Widget>>,
+    slots: ChildSlots,
     flex: Flex,
     layout: LayoutProps,
 }
@@ -20,6 +21,7 @@ impl Default for Row {
             id: None,
             disabled: false,
             children: Vec::new(),
+            slots: ChildSlots::default(),
             flex: Flex::new(Axis::Horizontal),
             layout: LayoutProps::default(),
         }
@@ -32,16 +34,19 @@ impl Row {
     }
 
     pub fn children<W: Widget + 'static>(mut self, children: impl IntoIterator<Item = W>) -> Self {
+        let before = self.children.len();
         self.children.extend(
             children
                 .into_iter()
                 .map(|child| Box::new(child) as Box<dyn Widget>),
         );
+        self.slots.push_list(self.children.len() - before);
         self
     }
 
     pub fn child(mut self, child: impl Widget + 'static) -> Self {
         self.children.push(Box::from(child));
+        self.slots.push_child();
         self
     }
 
@@ -85,6 +90,10 @@ impl Widget for Row {
 
     fn children(&self) -> &[Box<dyn Widget>] {
         &self.children
+    }
+
+    fn child_id(&self, id: Id, index: usize) -> Id {
+        self.slots.child_id(id, index)
     }
 
     fn arrange(&self, context: &mut LayoutContext, rect: Rect) -> Vec<Rect> {
@@ -156,5 +165,37 @@ mod tests {
             rects,
             vec![rect(0.0, 0.0, 20.0, 30.0), rect(30.0, 0.0, 170.0, 30.0)]
         );
+    }
+
+    fn laid_out(row: Row) -> Vec<Rect> {
+        row.arrange(
+            &mut LayoutContext::new(&mut FakeText::new(), Theme::default()),
+            rect(0.0, 0.0, 120.0, 200.0),
+        )
+    }
+
+    fn styled() -> Row {
+        Row::new().gap(10).wrap(true).justify(Justify::SpaceBetween)
+    }
+
+    #[test]
+    fn a_children_list_lays_out_exactly_like_the_same_children_added_one_by_one() {
+        let sizes = [(40.0, 20.0), (30.0, 30.0), (50.0, 10.0), (20.0, 20.0)];
+        let flat = sizes
+            .iter()
+            .fold(styled(), |row, &(width, height)| {
+                row.child(fixed(width, height))
+            })
+            .child(fixed(0.0, 10.0).flex(1.0));
+        let listed = styled()
+            .child(fixed(40.0, 20.0))
+            .children(
+                sizes[1..3]
+                    .iter()
+                    .map(|&(width, height)| fixed(width, height)),
+            )
+            .child(fixed(20.0, 20.0))
+            .child(fixed(0.0, 10.0).flex(1.0));
+        assert_eq!(laid_out(listed), laid_out(flat));
     }
 }

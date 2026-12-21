@@ -70,6 +70,13 @@ impl<W: Widget> Widget for Option<W> {
     fn is_absent(&self) -> bool {
         self.as_ref().is_none_or(Widget::is_absent)
     }
+
+    fn child_id(&self, id: Id, index: usize) -> Id {
+        match self {
+            Some(widget) => widget.child_id(id, index),
+            None => id.child(index),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -123,6 +130,17 @@ mod tests {
         assert_eq!(some.children().len(), 2);
         assert_eq!(measured(&some), measured(&plain));
         assert!(Some(Checkbox::new()).is_focusable());
+
+        let listed = || {
+            Column::new()
+                .child(fixed(1.0, 1.0))
+                .children([fixed(1.0, 1.0)])
+        };
+        let parent = Id::new("parent");
+        assert_eq!(
+            Some(listed()).child_id(parent, 1),
+            listed().child_id(parent, 1)
+        );
 
         let mut text = FakeText::new();
         let mut context = LayoutContext::new(&mut text, Theme::default());

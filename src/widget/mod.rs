@@ -282,6 +282,11 @@ pub trait Widget: Capabilities {
     fn is_absent(&self) -> bool {
         false
     }
+
+    #[doc(hidden)]
+    fn child_id(&self, id: Id, index: usize) -> Id {
+        id.child(index)
+    }
 }
 
 #[cfg(test)]

@@ -43,7 +43,7 @@ pub(crate) fn paint_tree(
 
         paint_tree(
             child.as_ref(),
-            id.child(index),
+            widget.child_id(id, index),
             child_rect,
             layout_context,
             paint_context,
@@ -58,7 +58,7 @@ fn keep_hidden_subtree(widget: &dyn Widget, id: Id, paint_context: &mut PaintCon
         paint_context.keep_hidden(id);
     }
     for (index, child) in widget.children().iter().enumerate() {
-        let child_id = child.explicit_id().unwrap_or(id.child(index));
+        let child_id = child.explicit_id().unwrap_or(widget.child_id(id, index));
         keep_hidden_subtree(child.as_ref(), child_id, paint_context);
     }
 }
@@ -335,5 +335,94 @@ mod tests {
         let mut only_button = DrawQueue::default();
         paint_into(&Row::new().child(Button::new("shown")), &mut only_button);
         assert_eq!(draw_queue.iter().count(), only_button.iter().count());
+    }
+
+    struct Named {
+        name: &'static str,
+        log: Log,
+    }
+
+    impl Widget for Named {
+        fn measure(&self, _context: &mut LayoutContext, constraints: Constraints) -> Size {
+            constraints.constrain(Size {
+                width: 10.0,
+                height: 10.0,
+            })
+        }
+
+        fn paint(&self, context: &mut PaintContext<'_>, rect: Rect) {
+            self.log.borrow_mut().push((context.id(), rect));
+        }
+    }
+
+    impl Capabilities for Named {
+        fn explicit_id(&self) -> Option<Id> {
+            Some(Id::new(self.name))
+        }
+    }
+
+    fn list_probes(log: &Log, count: usize) -> impl Iterator<Item = Probe> {
+        let log = log.clone();
+        (0..count).map(move |_| Probe {
+            size: Size {
+                width: 10.0,
+                height: 10.0,
+            },
+            log: log.clone(),
+        })
+    }
+
+    #[test]
+    fn the_sibling_after_a_children_list_keeps_its_id_whatever_the_list_holds() {
+        let log: Log = Rc::new(RefCell::new(Vec::new()));
+        let root = Id::new("root");
+        for count in [0, 1, 3] {
+            let tree = Row::new()
+                .children(list_probes(&log, count))
+                .child(Named {
+                    name: "after",
+                    log: log.clone(),
+                })
+                .child(list_probes(&log, 1).next());
+            let ids = painted_ids(&tree, &log);
+            assert_eq!(ids[count..], [Id::new("after"), root.child(2)]);
+        }
+    }
+
+    #[test]
+    fn items_in_a_children_list_are_indexed_within_the_list() {
+        let log: Log = Rc::new(RefCell::new(Vec::new()));
+        let root = Id::new("root");
+        let tree = Row::new()
+            .children(list_probes(&log, 1))
+            .children(list_probes(&log, 3))
+            .child(list_probes(&log, 1).next());
+        let list = root.child(1);
+        assert_eq!(
+            painted_ids(&tree, &log),
+            vec![
+                root.child(0).child(0),
+                list.child(0),
+                list.child(1),
+                list.child(2),
+                root.child(2),
+            ]
+        );
+    }
+
+    #[test]
+    fn explicit_ids_inside_a_children_list_are_unaffected() {
+        let log: Log = Rc::new(RefCell::new(Vec::new()));
+        let named = |name| Named {
+            name,
+            log: log.clone(),
+        };
+        let tree = Row::new()
+            .child(list_probes(&log, 1).next())
+            .children([named("first"), named("second")]);
+        assert_eq!(
+            painted_ids(&tree, &log)[1..],
+            [Id::new("first"), Id::new("second")]
+        );
     }
 }
