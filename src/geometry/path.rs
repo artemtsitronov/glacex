@@ -4,8 +4,9 @@ use kurbo::{
     BezPath, Ellipse, ParamCurveNearest, PathEl, Point as KurboPoint, RoundedRect,
     Shape as KurboShape,
 };
+use std::fmt;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct MeasurablePath {
     shape: PathShape,
 }
@@ -86,11 +87,23 @@ impl MeasurablePath {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct PathBuilder {
     path: BezPath,
     piece_start: KurboPoint,
     stroke_width: f32,
+}
+
+impl fmt::Debug for MeasurablePath {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MeasurablePath").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for PathBuilder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PathBuilder").finish_non_exhaustive()
+    }
 }
 
 impl Default for PathBuilder {
@@ -232,6 +245,20 @@ mod tests {
             .line_to(point(100.0, 100.0))
             .line_to(point(0.0, 100.0));
         if closed { builder.close() } else { builder }
+    }
+
+    #[test]
+    fn debug_output_names_no_kurbo_type() {
+        let paths = [
+            MeasurablePath::rect(Rect::new(0.0, 0.0, 10.0, 10.0), [2.0; 4]),
+            MeasurablePath::ellipse(Rect::new(0.0, 0.0, 10.0, 10.0), Angle::default()),
+            square(true).build(),
+            square(false).build(),
+        ];
+        for path in paths {
+            assert_eq!(format!("{path:?}"), "MeasurablePath { .. }");
+        }
+        assert_eq!(format!("{:?}", square(false)), "PathBuilder { .. }");
     }
 
     #[test]

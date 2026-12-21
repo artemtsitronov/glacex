@@ -20,22 +20,13 @@ include = [
 ]
 
 [dependencies]
-accesskit = "0.25"
-accesskit_winit = "0.34"
-arboard = { version = "3.7.0", features = ["wayland-data-control"] }
 bytemuck = { version = "1.25.2", features = ["derive"] }
-env_logger = "0.11.11"
 glyphon = "0.12.0"
-log = "0.4"
 pollster = "1.0.1"
-taffy = "0.15.0"
 wgpu = "30.0.1"
 winit = "0.30.13"
 image = "0.25.10"
 kurbo = "0.13.1"
-uuid = { version = "1.26.1", features = ["v4"] }
-tree-sitter = "0.26.13"
-tree-sitter-rust = "0.24.2"
 glacex-macros = { path = "glacex-macros", version = "0.3.0" }
 
 [dev-dependencies]

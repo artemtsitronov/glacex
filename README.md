@@ -13,7 +13,7 @@
   <a href="https://github.com/artemtsitronov/glacex/stargazers"><img src="https://img.shields.io/github/stars/artemtsitronov/glacex?style=for-the-badge&logo=github&logoColor=cdd6f4&label=stars&labelColor=181825&color=f9e2af" alt="GitHub Stars"></a>
 </p>
 
-An immediate mode UI library for Rust that runs on the GPU. Written from scratch on top of `wgpu`, `winit` and `taffy`.
+An immediate mode UI library for Rust that runs on the GPU. Written from scratch on top of `wgpu` and `winit`.
 
 Developed by **Artem Tsitronov**(author) and Glacex **contributors**(thank you so much <3).
 If you have any questions or problems, just email me at <artemtsitronov@gmail.com>
@@ -57,18 +57,14 @@ If you have any questions or problems, just email me at <artemtsitronov@gmail.co
 
 ## What is glacex?
 
-`glacex` is an immediate mode UI library for Rust with persistent state, fully GPU-Rendered, SDF, and accessibility features(via accesskit).
+`glacex` is an immediate mode UI library for Rust with persistent state, fully GPU-Rendered, SDF, and accessibility features.
 
 ## Main dependencies
 - **`winit`** handles the window and the event loop on every platform.
 - **`wgpu`** draws every shape on the GPU as an instanced SDF quad.
 - **`glyphon`** shapes the text and puts the glyphs into atlases, and each widget gets its own clipping.
-- **`taffy`** does the flexbox math for `row!` and `column!`.
 - **`image`** decodes images.
 - **`kurbo`** handles paths.
-- **`accesskit`** is responsible for accessibility features.
-
-Other minor dependencies such as `arboard`, `uuid`, `tree-sitter` are also present.
 
 ## Features
 
