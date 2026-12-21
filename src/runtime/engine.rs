@@ -75,12 +75,10 @@ impl Engine {
         };
         let hidden_ids = std::mem::take(&mut paint_context.hidden_ids);
         let disabled_ids = std::mem::take(&mut paint_context.disabled_ids);
-
-        let live: HashSet<Id> = next_hit_map
-            .ids()
-            .chain(hidden_ids.iter().copied())
+        let live: HashSet<Id> = std::mem::take(&mut paint_context.live_ids)
+            .into_iter()
             .collect();
-        store.retain_type::<Interaction>(|id| live.contains(&id));
+        store.retain_ids(|id| live.contains(&id));
 
         self.hit_map = next_hit_map;
         self.hidden_ids = hidden_ids;
@@ -119,11 +117,13 @@ impl Engine {
 mod tests {
     use super::*;
     use crate::Theme;
+    use crate::Ui;
     use crate::advanced::Capabilities;
     use crate::geometry::Constraints;
+    use crate::id::IntoId;
     use crate::input::Interaction;
     use crate::test_util::{FakeText, fixed};
-    use crate::widget::{Button, Checkbox, CheckboxState};
+    use crate::widget::{Button, Checkbox, CheckboxState, Column};
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
     use std::time::Instant;
@@ -517,5 +517,202 @@ mod tests {
             .unwrap()
             .checked();
         assert!(!checked);
+    }
+
+    fn checkbox_state(store: &RefCell<Store>, id: Id) -> Option<bool> {
+        store
+            .borrow_mut()
+            .get::<CheckboxState>(id)
+            .map(|state| state.checked())
+    }
+
+    fn check(store: &RefCell<Store>, id: Id) {
+        store
+            .borrow_mut()
+            .get::<CheckboxState>(id)
+            .unwrap()
+            .set_checked(true);
+    }
+
+    #[test]
+    fn a_widget_that_becomes_none_loses_its_state_and_comes_back_fresh() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let tree = |shown: bool| Column::new().child(shown.then(|| Checkbox::new().id("box")));
+        let id = Id::new("box");
+
+        frame_with(&mut engine, &store, &tree(true));
+        check(&store, id);
+        frame_with(&mut engine, &store, &tree(true));
+        assert_eq!(checkbox_state(&store, id), Some(true));
+        assert!(store.borrow_mut().get::<Interaction>(id).is_some());
+
+        frame_with(&mut engine, &store, &tree(false));
+        assert_eq!(checkbox_state(&store, id), None);
+        assert!(store.borrow_mut().get::<Interaction>(id).is_none());
+
+        frame_with(&mut engine, &store, &tree(true));
+        assert_eq!(checkbox_state(&store, id), Some(false));
+    }
+
+    #[test]
+    fn a_hidden_widget_keeps_its_state_whether_its_id_is_positional_or_explicit() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let tree = |visible: bool| {
+            Column::new()
+                .child(Checkbox::new().visible(visible))
+                .child(Checkbox::new().id("named").visible(visible))
+        };
+        let positional = ROOT.child(0);
+        let explicit = Id::new("named");
+
+        frame_with(&mut engine, &store, &tree(true));
+        check(&store, positional);
+        check(&store, explicit);
+        for _ in 0..3 {
+            frame_with(&mut engine, &store, &tree(false));
+        }
+        assert_eq!(checkbox_state(&store, positional), Some(true));
+        assert_eq!(checkbox_state(&store, explicit), Some(true));
+    }
+
+    #[test]
+    fn a_hidden_subtree_keeps_the_state_of_every_descendant() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let tree = |visible: bool| {
+            Column::new().child(
+                Column::new()
+                    .visible(visible)
+                    .child(Column::new().child(Checkbox::new()))
+                    .child(Checkbox::new().id("deep")),
+            )
+        };
+        let positional = ROOT.child(0).child(0).child(0);
+        let explicit = Id::new("deep");
+
+        frame_with(&mut engine, &store, &tree(true));
+        check(&store, positional);
+        check(&store, explicit);
+        for _ in 0..3 {
+            frame_with(&mut engine, &store, &tree(false));
+        }
+        assert_eq!(checkbox_state(&store, positional), Some(true));
+        assert_eq!(checkbox_state(&store, explicit), Some(true));
+    }
+
+    struct ClipAway {
+        children: Vec<Box<dyn Widget>>,
+        clipped: bool,
+    }
+
+    impl Widget for ClipAway {
+        fn measure(&self, _context: &mut LayoutContext, constraints: Constraints) -> Size {
+            constraints.max
+        }
+
+        fn paint(&self, context: &mut PaintContext<'_>, _rect: Rect) {
+            if self.clipped {
+                context.clip_children(Rect::new(1000.0, 1000.0, 1.0, 1.0));
+            }
+        }
+
+        fn children(&self) -> &[Box<dyn Widget>] {
+            &self.children
+        }
+
+        fn arrange(&self, _context: &mut LayoutContext, rect: Rect) -> Vec<Rect> {
+            vec![rect]
+        }
+    }
+
+    impl Capabilities for ClipAway {}
+
+    #[test]
+    fn a_clipped_away_child_keeps_its_state_and_interaction() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let tree = |clipped: bool| ClipAway {
+            children: vec![Box::new(Checkbox::new().id("box"))],
+            clipped,
+        };
+        let id = Id::new("box");
+
+        frame_with(&mut engine, &store, &tree(false));
+        frame_with(&mut engine, &store, &tree(false));
+        check(&store, id);
+        for _ in 0..3 {
+            frame_with(&mut engine, &store, &tree(true));
+        }
+        assert!(!engine.hit_map.ids().any(|hit| hit == id));
+        assert_eq!(checkbox_state(&store, id), Some(true));
+        assert!(store.borrow_mut().get::<Interaction>(id).is_some());
+    }
+
+    #[test]
+    fn removing_an_item_from_a_children_list_drops_only_that_items_state() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let tree = |items: &[usize]| {
+            Column::new()
+                .children(items.iter().map(|&item| Checkbox::new().id(("item", item))))
+                .child(Checkbox::new())
+        };
+        let item = |index: usize| ("item", index).into_id();
+        let after = ROOT.child(1);
+
+        frame_with(&mut engine, &store, &tree(&[0, 1, 2]));
+        for id in [item(0), item(1), item(2), after] {
+            check(&store, id);
+        }
+        frame_with(&mut engine, &store, &tree(&[0, 2]));
+
+        assert_eq!(checkbox_state(&store, item(0)), Some(true));
+        assert_eq!(checkbox_state(&store, item(1)), None);
+        assert_eq!(checkbox_state(&store, item(2)), Some(true));
+        assert_eq!(checkbox_state(&store, after), Some(true));
+    }
+
+    fn update_then_paint(engine: &mut Engine, ui: &mut Ui, root: &dyn Widget, checked: bool) {
+        engine.begin_frame(ui.store.get_mut());
+        ui.expect::<Interaction>("box");
+        ui.expect::<CheckboxState>("box").set_checked(checked);
+        engine.paint_frame(
+            root,
+            &ui.store,
+            WINDOW,
+            &mut FakeText::new(),
+            FrameInfo {
+                delta_time: 0.016,
+                scale_factor: 1.0,
+                theme: Theme::default(),
+            },
+        );
+    }
+
+    #[test]
+    fn state_is_collected_only_after_paint_so_update_can_still_read_it() {
+        let mut ui = Ui::default();
+        let mut engine = Engine::default();
+        let with_box = Column::new().child(Checkbox::new().id("box"));
+
+        frame_with(&mut engine, &ui.store, &with_box);
+        update_then_paint(&mut engine, &mut ui, &with_box, true);
+        assert!(ui.expect::<CheckboxState>("box").checked());
+
+        update_then_paint(&mut engine, &mut ui, &Column::new(), false);
+        assert!(ui.state::<CheckboxState>("box").is_none());
+        assert!(ui.state::<Interaction>("box").is_none());
+    }
+
+    #[test]
+    #[should_panic(expected = "with id")]
+    fn expect_on_a_collected_id_panics_like_an_unknown_id() {
+        let mut ui = Ui::default();
+        let mut engine = Engine::default();
+        frame_with(&mut engine, &ui.store, &Checkbox::new().id("box"));
+        frame_with(&mut engine, &ui.store, &Column::new());
+        ui.expect::<CheckboxState>("box");
     }
 }

@@ -82,6 +82,7 @@ pub struct PaintContext<'a> {
     clip: Option<Rect>,
     child_clip: Option<Rect>,
     pub(crate) hidden_ids: Vec<Id>,
+    pub(crate) live_ids: Vec<Id>,
     disabled: bool,
     pub(crate) disabled_ids: Vec<Id>,
 }
@@ -109,6 +110,7 @@ impl<'a> PaintContext<'a> {
             clip: None,
             child_clip: None,
             hidden_ids: Vec::new(),
+            live_ids: Vec::new(),
             disabled: false,
             disabled_ids: Vec::new(),
         }
@@ -133,6 +135,10 @@ impl<'a> PaintContext<'a> {
 
     pub(crate) fn keep_hidden(&mut self, id: Id) {
         self.hidden_ids.push(id);
+    }
+
+    pub(crate) fn keep_live(&mut self, id: Id) {
+        self.live_ids.push(id);
     }
 
     pub(crate) fn set_id(&mut self, id: Id) {

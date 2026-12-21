@@ -9,8 +9,12 @@ pub(crate) fn paint_tree(
     layout_context: &mut LayoutContext,
     paint_context: &mut PaintContext<'_>,
 ) {
+    if widget.is_absent() {
+        return;
+    }
     let explicit = widget.explicit_id();
     let id = explicit.unwrap_or(id);
+    paint_context.keep_live(id);
 
     if !widget.layout_props().visible {
         keep_hidden_subtree(widget, id, paint_context);
@@ -54,6 +58,10 @@ pub(crate) fn paint_tree(
 }
 
 fn keep_hidden_subtree(widget: &dyn Widget, id: Id, paint_context: &mut PaintContext<'_>) {
+    if widget.is_absent() {
+        return;
+    }
+    paint_context.keep_live(id);
     if widget.explicit_id().is_some() {
         paint_context.keep_hidden(id);
     }

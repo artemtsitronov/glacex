@@ -25,11 +25,8 @@ impl Store {
             .unwrap()
     }
 
-    /// Keep only the states of type `S` whose id passes `keep`; other types are untouched
-    pub(crate) fn retain_type<S: 'static>(&mut self, keep: impl Fn(Id) -> bool) {
-        let wanted = TypeId::of::<S>();
-        self.map
-            .retain(|(id, type_id), _| *type_id != wanted || keep(*id));
+    pub(crate) fn retain_ids(&mut self, keep: impl Fn(Id) -> bool) {
+        self.map.retain(|(id, _), _| keep(*id));
     }
 }
 
@@ -68,16 +65,18 @@ mod tests {
     }
 
     #[test]
-    fn retain_type_keeps_only_the_wanted_ids_of_that_type() {
+    fn retain_ids_drops_every_type_stored_under_an_unkept_id() {
         let mut store = Store::default();
         store.get_or_insert_with(Id::new("a"), || 1i32);
+        store.get_or_insert_with(Id::new("a"), || "kept");
         store.get_or_insert_with(Id::new("b"), || 2i32);
-        store.get_or_insert_with(Id::new("b"), || "other");
+        store.get_or_insert_with(Id::new("b"), || "dropped");
 
-        store.retain_type::<i32>(|id| id == Id::new("a"));
+        store.retain_ids(|id| id == Id::new("a"));
 
         assert_eq!(store.get::<i32>(Id::new("a")), Some(&mut 1));
+        assert_eq!(store.get::<&str>(Id::new("a")), Some(&mut "kept"));
         assert!(store.get::<i32>(Id::new("b")).is_none());
-        assert_eq!(store.get::<&str>(Id::new("b")), Some(&mut "other"));
+        assert!(store.get::<&str>(Id::new("b")).is_none());
     }
 }
