@@ -83,6 +83,8 @@ pub struct PaintContext<'a> {
     child_clip: Option<Rect>,
     pub(crate) hidden_ids: Vec<Id>,
     pub(crate) live_ids: Vec<Id>,
+    #[cfg(debug_assertions)]
+    pub(crate) explicit_ids: crate::runtime::ExplicitIds,
     disabled: bool,
     pub(crate) disabled_ids: Vec<Id>,
 }
@@ -111,6 +113,8 @@ impl<'a> PaintContext<'a> {
             child_clip: None,
             hidden_ids: Vec::new(),
             live_ids: Vec::new(),
+            #[cfg(debug_assertions)]
+            explicit_ids: crate::runtime::ExplicitIds::default(),
             disabled: false,
             disabled_ids: Vec::new(),
         }

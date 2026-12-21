@@ -32,6 +32,10 @@ pub(crate) struct Engine {
     hit_map: HitMap,
     hidden_ids: Vec<Id>,
     draw_queue: DrawQueue,
+    #[cfg(debug_assertions)]
+    warned_ids: HashSet<Id>,
+    #[cfg(all(test, debug_assertions))]
+    warnings: Vec<String>,
 }
 
 impl Engine {
@@ -75,6 +79,8 @@ impl Engine {
         };
         let hidden_ids = std::mem::take(&mut paint_context.hidden_ids);
         let disabled_ids = std::mem::take(&mut paint_context.disabled_ids);
+        #[cfg(debug_assertions)]
+        let duplicates = std::mem::take(&mut paint_context.explicit_ids.duplicates);
         let live: HashSet<Id> = std::mem::take(&mut paint_context.live_ids)
             .into_iter()
             .collect();
@@ -85,6 +91,15 @@ impl Engine {
         self.pointer
             .set_disabled(disabled_ids.into_iter().collect());
         self.mouse.end_frame();
+        #[cfg(debug_assertions)]
+        for duplicate in duplicates {
+            if self.warned_ids.insert(duplicate.id) {
+                let warning = duplicate.warning();
+                eprintln!("{warning}");
+                #[cfg(test)]
+                self.warnings.push(warning);
+            }
+        }
         request
     }
 
@@ -739,5 +754,46 @@ mod tests {
         frame_with(&mut engine, &ui.store, &Checkbox::new().id("box"));
         frame_with(&mut engine, &ui.store, &Column::new());
         ui.expect::<CheckboxState>("box");
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn two_widgets_with_one_explicit_id_produce_one_warning_naming_both() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let tree = Column::new()
+            .child(fixed(10.0, 10.0))
+            .child(Column::new().child(fixed(20.0, 20.0).id("same")))
+            .child(fixed(30.0, 30.0).id("same").visible(false));
+
+        frame_with(&mut engine, &store, &tree);
+        frame_with(&mut engine, &store, &tree);
+
+        assert_eq!(engine.warnings.len(), 1);
+        let warning = &engine.warnings[0];
+        assert!(warning.contains(&format!("{:?}", Id::new("same"))));
+        assert!(warning.contains("the one at root › child 1 › child 0 (20×20 at 0, "));
+        assert!(warning.contains("the hidden one at root › child 2"));
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn unique_absent_or_successive_ids_produce_no_warning() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let tree = |second: Option<Checkbox>| {
+            Column::new()
+                .child(Checkbox::new().id("one"))
+                .child(second)
+                .child(Checkbox::new().id("two"))
+        };
+
+        frame_with(&mut engine, &store, &tree(None));
+        frame_with(&mut engine, &store, &tree(None));
+        frame_with(&mut engine, &store, &Checkbox::new().id("one"));
+        assert!(engine.warnings.is_empty());
+
+        frame_with(&mut engine, &store, &tree(Some(Checkbox::new().id("one"))));
+        assert_eq!(engine.warnings.len(), 1);
     }
 }

@@ -25,6 +25,10 @@ pub(crate) fn paint_tree(
     paint_context.set_disabled(inherited_disabled || widget.is_disabled());
 
     let rect = snap_rect_to_device_pixels(rect, paint_context.scale_factor());
+    #[cfg(debug_assertions)]
+    if explicit.is_some() {
+        paint_context.explicit_ids.declare(id, Some(rect));
+    }
     paint_context.set_id(id);
     if explicit.is_some() {
         paint_context.register_hit(rect);
@@ -45,6 +49,8 @@ pub(crate) fn paint_tree(
     for (index, (child, child_rect)) in widget.children().iter().zip(rects).enumerate() {
         let child_rect = child_rect.translate(child_offset);
 
+        #[cfg(debug_assertions)]
+        paint_context.explicit_ids.enter(index);
         paint_tree(
             child.as_ref(),
             widget.child_id(id, index),
@@ -52,6 +58,8 @@ pub(crate) fn paint_tree(
             layout_context,
             paint_context,
         );
+        #[cfg(debug_assertions)]
+        paint_context.explicit_ids.leave();
     }
     paint_context.set_clip(saved);
     paint_context.set_disabled(inherited_disabled);
@@ -64,12 +72,18 @@ fn keep_hidden_subtree(widget: &dyn Widget, id: Id, paint_context: &mut PaintCon
     paint_context.keep_live(id);
     if widget.explicit_id().is_some() {
         paint_context.keep_hidden(id);
+        #[cfg(debug_assertions)]
+        paint_context.explicit_ids.declare(id, None);
     } else {
         paint_context.forget_interaction(id);
     }
     for (index, child) in widget.children().iter().enumerate() {
         let child_id = child.explicit_id().unwrap_or(widget.child_id(id, index));
+        #[cfg(debug_assertions)]
+        paint_context.explicit_ids.enter(index);
         keep_hidden_subtree(child.as_ref(), child_id, paint_context);
+        #[cfg(debug_assertions)]
+        paint_context.explicit_ids.leave();
     }
 }
 
