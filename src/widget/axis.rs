@@ -201,11 +201,14 @@ pub(crate) fn arrange_flex(
 }
 
 fn present(children: &[Box<dyn Widget>]) -> Vec<&dyn Widget> {
-    children
-        .iter()
-        .map(|child| child.as_ref())
-        .filter(|child| !child.is_absent())
-        .collect()
+    let mut present = Vec::with_capacity(children.len());
+    present.extend(
+        children
+            .iter()
+            .map(|child| child.as_ref())
+            .filter(|child| !child.is_absent()),
+    );
+    present
 }
 
 #[derive(Clone, Copy)]
