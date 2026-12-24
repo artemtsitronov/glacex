@@ -5,9 +5,10 @@ use glacex::advanced::{
 };
 use glacex::{
     Align, Angle, App, Border, Button, ButtonStyle, Checkbox, CheckboxState, CheckboxStyle, Color,
-    Column, Edges, Error, Fill, FontFamily, FontWeight, Gradient, GradientKind, GradientStop, Id,
-    ImageHandle, Interaction, IntoEdges, IntoId, IntoPixels, Justify, Label, Length, Metrics,
-    Point, Row, ShadowStyle, Stateful, TextStyle, Theme, Typography, Ui, Widget,
+    Column, CursorIcon, Edges, Error, Fill, FontFamily, FontWeight, Gradient, GradientKind,
+    GradientStop, Id, ImageHandle, Interaction, IntoEdges, IntoId, IntoPixels, Justify, Key, Label,
+    Length, Metrics, Modifiers, Point, Row, ShadowStyle, Stateful, TextStyle, Theme, Typography,
+    Ui, Widget,
 };
 
 #[derive(Style, Clone, Debug)]
@@ -156,4 +157,67 @@ fn a_widget_author_can_name_every_advanced_type_it_uses() {
     assert!(swatch.is_disabled());
     assert!(state.take_changed());
     assert_eq!(halfway(&0.0_f32, &1.0), 0.5);
+}
+
+#[test]
+fn an_app_can_name_the_focus_key_and_cursor_api() {
+    let _is_focused: fn(&Ui, &'static str) -> bool = |ui, id| ui.is_focused(id);
+    let _focused: fn(&Ui) -> Option<Id> = Ui::focused;
+    let _focus: fn(&mut Ui, &'static str) = |ui, id| ui.focus(id);
+    let _blur: fn(&mut Ui) = Ui::blur;
+    let _focus_next: fn(&mut Ui) = Ui::focus_next;
+    let _focus_previous: fn(&mut Ui) = Ui::focus_previous;
+    let _key_pressed: fn(&Ui, Key) -> bool = Ui::key_pressed;
+    let _key_down: fn(&Ui, Key) -> bool = Ui::key_down;
+    let _modifiers: fn(&Ui) -> Modifiers = Ui::modifiers;
+
+    let _shift: fn(&Modifiers) -> bool = Modifiers::shift;
+    let _control: fn(&Modifiers) -> bool = Modifiers::control;
+    let _alt: fn(&Modifiers) -> bool = Modifiers::alt;
+    let _super_key: fn(&Modifiers) -> bool = Modifiers::super_key;
+    let _command: fn(&Modifiers) -> bool = Modifiers::command;
+
+    let _button = ButtonStyle::new().cursor(CursorIcon::Grab);
+    let _checkbox = CheckboxStyle::new().cursor(CursorIcon::Grab);
+    let _keys = [
+        Key::Character('a'),
+        Key::Enter,
+        Key::Tab,
+        Key::Space,
+        Key::Escape,
+        Key::Backspace,
+        Key::Delete,
+        Key::Insert,
+        Key::ArrowUp,
+        Key::ArrowDown,
+        Key::ArrowLeft,
+        Key::ArrowRight,
+        Key::Home,
+        Key::End,
+        Key::PageUp,
+        Key::PageDown,
+        Key::Function(1),
+    ];
+    let _icons = [
+        CursorIcon::Default,
+        CursorIcon::Pointer,
+        CursorIcon::Text,
+        CursorIcon::Grab,
+        CursorIcon::Grabbing,
+        CursorIcon::NotAllowed,
+        CursorIcon::Crosshair,
+        CursorIcon::Move,
+        CursorIcon::Wait,
+        CursorIcon::HorizontalResize,
+        CursorIcon::VerticalResize,
+        CursorIcon::RisingDiagonalResize,
+        CursorIcon::FallingDiagonalResize,
+    ];
+}
+
+#[test]
+fn a_widget_author_can_name_the_focus_and_cursor_methods() {
+    let _is_focused: fn(&PaintContext<'_>) -> bool = |context| context.is_focused();
+    let _set_cursor_icon: fn(&mut PaintContext<'_>, CursorIcon) =
+        |context, icon| context.set_cursor_icon(icon);
 }
