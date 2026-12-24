@@ -80,6 +80,7 @@ pub(crate) struct Pointer {
     pressed_on: Target,
     press_count: u32,
     scroll_targets: ScrollTargets,
+    hovered_scroll: ScrollTargets,
     wheel: Point,
     shift_held: bool,
     wheel_turned: bool,
@@ -128,6 +129,10 @@ impl Pointer {
         } else {
             delta
         }
+    }
+
+    pub(crate) fn hovered_scroll(&self) -> ScrollTargets {
+        self.hovered_scroll
     }
 
     pub(crate) fn set_shift_held(&mut self, held: bool) {
@@ -212,9 +217,11 @@ impl Pointer {
         if self.outside {
             self.hovered = Target::default();
             self.scroll_targets = ScrollTargets::default();
+            self.hovered_scroll = ScrollTargets::default();
         } else {
             self.hovered = hits.target(mouse.position());
             self.scroll_targets = hits.scroll_targets(mouse.position(), self.wheel);
+            self.hovered_scroll = hits.hovered_scroll(mouse.position());
         }
 
         self.drag_delta = if self.dragging {

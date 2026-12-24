@@ -13,12 +13,13 @@ pub use checkbox::{Checkbox, CheckboxState, CheckboxStyle};
 pub use column::Column;
 pub use label::Label;
 pub use row::Row;
-pub use scroll_view::{ScrollView, ScrollViewState};
+pub use scroll_view::{ScrollView, ScrollViewState, ScrollViewStyle};
 
 pub(crate) use placement::root_rect;
 
 use std::time::Duration;
 
+use self::axis::Axis;
 use crate::advanced::Capabilities;
 use crate::draw_queue::{DrawElement, DrawQueue, Layer, ShapeElement, TextElement};
 use crate::geometry::{Constraints, MeasurablePath, Rect, Size};
@@ -93,6 +94,11 @@ struct FocusOutline {
     corner_radius: [f32; 4],
 }
 
+#[derive(Default)]
+pub(crate) struct AboveChildren {
+    shapes: Vec<ShapeElement>,
+}
+
 pub struct PaintContext<'a> {
     store: &'a mut Store,
     pointer: &'a Pointer,
@@ -106,6 +112,7 @@ pub struct PaintContext<'a> {
     child_offset: Point,
     clip: Option<Rect>,
     child_clip: Option<Rect>,
+    above_children: AboveChildren,
     pub(crate) hidden_ids: Vec<Id>,
     pub(crate) live_ids: Vec<Id>,
     #[cfg(debug_assertions)]
@@ -152,6 +159,7 @@ impl<'a> PaintContext<'a> {
             frame_info,
             clip: None,
             child_clip: None,
+            above_children: AboveChildren::default(),
             hidden_ids: Vec::new(),
             live_ids: Vec::new(),
             #[cfg(debug_assertions)]
@@ -401,6 +409,29 @@ impl<'a> PaintContext<'a> {
 
     pub(crate) fn take_child_clip(&mut self) -> Option<Rect> {
         std::mem::take(&mut self.child_clip)
+    }
+
+    pub(crate) fn take_above_children(&mut self) -> AboveChildren {
+        std::mem::take(&mut self.above_children)
+    }
+
+    pub(crate) fn paint_above_children(&mut self, above: AboveChildren) {
+        for shape in above.shapes {
+            self.draw_shape(shape);
+        }
+    }
+
+    pub(crate) fn draw_above_children(&mut self, shape: ShapeElement) {
+        self.above_children.shapes.push(shape);
+    }
+
+    pub(crate) fn is_scroll_hovered(&self, axis: Axis) -> bool {
+        let hovered = self.pointer.hovered_scroll();
+        Some(self.id)
+            == match axis {
+                Axis::Vertical => hovered.vertical,
+                Axis::Horizontal => hovered.horizontal,
+            }
     }
 
     /// Paint again next frame (ex. animations)

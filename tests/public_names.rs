@@ -7,8 +7,8 @@ use glacex::{
     Align, Angle, App, Border, Button, ButtonStyle, Checkbox, CheckboxState, CheckboxStyle, Color,
     Column, CursorIcon, Edges, Error, Fill, FontFamily, FontWeight, Gradient, GradientKind,
     GradientStop, Id, ImageHandle, Interaction, IntoEdges, IntoId, IntoPixels, Justify, Key, Label,
-    Length, Metrics, Modifiers, Point, Row, ScrollView, ScrollViewState, ShadowStyle, Stateful,
-    TextStyle, Theme, Typography, Ui, Widget,
+    Length, Metrics, Modifiers, Point, Row, ScrollView, ScrollViewState, ScrollViewStyle,
+    ShadowStyle, Stateful, TextStyle, Theme, Typography, Ui, Widget,
 };
 
 #[derive(Style, Clone, Debug)]
@@ -228,6 +228,12 @@ fn an_app_can_name_the_scroll_view_api() {
         .vertical(true)
         .horizontal(false)
         .default_offset(Point { x: 0.0, y: 0.0 });
+    let _from_theme: fn(Theme) -> ScrollViewStyle = ScrollViewStyle::from_theme;
+    let _styled = ScrollView::new("content").style(
+        ScrollViewStyle::new()
+            .track_fill(Color::BLACK)
+            .thumb_fill(Color::WHITE),
+    );
     let _offset: fn(&ScrollViewState) -> Point = ScrollViewState::offset;
     let _set_offset: fn(&mut ScrollViewState, Point) = ScrollViewState::set_offset;
     let _max_offset: fn(&ScrollViewState) -> Point = ScrollViewState::max_offset;

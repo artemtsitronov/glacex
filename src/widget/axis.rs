@@ -232,6 +232,13 @@ impl Axis {
         }
     }
 
+    pub(crate) fn along(self, point: Point) -> f32 {
+        match self {
+            Axis::Horizontal => point.x,
+            Axis::Vertical => point.y,
+        }
+    }
+
     pub(crate) fn size(self, main: f32, cross: f32) -> Size {
         match self {
             Axis::Horizontal => Size {

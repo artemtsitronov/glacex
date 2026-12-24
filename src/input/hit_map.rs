@@ -117,14 +117,25 @@ impl HitMap {
     }
 
     pub(crate) fn scroll_targets(&self, point: Point, wheel: Point) -> ScrollTargets {
-        let topmost = self
-            .scroll_regions
-            .iter()
-            .rposition(|region| region.rect.contains(point));
+        let topmost = self.topmost_scroll(point);
         ScrollTargets {
             horizontal: self.innermost_scroll(topmost, |room| room.accepts_horizontal(wheel.x)),
             vertical: self.innermost_scroll(topmost, |room| room.accepts_vertical(wheel.y)),
         }
+    }
+
+    pub(crate) fn hovered_scroll(&self, point: Point) -> ScrollTargets {
+        let topmost = self.topmost_scroll(point);
+        ScrollTargets {
+            horizontal: self.innermost_scroll(topmost, |room| room.left || room.right),
+            vertical: self.innermost_scroll(topmost, |room| room.up || room.down),
+        }
+    }
+
+    fn topmost_scroll(&self, point: Point) -> Option<usize> {
+        self.scroll_regions
+            .iter()
+            .rposition(|region| region.rect.contains(point))
     }
 
     fn innermost_scroll(

@@ -48,6 +48,7 @@ pub(crate) fn paint_tree(
     #[cfg(feature = "accessibility")]
     let accessibility_parent = paint_context.open_node(widget, rect);
     let child_offset = paint_context.take_child_offset();
+    let above_children = paint_context.take_above_children();
 
     let saved = paint_context.clip();
     if let Some(rect) = paint_context.take_child_clip() {
@@ -74,6 +75,7 @@ pub(crate) fn paint_tree(
     #[cfg(feature = "accessibility")]
     paint_context.close_node(accessibility_parent);
     paint_context.set_clip(saved);
+    paint_context.paint_above_children(above_children);
     paint_context.set_ancestors(ancestors);
     paint_context.set_disabled(inherited_disabled);
 }

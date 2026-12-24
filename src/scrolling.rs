@@ -34,6 +34,10 @@ impl ScrollAxisState {
     pub(crate) fn offset(&self) -> f32 {
         self.offset
     }
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "scrollbars cannot be dragged yet")
+    )]
     pub(crate) fn dragging(&self) -> bool {
         self.drag_grab.is_some()
     }
@@ -93,6 +97,10 @@ pub fn compute_geometry(
     }
 }
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "scrollbars cannot be dragged yet")
+)]
 pub(crate) fn handle_drag(
     state: &mut ScrollAxisState,
     geometry: &ScrollGeometry,

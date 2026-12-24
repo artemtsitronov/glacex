@@ -14,7 +14,6 @@ mod input;
 mod layout;
 mod render;
 mod runtime;
-#[expect(dead_code, reason = "ScrollView not written yet")]
 mod scrolling;
 mod store;
 mod style;
@@ -40,5 +39,5 @@ pub use theme::{Metrics, Theme, Typography};
 pub use ui::{App, Ui};
 pub use widget::{
     Button, ButtonStyle, Checkbox, CheckboxState, CheckboxStyle, Column, Label, Row, ScrollView,
-    ScrollViewState, Widget,
+    ScrollViewState, ScrollViewStyle, Widget,
 };

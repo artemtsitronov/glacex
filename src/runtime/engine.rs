@@ -1726,6 +1726,40 @@ mod tests {
         assert_eq!(scroll_state(&store).offset(), point(0.0, 10.0));
     }
 
+    #[test]
+    fn a_scrollbar_shows_while_hovered_or_scrolled_and_then_fades() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let bars = |engine: &Engine| engine.draw_queue.iter().count();
+        let view = list(5);
+        engine.mouse.leave();
+        frame_with(&mut engine, &store, &view);
+        assert_eq!(bars(&engine), 0);
+
+        engine.mouse.move_to(point(10.0, 10.0));
+        frame_with(&mut engine, &store, &view);
+        assert_eq!(bars(&engine), 2);
+        engine.mouse.leave();
+        for _ in 0..25 {
+            frame_with(&mut engine, &store, &view);
+        }
+        assert_eq!(bars(&engine), 2);
+        for _ in 0..75 {
+            frame_with(&mut engine, &store, &view);
+        }
+        assert_eq!(bars(&engine), 0);
+
+        store
+            .borrow_mut()
+            .get::<ScrollViewState>(Id::new("view"))
+            .unwrap()
+            .set_offset(point(0.0, 10.0));
+        frame_with(&mut engine, &store, &view);
+        assert_eq!(bars(&engine), 2);
+        frame_with(&mut engine, &store, &list(2));
+        assert_eq!(bars(&engine), 0);
+    }
+
     #[cfg(debug_assertions)]
     #[test]
     fn a_view_that_can_never_scroll_warns_once_with_its_place() {

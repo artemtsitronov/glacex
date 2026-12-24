@@ -1,12 +1,21 @@
 use std::cell::Cell;
 
+use super::axis::Axis;
 use super::placement::{constraints_inside, measure_child, rect_in_slot, size_around};
 use super::{LayoutContext, PaintContext, Widget};
-use crate::advanced::{Changed, State, Widget as WidgetDerive};
-use crate::geometry::{Constraints, Point, Rect, Size, snap_to_device_pixel};
+use crate::Theme;
+use crate::advanced::{Changed, State, Style, StyleMask, Widget as WidgetDerive};
+use crate::animation::Motion;
+use crate::draw_queue::ShapeElement;
+use crate::geometry::{
+    Constraints, MeasurablePath, Point, Rect, Size, snap_rect_to_device_pixels,
+    snap_to_device_pixel,
+};
 use crate::id::Id;
 use crate::input::ScrollRoom;
 use crate::layout::{Edges, LayoutProps, Length};
+use crate::scrolling::{ScrollAnim, ScrollAxisState, compute_geometry};
+use crate::style::{Color, Fill, StateWeights, Stateful};
 
 #[derive(State, Debug, Clone, Default)]
 pub struct ScrollViewState {
@@ -17,6 +26,53 @@ pub struct ScrollViewState {
     changed: Changed,
 }
 
+#[derive(Style, Debug, Clone)]
+pub struct ScrollViewStyle {
+    track_fill: Stateful<Fill>,
+    thumb_fill: Stateful<Fill>,
+    set: StyleMask,
+}
+
+impl ScrollViewStyle {
+    pub fn from_theme(theme: Theme) -> Self {
+        let thumb = |alpha| Fill::Solid(theme.text_primary.with_alpha(alpha));
+        ScrollViewStyle {
+            track_fill: Stateful::new(Fill::Solid(Color::TRANSPARENT)),
+            thumb_fill: Stateful::new(thumb(0.35))
+                .hovered(thumb(0.6))
+                .pressed(thumb(0.75)),
+            set: StyleMask::NONE,
+        }
+    }
+}
+
+struct Scroller {
+    position: ScrollAxisState,
+    visibility: ScrollAnim,
+}
+
+impl Scroller {
+    fn new() -> Scroller {
+        Scroller {
+            position: ScrollAxisState::default(),
+            visibility: ScrollAnim::new(),
+        }
+    }
+}
+
+struct Scrollers {
+    horizontal: Scroller,
+    vertical: Scroller,
+}
+
+struct AxisScroll {
+    axis: Axis,
+    start: f32,
+    limit: f32,
+    wheel: f32,
+    end_gap: f32,
+}
+
 #[derive(WidgetDerive)]
 pub struct ScrollView {
     id: Option<Id>,
@@ -24,6 +80,7 @@ pub struct ScrollView {
     focusable: bool,
     default_focused: bool,
     layout: LayoutProps,
+    style: ScrollViewStyle,
     vertical: bool,
     horizontal: bool,
     default_offset: Point,
@@ -39,6 +96,7 @@ impl ScrollView {
             focusable: true,
             default_focused: false,
             layout: LayoutProps::default(),
+            style: ScrollViewStyle::new(),
             vertical: true,
             horizontal: false,
             default_offset: Point::default(),
@@ -103,6 +161,81 @@ impl ScrollView {
             y: along(self.vertical, content.height, viewport.height),
         }
     }
+
+    fn scroll_axis(
+        &self,
+        context: &mut PaintContext<'_>,
+        rect: Rect,
+        style: &ScrollViewStyle,
+        scroll: AxisScroll,
+    ) -> f32 {
+        let AxisScroll { axis, limit, .. } = scroll;
+        let metrics = context.theme().metrics;
+        let (thickness, inset) = (metrics.scrollbar_thumb, metrics.scrollbar_inset);
+        let viewport = axis.main(rect.size);
+        let content = viewport + limit;
+        let track_start = axis.along(rect.origin) + inset;
+        let track_length = (viewport - inset * 2.0 - scroll.end_gap).max(0.0);
+        let hovered = context.is_scroll_hovered(axis);
+        let delta_time = context.delta_time();
+
+        let scrollers = context.state_or_init(|| Scrollers {
+            horizontal: Scroller::new(),
+            vertical: Scroller::new(),
+        });
+        let scroller = match axis {
+            Axis::Horizontal => &mut scrollers.horizontal,
+            Axis::Vertical => &mut scrollers.vertical,
+        };
+        let position = &mut scroller.position;
+        position.scroll_to(scroll.start, limit);
+        position.scroll_to(position.offset() - scroll.wheel, limit);
+
+        let offset = position.offset();
+        let active = position.take_activity() || hovered;
+        let visibility =
+            scroller
+                .visibility
+                .update(limit > 0.0 && active, delta_time, Motion::SNAPPY);
+        if !scroller.visibility.is_settled() {
+            context.request_frame();
+        }
+        if limit <= 0.0 {
+            return offset;
+        }
+
+        let far_edge = match axis {
+            Axis::Horizontal => rect.bottom(),
+            Axis::Vertical => rect.right(),
+        };
+        let bar = |start: f32, length: f32| Rect {
+            origin: axis.point(start, far_edge - inset - thickness),
+            size: axis.size(length, thickness),
+        };
+        if visibility <= 0.0 {
+            return offset;
+        }
+
+        let geometry = compute_geometry(viewport, content, track_length, offset);
+        let thumb_start = track_start + geometry.thumb_position_along_track;
+        let weights = StateWeights::IDLE;
+        let scale_factor = context.scale_factor();
+        for (start, length, fill) in [
+            (track_start, track_length, style.track_fill.resolve(weights)),
+            (
+                thumb_start,
+                geometry.thumb_size,
+                style.thumb_fill.resolve(weights),
+            ),
+        ] {
+            let path = MeasurablePath::rect(
+                snap_rect_to_device_pixels(bar(start, length), scale_factor),
+                [thickness / 2.0; 4],
+            );
+            context.draw_above_children(ShapeElement::new(path, fill.fade(visibility)));
+        }
+        offset
+    }
 }
 
 fn clamp_offset(offset: Point, max_offset: Point) -> Point {
@@ -129,13 +262,28 @@ impl Widget for ScrollView {
             ..ScrollViewState::default()
         });
         let before = clamp_offset(state.offset, max_offset);
-        let offset = clamp_offset(
-            Point {
-                x: before.x - wheel.x,
-                y: before.y - wheel.y,
-            },
-            max_offset,
-        );
+        let style = self
+            .style
+            .clone()
+            .merge_onto(ScrollViewStyle::from_theme(context.theme()));
+        let metrics = context.theme().metrics;
+        let end_gap = if max_offset.x > 0.0 && max_offset.y > 0.0 {
+            metrics.scrollbar_thumb + metrics.scrollbar_inset
+        } else {
+            0.0
+        };
+        let [x, y] = [Axis::Horizontal, Axis::Vertical].map(|axis| {
+            let scroll = AxisScroll {
+                axis,
+                start: axis.along(before),
+                limit: axis.along(max_offset),
+                wheel: axis.along(wheel),
+                end_gap,
+            };
+            self.scroll_axis(context, rect, &style, scroll)
+        });
+        let offset = Point { x, y };
+        let state = context.state_or_init(ScrollViewState::default);
         state.offset = offset;
         state.max_offset = max_offset;
         if offset != before {
