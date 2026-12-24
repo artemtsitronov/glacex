@@ -1,12 +1,55 @@
 use crate::geometry::{Point, Rect};
 use crate::id::Id;
+use std::collections::HashSet;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Target {
+    interactive: Option<Id>,
+    passive: Option<Id>,
+}
+
+impl Target {
+    pub(crate) fn contains(&self, id: Id) -> bool {
+        self.interactive == Some(id) || self.passive == Some(id)
+    }
+
+    pub(crate) fn is_some(&self) -> bool {
+        self.interactive.is_some() || self.passive.is_some()
+    }
+
+    pub(crate) fn common(&self, other: Target) -> Target {
+        Target {
+            interactive: self
+                .interactive
+                .filter(|_| self.interactive == other.interactive),
+            passive: self.passive.filter(|_| self.passive == other.passive),
+        }
+    }
+
+    pub(crate) fn without(&self, ids: &HashSet<Id>) -> Target {
+        Target {
+            interactive: self.interactive.filter(|id| !ids.contains(id)),
+            passive: self.passive.filter(|id| !ids.contains(id)),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct HitEntry {
+    pub(crate) id: Id,
+    pub(crate) rect: Rect,
+    pub(crate) interactive: bool,
+    pub(crate) owner: Option<Id>,
+    pub(crate) focus_target: Option<Id>,
+}
 
 /// Who's under the pointer? Good questions.
 /// Filled while painting, read next frame
 #[derive(Default)]
 pub(crate) struct HitMap {
     // TODO: non-rect widgets
-    entries: Vec<(Id, Rect)>,
+    entries: Vec<HitEntry>,
+    clipped: Vec<Id>,
     scroll_regions: Vec<(Id, Rect)>,
 }
 
@@ -28,25 +71,70 @@ impl HitMap {
     }
 
     /// Add a widget
-    pub(crate) fn add(&mut self, id: Id, rect: Rect) {
-        if self.entries.last() == Some(&(id, rect)) {
+    pub(crate) fn add_entry(&mut self, entry: HitEntry) {
+        if let Some(last) = self.entries.last_mut()
+            && last.id == entry.id
+            && last.rect == entry.rect
+        {
+            last.interactive |= entry.interactive;
             return;
         }
-        self.entries.push((id, rect));
+        self.entries.push(entry);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn add(&mut self, id: Id, rect: Rect) {
+        self.add_entry(HitEntry {
+            id,
+            rect,
+            interactive: true,
+            owner: None,
+            focus_target: None,
+        });
+    }
+
+    pub(crate) fn add_clipped(&mut self, id: Id) {
+        self.clipped.push(id);
     }
 
     /// Topmost widget in a point
-    pub(crate) fn hit(&self, point: Point) -> Option<Id> {
+    fn topmost(&self, point: Point) -> Option<&HitEntry> {
         self.entries
             .iter()
             .rev()
-            .find(|(_, rect)| rect.contains(point))
-            .map(|(id, _)| *id)
+            .find(|entry| entry.rect.contains(point))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn hit(&self, point: Point) -> Option<Id> {
+        self.topmost(point).map(|entry| entry.id)
+    }
+
+    pub(crate) fn target(&self, point: Point) -> Target {
+        match self.topmost(point) {
+            Some(entry) if entry.interactive => Target {
+                interactive: Some(entry.id),
+                passive: None,
+            },
+            Some(entry) => Target {
+                interactive: entry.owner,
+                passive: Some(entry.id),
+            },
+            None => Target::default(),
+        }
+    }
+
+    pub(crate) fn focus_target(&self, point: Point) -> Option<Id> {
+        self.topmost(point).and_then(|entry| entry.focus_target)
     }
 
     /// Every id registered this frame, in paint order
     pub(crate) fn ids(&self) -> impl Iterator<Item = Id> + '_ {
-        self.entries.iter().map(|(id, _)| *id)
+        self.entries.iter().map(|entry| entry.id)
+    }
+
+    pub(crate) fn clipped_ids(&self) -> impl Iterator<Item = Id> + '_ {
+        self.clipped.iter().copied()
     }
 }
 

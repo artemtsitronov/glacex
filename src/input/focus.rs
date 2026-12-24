@@ -1,0 +1,194 @@
+use crate::id::Id;
+use crate::input::keyboard::{KeyEvent, KeyState};
+use crate::input::{HitMap, Key, Keyboard, KeyboardEvent, Mouse, MouseButton, MouseEvent};
+use std::collections::HashSet;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum FocusRequest {
+    Focus(Id),
+    Blur,
+    Next,
+    Previous,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Activation {
+    pub(crate) pressed: bool,
+    pub(crate) clicked: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct FocusFrame {
+    pub(crate) order: Vec<Id>,
+    pub(crate) first_default: Option<Id>,
+}
+
+#[derive(Default)]
+pub(crate) struct Focus {
+    focused: Option<Id>,
+    ring: bool,
+    order: Vec<Id>,
+    resume_after: Vec<Id>,
+    space_held: Option<Id>,
+    pressed: Vec<Id>,
+    clicked: Vec<Id>,
+}
+
+impl Focus {
+    pub(crate) fn focused(&self) -> Option<Id> {
+        self.focused
+    }
+
+    pub(crate) fn shows_ring(&self, id: Id) -> bool {
+        self.ring && self.focused == Some(id)
+    }
+
+    pub(crate) fn activation(&self, id: Id) -> Activation {
+        let clicked = self.clicked.contains(&id);
+        Activation {
+            pressed: self.space_held == Some(id) || self.pressed.contains(&id),
+            clicked,
+        }
+    }
+
+    pub(crate) fn begin_frame(&mut self) {
+        self.pressed.clear();
+        self.clicked.clear();
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub(crate) fn click(&mut self, id: Id) {
+        self.clicked.push(id);
+    }
+
+    pub(crate) fn update(&mut self, mouse: &Mouse, hits: &HitMap, keyboard: &Keyboard) {
+        for event in mouse.events() {
+            if let MouseEvent::Pressed {
+                button: MouseButton::Left,
+                position,
+                ..
+            } = *event
+            {
+                match hits.focus_target(position) {
+                    Some(id) if self.focused == Some(id) => {}
+                    Some(id) => self.set(id, false),
+                    None => self.clear(),
+                }
+            }
+        }
+        for event in keyboard.events() {
+            match event {
+                KeyboardEvent::Key(event) => self.handle_key(event),
+                KeyboardEvent::Cancelled => self.space_held = None,
+            }
+        }
+    }
+
+    fn handle_key(&mut self, event: &KeyEvent) {
+        match (event.logical_key, event.state) {
+            (Some(Key::Tab), KeyState::Pressed) if event.modifiers.only_shift_or_none() => {
+                self.advance(event.modifiers.shift());
+            }
+            (Some(Key::Enter), KeyState::Pressed)
+                if event.modifiers.only_shift_or_none() && !event.repeat =>
+            {
+                if let Some(id) = self.focused {
+                    self.pressed.push(id);
+                    self.clicked.push(id);
+                }
+            }
+            (Some(Key::Space), KeyState::Pressed)
+                if event.modifiers.only_shift_or_none() && !event.repeat =>
+            {
+                if let Some(id) = self.focused {
+                    self.pressed.push(id);
+                    self.space_held = Some(id);
+                }
+            }
+            (Some(Key::Space), KeyState::Released) => {
+                if let Some(id) = self.space_held.take() {
+                    self.clicked.push(id);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub(crate) fn request(&mut self, request: FocusRequest) -> Result<(), Id> {
+        match request {
+            FocusRequest::Focus(id) => {
+                if !self.order.contains(&id) {
+                    return Err(id);
+                }
+                self.set(id, true);
+            }
+            FocusRequest::Blur => self.clear(),
+            FocusRequest::Next => self.advance(false),
+            FocusRequest::Previous => self.advance(true),
+        }
+        Ok(())
+    }
+
+    pub(crate) fn end_frame(&mut self, frame: FocusFrame) {
+        let mut seen = HashSet::new();
+        let order = frame.order.into_iter().filter(|id| seen.insert(*id));
+        let previous = std::mem::replace(&mut self.order, order.collect());
+        if let Some(focused) = self.focused
+            && !seen.contains(&focused)
+        {
+            self.clear();
+            self.resume_after = previous
+                .into_iter()
+                .take_while(|id| *id != focused)
+                .collect();
+        }
+        if let Some(id) = frame.first_default {
+            self.set(id, true);
+        }
+    }
+
+    fn set(&mut self, id: Id, ring: bool) {
+        if self.focused != Some(id) {
+            self.space_held = None;
+        }
+        self.focused = Some(id);
+        self.ring = ring;
+        self.resume_after.clear();
+    }
+
+    fn clear(&mut self) {
+        self.focused = None;
+        self.ring = false;
+        self.space_held = None;
+        self.resume_after.clear();
+    }
+
+    fn position(&self, id: Id) -> Option<usize> {
+        self.order.iter().position(|other| *other == id)
+    }
+
+    fn advance(&mut self, backward: bool) {
+        let count = self.order.len();
+        if count == 0 {
+            return;
+        }
+        let index = match self.focused.and_then(|id| self.position(id)) {
+            Some(current) if backward => (current + count - 1) % count,
+            Some(current) => (current + 1) % count,
+            None => {
+                let next = self
+                    .resume_after
+                    .iter()
+                    .rev()
+                    .find_map(|id| self.position(*id))
+                    .map_or(0, |index| index + 1);
+                if backward {
+                    (next + count - 1) % count
+                } else {
+                    next % count
+                }
+            }
+        };
+        self.set(self.order[index], true);
+    }
+}

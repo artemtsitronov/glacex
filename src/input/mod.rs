@@ -1,9 +1,11 @@
+mod focus;
 mod hit_map;
 mod interaction;
 mod keyboard;
 mod mouse;
 
-pub(crate) use hit_map::HitMap;
+pub(crate) use focus::{Activation, Focus, FocusFrame, FocusRequest};
+pub(crate) use hit_map::{HitEntry, HitMap, Target};
 pub use interaction::Interaction;
 pub(crate) use interaction::Pointer;
 pub use keyboard::{Key, Modifiers};

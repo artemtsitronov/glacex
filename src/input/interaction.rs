@@ -1,7 +1,9 @@
 use crate::geometry::Point;
 use crate::id::Id;
+use crate::input::Activation;
 use crate::input::HitMap;
 use crate::input::Mouse;
+use crate::input::Target;
 use crate::input::{MouseButton, MouseEvent};
 use std::collections::HashSet;
 
@@ -53,25 +55,34 @@ impl Interaction {
             ..Interaction::default()
         }
     }
+
+    pub(crate) fn with_activation(self, activation: Activation) -> Interaction {
+        Interaction {
+            pressed: self.pressed || activation.pressed,
+            clicked: self.clicked || activation.clicked,
+            ..self
+        }
+    }
 }
 
 #[derive(Default)]
 pub(crate) struct Pointer {
-    hovered: Option<Id>,
-    active: Option<Id>,
-    right_active: Option<Id>,
+    hovered: Target,
+    active: Target,
+    right_active: Target,
     press_origin: Point,
     last_position: Point,
     dragging: bool,
     drag_delta: Point,
-    clicked: Option<Id>,
+    clicked: Target,
     double_clicked: bool,
-    right_clicked: Option<Id>,
-    pressed_on: Option<Id>,
+    right_clicked: Target,
+    pressed_on: Target,
     press_count: u32,
     scroll_target: Option<Id>,
     wheel: Point,
     disabled: HashSet<Id>,
+    outside: bool,
 }
 
 impl Pointer {
@@ -83,8 +94,8 @@ impl Pointer {
         self.disabled.contains(&id)
     }
 
-    fn target(&self, hits: &HitMap, position: Point) -> Option<Id> {
-        hits.hit(position).filter(|id| !self.disabled.contains(id))
+    fn target(&self, hits: &HitMap, position: Point) -> Target {
+        hits.target(position).without(&self.disabled)
     }
 
     pub(crate) fn scroll_delta(&self, id: Id) -> Point {
@@ -97,12 +108,10 @@ impl Pointer {
 
     /// Once per frame, before update
     pub(crate) fn update(&mut self, mouse: &Mouse, hits: &HitMap) {
-        self.pressed_on = None;
-        self.hovered = hits.hit(mouse.position());
-        self.clicked = None;
-        self.right_clicked = None;
+        self.pressed_on = Target::default();
+        self.clicked = Target::default();
+        self.right_clicked = Target::default();
         self.double_clicked = false;
-        self.scroll_target = hits.hit_scroll(mouse.position());
         self.wheel = mouse.wheel();
 
         if self.active.is_some() && mouse.is_held(MouseButton::Left) && !self.dragging {
@@ -130,12 +139,11 @@ impl Pointer {
                     button: MouseButton::Left,
                     position,
                 } => {
-                    if self.active.is_some() && self.active == hits.hit(position) && !self.dragging
-                    {
-                        self.clicked = self.active;
+                    if !self.outside && !self.dragging {
+                        self.clicked = self.active.common(hits.target(position));
                         self.double_clicked = self.press_count >= 2;
                     }
-                    self.active = None;
+                    self.active = Target::default();
                     self.dragging = false;
                 }
                 MouseEvent::Pressed {
@@ -149,13 +157,29 @@ impl Pointer {
                     button: MouseButton::Right,
                     position,
                 } => {
-                    if self.right_active.is_some() && self.right_active == hits.hit(position) {
-                        self.right_clicked = self.right_active;
+                    if !self.outside {
+                        self.right_clicked = self.right_active.common(hits.target(position));
                     }
-                    self.right_active = None;
+                    self.right_active = Target::default();
+                }
+                MouseEvent::Entered => self.outside = false,
+                MouseEvent::Left => self.outside = true,
+                MouseEvent::Cancelled => {
+                    self.active = Target::default();
+                    self.right_active = Target::default();
+                    self.pressed_on = Target::default();
+                    self.dragging = false;
                 }
                 _ => {}
             }
+        }
+
+        if self.outside {
+            self.hovered = Target::default();
+            self.scroll_target = None;
+        } else {
+            self.hovered = hits.target(mouse.position());
+            self.scroll_target = hits.hit_scroll(mouse.position());
         }
 
         self.drag_delta = if self.dragging {
@@ -172,16 +196,16 @@ impl Pointer {
 
     /// Widget interaction
     pub(crate) fn interaction(&self, id: Id, mouse: &Mouse) -> Interaction {
-        let mine = Some(id);
-        let is_dragging = self.active == mine && self.dragging;
+        let is_dragging = self.active.contains(id) && self.dragging;
+        let clicked = self.clicked.contains(id);
 
         Interaction {
-            hovered: self.hovered == mine,
-            pressed: (self.active == mine && mouse.is_held(MouseButton::Left))
-                || self.pressed_on == mine,
-            clicked: self.clicked == mine,
-            double_clicked: self.clicked == mine && self.double_clicked,
-            right_clicked: self.right_clicked == mine,
+            hovered: self.hovered.contains(id),
+            pressed: (self.active.contains(id) && mouse.is_held(MouseButton::Left))
+                || self.pressed_on.contains(id),
+            clicked,
+            double_clicked: clicked && self.double_clicked,
+            right_clicked: self.right_clicked.contains(id),
             dragging: is_dragging,
             drag_delta: if is_dragging {
                 self.drag_delta

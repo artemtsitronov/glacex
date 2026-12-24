@@ -29,11 +29,19 @@ pub(crate) fn paint_tree(
     if explicit.is_some() {
         paint_context.explicit_ids.declare(id, Some(rect));
     }
-    paint_context.set_id(id);
-    if explicit.is_some() {
+    let ancestors = paint_context.ancestors();
+    paint_context.begin_widget(id);
+    let focusable = widget.is_focusable();
+    if focusable {
+        paint_context.declare_focusable(widget.is_default_focused());
+    }
+    if explicit.is_some() || focusable {
         paint_context.register_hit(rect);
     }
     widget.paint(paint_context, rect);
+    paint_context.finish_widget(rect, focusable);
+    #[cfg(feature = "accessibility")]
+    let accessibility_parent = paint_context.open_node(widget, rect);
     let child_offset = paint_context.take_child_offset();
 
     let rects = widget.arrange(layout_context, rect);
@@ -61,7 +69,10 @@ pub(crate) fn paint_tree(
         #[cfg(debug_assertions)]
         paint_context.explicit_ids.leave();
     }
+    #[cfg(feature = "accessibility")]
+    paint_context.close_node(accessibility_parent);
     paint_context.set_clip(saved);
+    paint_context.set_ancestors(ancestors);
     paint_context.set_disabled(inherited_disabled);
 }
 

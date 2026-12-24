@@ -10,9 +10,10 @@ use crate::id::Id;
 use crate::input::HitMap;
 use crate::input::Mouse;
 use crate::input::Pointer;
+use crate::input::{Focus, FocusRequest, InputSnapshot, Keyboard};
 use crate::store::Store;
 use crate::text::TextMeasurer;
-use crate::widget::{FrameInfo, LayoutContext, PaintContext, Widget, root_rect};
+use crate::widget::{ClickAction, FrameInfo, LayoutContext, PaintContext, Widget, root_rect};
 
 const ROOT: Id = Id::new("root");
 
@@ -32,6 +33,14 @@ pub(crate) struct Engine {
     hit_map: HitMap,
     hidden_ids: Vec<Id>,
     draw_queue: DrawQueue,
+    keyboard: Keyboard,
+    focus: Focus,
+    focus_requests: Vec<FocusRequest>,
+    click_actions: Vec<(Id, ClickAction)>,
+    #[cfg(feature = "accessibility")]
+    accessibility: crate::accessibility::Accessibility,
+    #[cfg(debug_assertions)]
+    warned_focus_ids: HashSet<Id>,
     #[cfg(debug_assertions)]
     warned_ids: HashSet<Id>,
     #[cfg(all(test, debug_assertions))]
@@ -59,6 +68,11 @@ impl Engine {
             &mut self.draw_queue,
             frame_info,
         );
+        paint_context.set_focus(&self.focus);
+        #[cfg(feature = "accessibility")]
+        {
+            paint_context.accessibility = self.accessibility.start_nodes();
+        }
 
         let window = Rect {
             origin: Point { x: 0.0, y: 0.0 },
@@ -72,13 +86,21 @@ impl Engine {
             &mut LayoutContext::new(text, frame_info.theme),
             &mut paint_context,
         );
+        paint_context.draw_focus_ring(window);
 
-        let request = FrameRequest {
-            wants_frame: paint_context.wants_frame || !self.mouse.events().is_empty(),
+        let had_input = !self.mouse.events().is_empty() || !self.keyboard.events().is_empty();
+        #[cfg(feature = "accessibility")]
+        let had_input = had_input || self.accessibility.take_had_actions();
+        let mut request = FrameRequest {
+            wants_frame: paint_context.wants_frame || had_input,
             wake_after: paint_context.wake_after,
         };
         let hidden_ids = std::mem::take(&mut paint_context.hidden_ids);
         let disabled_ids = std::mem::take(&mut paint_context.disabled_ids);
+        let focus_frame = std::mem::take(&mut paint_context.focus_frame);
+        self.click_actions = std::mem::take(&mut paint_context.click_actions);
+        #[cfg(feature = "accessibility")]
+        let nodes = paint_context.accessibility.take();
         #[cfg(debug_assertions)]
         let duplicates = std::mem::take(&mut paint_context.explicit_ids.duplicates);
         let live: HashSet<Id> = std::mem::take(&mut paint_context.live_ids)
@@ -91,6 +113,22 @@ impl Engine {
         self.pointer
             .set_disabled(disabled_ids.into_iter().collect());
         self.mouse.end_frame();
+        self.keyboard.end_frame();
+
+        let focused_while_painting = self.focus.focused();
+        let ring_while_painting =
+            focused_while_painting.is_some_and(|id| self.focus.shows_ring(id));
+        self.focus.end_frame(focus_frame);
+        for focus_request in std::mem::take(&mut self.focus_requests) {
+            if let Err(id) = self.focus.request(focus_request) {
+                self.warn_not_focusable(id);
+            }
+        }
+        let focused = self.focus.focused();
+        request.wants_frame |= focused != focused_while_painting
+            || focused.is_some_and(|id| self.focus.shows_ring(id)) != ring_while_painting;
+        #[cfg(feature = "accessibility")]
+        self.accessibility.finish(nodes, focused);
         #[cfg(debug_assertions)]
         for duplicate in duplicates {
             if self.warned_ids.insert(duplicate.id) {
@@ -103,10 +141,43 @@ impl Engine {
         request
     }
 
+    #[cfg(debug_assertions)]
+    fn warn_not_focusable(&mut self, id: Id) {
+        if self.warned_focus_ids.insert(id) {
+            let warning = format!(
+                "glacex: ui.focus({id:?}) was ignored: no visible, enabled, focusable widget has that id"
+            );
+            eprintln!("{warning}");
+            #[cfg(test)]
+            self.warnings.push(warning);
+        }
+    }
+
+    #[cfg(not(debug_assertions))]
+    fn warn_not_focusable(&mut self, _id: Id) {}
+
     pub(crate) fn begin_frame(&mut self, store: &mut Store) {
         self.pointer.update(&self.mouse, &self.hit_map);
-        for id in self.hit_map.ids() {
-            let interaction = self.pointer.interaction(id, &self.mouse);
+        self.focus.begin_frame();
+        #[cfg(feature = "accessibility")]
+        for action in self.accessibility.take_actions() {
+            let _ = match action {
+                crate::accessibility::Action::Focus(id) => {
+                    self.focus.request(FocusRequest::Focus(id))
+                }
+                crate::accessibility::Action::Click(id) => {
+                    self.focus.click(id);
+                    Ok(())
+                }
+            };
+        }
+        self.focus
+            .update(&self.mouse, &self.hit_map, &self.keyboard);
+        for id in self.hit_map.ids().chain(self.hit_map.clipped_ids()) {
+            let interaction = self
+                .pointer
+                .interaction(id, &self.mouse)
+                .with_activation(self.focus.activation(id));
             let interaction = if self.pointer.is_disabled(id) {
                 interaction.as_disabled()
             } else {
@@ -117,6 +188,41 @@ impl Engine {
         for id in &self.hidden_ids {
             *store.get_or_insert_with(*id, Interaction::default) = Interaction::default();
         }
+        for (id, action) in std::mem::take(&mut self.click_actions) {
+            if store
+                .get::<Interaction>(id)
+                .is_some_and(|interaction| interaction.clicked())
+            {
+                action(store, id);
+            }
+        }
+    }
+
+    pub(crate) fn input_snapshot(&self) -> InputSnapshot {
+        InputSnapshot {
+            focused: self.focus.focused(),
+            modifiers: self.keyboard.modifiers(),
+            pressed: self.keyboard.pressed_keys().collect(),
+            held: self.keyboard.held_keys().collect(),
+        }
+    }
+
+    pub(crate) fn request_focus(&mut self, requests: Vec<FocusRequest>) {
+        self.focus_requests.extend(requests);
+    }
+
+    pub(crate) fn cancel_input(&mut self) {
+        self.mouse.cancel();
+        self.keyboard.cancel();
+    }
+
+    pub(crate) fn keyboard_mut(&mut self) -> &mut Keyboard {
+        &mut self.keyboard
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub(crate) fn accessibility_mut(&mut self) -> &mut crate::accessibility::Accessibility {
+        &mut self.accessibility
     }
 
     pub(crate) fn mouse_mut(&mut self) -> &mut Mouse {

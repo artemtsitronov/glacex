@@ -19,12 +19,13 @@ use std::time::Duration;
 
 use crate::advanced::Capabilities;
 use crate::draw_queue::{DrawElement, DrawQueue, Layer, ShapeElement, TextElement};
-use crate::geometry::{Constraints, Rect, Size};
+use crate::geometry::{Constraints, MeasurablePath, Rect, Size};
 use crate::id::Id;
 use crate::input::HitMap;
 use crate::input::Mouse;
-use crate::input::{Interaction, Pointer};
+use crate::input::{Activation, Focus, FocusFrame, HitEntry, Interaction, Pointer};
 use crate::store::Store;
+use crate::style::{Border, Fill};
 use crate::text::{TextMeasurer, TextStyle};
 use crate::{Point, Theme};
 
@@ -68,6 +69,21 @@ pub(crate) struct FrameInfo {
     pub(crate) theme: Theme,
 }
 
+pub(crate) type ClickAction = fn(&mut Store, Id);
+
+struct Appeared;
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Ancestors {
+    pointer_owner: Option<Id>,
+    focus_target: Option<Id>,
+}
+
+struct FocusOutline {
+    rect: Rect,
+    corner_radius: [f32; 4],
+}
+
 pub struct PaintContext<'a> {
     store: &'a mut Store,
     pointer: &'a Pointer,
@@ -87,6 +103,15 @@ pub struct PaintContext<'a> {
     pub(crate) explicit_ids: crate::runtime::ExplicitIds,
     disabled: bool,
     pub(crate) disabled_ids: Vec<Id>,
+    focus: Option<&'a Focus>,
+    pub(crate) focus_frame: FocusFrame,
+    pub(crate) click_actions: Vec<(Id, ClickAction)>,
+    ancestors: Ancestors,
+    is_interactive: bool,
+    focus_outline: Option<FocusOutline>,
+    focus_ring: Option<FocusOutline>,
+    #[cfg(feature = "accessibility")]
+    pub(crate) accessibility: Option<crate::accessibility::NodeList>,
 }
 
 impl<'a> PaintContext<'a> {
@@ -117,7 +142,115 @@ impl<'a> PaintContext<'a> {
             explicit_ids: crate::runtime::ExplicitIds::default(),
             disabled: false,
             disabled_ids: Vec::new(),
+            focus: None,
+            focus_frame: FocusFrame::default(),
+            click_actions: Vec::new(),
+            ancestors: Ancestors::default(),
+            is_interactive: false,
+            focus_outline: None,
+            focus_ring: None,
+            #[cfg(feature = "accessibility")]
+            accessibility: None,
         }
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub(crate) fn widget_id(&self) -> Id {
+        self.id
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub(crate) fn store_mut(&mut self) -> &mut Store {
+        self.store
+    }
+
+    pub(crate) fn set_focus(&mut self, focus: &'a Focus) {
+        self.focus = Some(focus);
+    }
+
+    pub(crate) fn ancestors(&self) -> Ancestors {
+        self.ancestors
+    }
+
+    pub(crate) fn set_ancestors(&mut self, ancestors: Ancestors) {
+        self.ancestors = ancestors;
+    }
+
+    pub(crate) fn begin_widget(&mut self, id: Id) {
+        self.id = id;
+        self.is_interactive = false;
+        self.focus_outline = None;
+    }
+
+    pub(crate) fn declare_focusable(&mut self, default_focused: bool) {
+        let mut is_new = false;
+        self.state_or_init(|| {
+            is_new = true;
+            Appeared
+        });
+        if self.disabled {
+            return;
+        }
+        self.ancestors.focus_target = Some(self.id);
+        self.focus_frame.order.push(self.id);
+        if is_new && default_focused && self.focus_frame.first_default.is_none() {
+            self.focus_frame.first_default = Some(self.id);
+        }
+    }
+
+    pub(crate) fn finish_widget(&mut self, rect: Rect, focusable: bool) {
+        if self.is_interactive {
+            self.ancestors.pointer_owner = Some(self.id);
+        }
+        let outline = self.focus_outline.take().unwrap_or(FocusOutline {
+            rect,
+            corner_radius: [self.theme().metrics.radius_sm; 4],
+        });
+        let shows_ring = self.focus.is_some_and(|focus| focus.shows_ring(self.id));
+        if focusable && !self.disabled && shows_ring && self.visible(rect).is_some() {
+            let metrics = self.theme().metrics;
+            let gap = metrics.focus_ring_offset;
+            let outer = outline.rect.inflate(gap + metrics.focus_ring_width);
+            self.focus_ring = self.visible(outer).map(|rect| FocusOutline {
+                rect,
+                corner_radius: outline.corner_radius.map(|radius| radius + gap),
+            });
+        }
+    }
+
+    pub(crate) fn draw_focus_ring(&mut self, window: Rect) {
+        let Some(ring) = self.focus_ring.take() else {
+            return;
+        };
+        let Some(outer) = ring.rect.intersect(window) else {
+            return;
+        };
+        let theme = self.theme();
+        let width = theme.metrics.focus_ring_width;
+        let mut shape = ShapeElement::new(
+            MeasurablePath::rect(outer.inflate(-width), ring.corner_radius),
+            Fill::Solid(theme.focus_border.with_alpha(0.0)),
+        );
+        shape.border = Border::new(width, theme.focus_border);
+        self.draw_queue.push(Layer::BASE, DrawElement::Shape(shape));
+    }
+
+    pub(crate) fn outline_focus(&mut self, rect: Rect, corner_radius: [f32; 4]) {
+        self.focus_outline = Some(FocusOutline {
+            rect,
+            corner_radius,
+        });
+    }
+
+    pub(crate) fn on_click(&mut self, action: ClickAction) {
+        if !self.click_actions.iter().any(|(id, _)| *id == self.id) {
+            self.click_actions.push((self.id, action));
+        }
+    }
+
+    pub fn is_focused(&self) -> bool {
+        self.focus
+            .is_some_and(|focus| focus.focused() == Some(self.id))
     }
 
     #[cfg(test)]
@@ -151,10 +284,6 @@ impl<'a> PaintContext<'a> {
         self.live_ids.push(id);
     }
 
-    pub(crate) fn set_id(&mut self, id: Id) {
-        self.id = id;
-    }
-
     pub fn offset_children(&mut self, offset: Point) {
         self.child_offset = offset;
     }
@@ -172,22 +301,37 @@ impl<'a> PaintContext<'a> {
         self.store.get_or_insert_with(self.id, init)
     }
 
-    fn add_hit(&mut self, rect: Rect) {
+    fn add_hit(&mut self, rect: Rect, interactive: bool) {
         let visible = match self.clip {
             Some(clip) => clip.intersect(rect),
             None => Some(rect),
         };
         if let Some(rect) = visible {
-            self.hit_map.add(self.id, rect);
-            if self.disabled {
-                self.disabled_ids.push(self.id);
-            }
+            self.hit_map.add_entry(HitEntry {
+                id: self.id,
+                rect,
+                interactive,
+                owner: self.ancestors.pointer_owner,
+                focus_target: self.ancestors.focus_target,
+            });
+        } else {
+            self.hit_map.add_clipped(self.id);
+        }
+        if self.disabled {
+            self.disabled_ids.push(self.id);
         }
     }
 
     pub fn interaction(&mut self, rect: Rect) -> Interaction {
-        self.add_hit(rect);
-        let interaction = self.pointer.interaction(self.id, self.mouse);
+        self.is_interactive = true;
+        self.add_hit(rect, true);
+        let activation = self
+            .focus
+            .map_or(Activation::default(), |focus| focus.activation(self.id));
+        let interaction = self
+            .pointer
+            .interaction(self.id, self.mouse)
+            .with_activation(activation);
         if self.disabled {
             interaction.as_disabled()
         } else {
@@ -251,7 +395,7 @@ impl<'a> PaintContext<'a> {
 
     /// Makes the current widget hit-testable, for explicit ids that never call `interaction`
     pub(crate) fn register_hit(&mut self, rect: Rect) {
-        self.add_hit(rect);
+        self.add_hit(rect, false);
     }
 
     fn visible(&self, rect: Rect) -> Option<Rect> {
@@ -271,7 +415,16 @@ impl<'a> PaintContext<'a> {
 }
 
 /// Passed to `accessibility`.
-pub struct AccessibilityContext {}
+pub struct AccessibilityContext<'a> {
+    #[cfg(feature = "accessibility")]
+    pub(crate) store: &'a mut Store,
+    #[cfg(feature = "accessibility")]
+    pub(crate) id: Id,
+    #[cfg(feature = "accessibility")]
+    pub(crate) description: crate::accessibility::Description,
+    #[cfg(not(feature = "accessibility"))]
+    lifetime: std::marker::PhantomData<&'a ()>,
+}
 
 pub trait Widget: Capabilities {
     /// Size
