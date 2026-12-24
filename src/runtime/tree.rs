@@ -29,6 +29,9 @@ pub(crate) fn paint_tree(
     if explicit.is_some() {
         paint_context.explicit_ids.declare(id, Some(rect));
     }
+    let rects = widget.arrange(layout_context, rect);
+    debug_assert_eq!(rects.len(), widget.children().len());
+
     let ancestors = paint_context.ancestors();
     paint_context.begin_widget(id);
     let focusable = widget.is_focusable();
@@ -43,9 +46,6 @@ pub(crate) fn paint_tree(
     #[cfg(feature = "accessibility")]
     let accessibility_parent = paint_context.open_node(widget, rect);
     let child_offset = paint_context.take_child_offset();
-
-    let rects = widget.arrange(layout_context, rect);
-    debug_assert_eq!(rects.len(), widget.children().len());
 
     let saved = paint_context.clip();
     if let Some(rect) = paint_context.take_child_clip() {
