@@ -1726,6 +1726,12 @@ mod tests {
         assert_eq!(scroll_state(&store).offset(), point(0.0, 10.0));
     }
 
+    fn glide(engine: &mut Engine, store: &RefCell<Store>, view: &dyn Widget) {
+        for _ in 0..60 {
+            frame_with(engine, store, view);
+        }
+    }
+
     #[test]
     fn dragging_the_thumb_scrolls_and_clicking_the_track_moves_a_page() {
         for disabled in [false, true] {
@@ -1755,12 +1761,11 @@ mod tests {
 
             engine.mouse.set_left(true, Instant::now());
             engine.mouse.set_left(false, Instant::now());
-            frame_with(&mut engine, &store, &view);
+            glide(&mut engine, &store, &view);
             assert_eq!(scroll_state(&store).offset(), point(0.0, 0.0));
             engine.mouse.move_to(point(44.0, 45.0));
             engine.mouse.set_left(true, Instant::now());
-            frame_with(&mut engine, &store, &view);
-            frame_with(&mut engine, &store, &view);
+            glide(&mut engine, &store, &view);
             assert_eq!(scroll_state(&store).offset(), point(0.0, 45.0));
         }
     }
@@ -1898,21 +1903,21 @@ mod tests {
             let mut engine = Engine::default();
             frame_with(&mut engine, &store, &tree);
             press_key(&mut engine, NamedKey::End, KeyCode::End, false);
-            frame_with(&mut engine, &store, &tree);
+            glide(&mut engine, &store, &tree);
             assert_eq!(scroll_state(&store).offset(), point(0.0, 0.0));
 
             engine.request_focus(vec![FocusRequest::Focus(Id::new(name))]);
             frame_with(&mut engine, &store, &tree);
             for (key, code, expected) in KEYS {
                 press_key(&mut engine, key, code, false);
-                frame_with(&mut engine, &store, &tree);
+                glide(&mut engine, &store, &tree);
                 assert_eq!(scroll_state(&store).offset(), point(0.0, expected));
             }
             engine
                 .keyboard
                 .set_modifiers(Modifiers::from_window(ModifiersState::CONTROL));
             press_key(&mut engine, NamedKey::End, KeyCode::End, false);
-            frame_with(&mut engine, &store, &tree);
+            glide(&mut engine, &store, &tree);
             assert_eq!(scroll_state(&store).offset(), point(0.0, 0.0));
         }
     }
@@ -1929,7 +1934,7 @@ mod tests {
         frame_with(&mut engine, &store, &tree);
         for expected in [0.0, 40.0] {
             press_key(&mut engine, NamedKey::ArrowDown, KeyCode::ArrowDown, false);
-            frame_with(&mut engine, &store, &tree);
+            glide(&mut engine, &store, &tree);
             assert_eq!(scroll_state(&store).offset(), point(0.0, expected));
         }
     }

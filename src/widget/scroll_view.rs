@@ -209,7 +209,6 @@ impl ScrollView {
         }
         position.scroll_to(position.offset() - scroll.wheel, limit);
         *shown = (*shown - scroll.precise_wheel).clamp(0.0, limit);
-        let mut jumps = !movements.is_empty();
         for movement in movements {
             let target = match movement {
                 Movement::Lines(count) => position.offset() + count * LINE,
@@ -218,9 +217,6 @@ impl ScrollView {
                 Movement::End => limit,
             };
             position.scroll_to(target, limit);
-        }
-        if jumps {
-            *shown = position.offset();
         }
 
         let geometry = compute_geometry(viewport, content, track_length, *shown);
@@ -244,12 +240,11 @@ impl ScrollView {
         {
             let page = (viewport * PAGE).copysign(press - thumb_start);
             position.scroll_to(position.offset() + page, limit);
-            jumps = true;
         }
 
         let target = position.offset();
         let dragging = position.dragging();
-        *shown = if jumps || dragging || (*shown - target).abs() * scale_factor < 0.5 {
+        *shown = if dragging || (*shown - target).abs() * scale_factor < 0.5 {
             target
         } else {
             animate_towards(*shown, target, delta_time, Motion::SNAPPY)
