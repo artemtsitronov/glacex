@@ -39,5 +39,6 @@ pub use text::{FontFamily, FontWeight, TextStyle};
 pub use theme::{Metrics, Theme, Typography};
 pub use ui::{App, Ui};
 pub use widget::{
-    Button, ButtonStyle, Checkbox, CheckboxState, CheckboxStyle, Column, Label, Row, Widget,
+    Button, ButtonStyle, Checkbox, CheckboxState, CheckboxStyle, Column, Label, Row, ScrollView,
+    ScrollViewState, Widget,
 };

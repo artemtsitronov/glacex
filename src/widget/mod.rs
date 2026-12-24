@@ -6,12 +6,14 @@ mod label;
 mod optional;
 mod placement;
 mod row;
+mod scroll_view;
 
 pub use button::{Button, ButtonStyle};
 pub use checkbox::{Checkbox, CheckboxState, CheckboxStyle};
 pub use column::Column;
 pub use label::Label;
 pub use row::Row;
+pub use scroll_view::{ScrollView, ScrollViewState};
 
 pub(crate) use placement::root_rect;
 
@@ -443,13 +445,17 @@ impl<'a> PaintContext<'a> {
         self.pointer.unturned_scroll_delta(self.id)
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "ScrollView not written yet"))]
-    pub(crate) fn scroll_delta_within(&mut self, rect: Rect, room: ScrollRoom) -> Point {
-        self.add_scroll_region(rect, room);
+    pub(crate) fn wheel_delta(&self) -> Point {
         self.pointer.scroll_delta(self.id)
     }
 
-    fn add_scroll_region(&mut self, rect: Rect, room: ScrollRoom) {
+    #[cfg(test)]
+    pub(crate) fn scroll_delta_within(&mut self, rect: Rect, room: ScrollRoom) -> Point {
+        self.add_scroll_region(rect, room);
+        self.wheel_delta()
+    }
+
+    pub(crate) fn add_scroll_region(&mut self, rect: Rect, room: ScrollRoom) {
         if let Some(rect) = self.visible(rect) {
             let parent = self.ancestors.scroll_region;
             self.ancestors.scroll_region =

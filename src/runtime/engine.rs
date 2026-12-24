@@ -290,7 +290,7 @@ mod tests {
     use crate::input::{Key, Modifiers, ScrollRoom};
     use crate::layout::{Align, Justify};
     use crate::style::Stateful;
-    use crate::widget::{ButtonStyle, CheckboxStyle, Label, Row};
+    use crate::widget::{ButtonStyle, CheckboxStyle, Label, Row, ScrollView, ScrollViewState};
     use winit::keyboard::{Key as WindowKey, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 
     type Seen = Rc<RefCell<Vec<Interaction>>>;
@@ -1623,6 +1623,92 @@ mod tests {
             ),
             [Point::default(), Point::default()]
         );
+    }
+
+    fn scroll_state(store: &RefCell<Store>) -> ScrollViewState {
+        store
+            .borrow_mut()
+            .get::<ScrollViewState>(Id::new("view"))
+            .unwrap()
+            .clone()
+    }
+
+    fn list(count: usize) -> ScrollView {
+        let boxes = (0..count).map(|index| fixed(50.0, 20.0).id(index));
+        ScrollView::new(Column::new().gap(0).children(boxes)).id("view")
+    }
+
+    fn wheel(engine: &mut Engine, store: &RefCell<Store>, view: &dyn Widget, y: f32) {
+        engine.mouse.add_wheel(point(0.0, y));
+        frame_with(engine, store, view);
+    }
+
+    #[test]
+    fn the_wheel_scrolls_the_list_under_a_still_pointer() {
+        for disabled in [false, true] {
+            let store = RefCell::new(Store::default());
+            let mut engine = Engine::default();
+            engine.mouse.move_to(point(10.0, 10.0));
+            let view = list(5).disabled(disabled);
+            let hovered = |index: usize| {
+                store
+                    .borrow_mut()
+                    .get::<Interaction>(index.into_id())
+                    .is_some_and(|interaction| interaction.hovered())
+            };
+            frame_with(&mut engine, &store, &view);
+            assert_eq!(scroll_state(&store).max_offset(), point(0.0, 50.0));
+
+            wheel(&mut engine, &store, &view, -40.0);
+            assert_eq!(scroll_state(&store).offset(), point(0.0, 40.0));
+            frame_with(&mut engine, &store, &view);
+            assert!(hovered(2) && !hovered(0));
+
+            wheel(&mut engine, &store, &view, -40.0);
+            assert_eq!(scroll_state(&store).offset(), point(0.0, 50.0));
+            wheel(&mut engine, &store, &view, 500.0);
+            assert_eq!(scroll_state(&store).offset(), point(0.0, 0.0));
+        }
+    }
+
+    #[test]
+    fn a_set_offset_is_clamped_to_the_content_of_the_next_paint() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        frame_with(&mut engine, &store, &list(5));
+        let scroll_to = |y| {
+            store
+                .borrow_mut()
+                .get::<ScrollViewState>(Id::new("view"))
+                .unwrap()
+                .set_offset(point(0.0, y));
+        };
+        scroll_to(f32::INFINITY);
+        frame_with(&mut engine, &store, &list(6));
+        assert_eq!(scroll_state(&store).offset(), point(0.0, 70.0));
+        frame_with(&mut engine, &store, &list(4));
+        assert_eq!(scroll_state(&store).offset(), point(0.0, 30.0));
+        scroll_to(f32::NAN);
+        frame_with(&mut engine, &store, &list(4));
+        assert_eq!(scroll_state(&store).offset(), point(0.0, 0.0));
+    }
+
+    #[test]
+    fn a_hidden_view_keeps_its_offset_and_a_removed_one_starts_again() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        engine.mouse.move_to(point(10.0, 10.0));
+        let view = || list(5).default_offset(point(0.0, 10.0));
+        frame_with(&mut engine, &store, &view());
+        wheel(&mut engine, &store, &view(), -20.0);
+        frame_with(&mut engine, &store, &view().visible(false));
+        wheel(&mut engine, &store, &view().visible(false), -20.0);
+        frame_with(&mut engine, &store, &view());
+        assert_eq!(scroll_state(&store).offset(), point(0.0, 30.0));
+
+        frame_with(&mut engine, &store, &Column::new());
+        frame_with(&mut engine, &store, &view());
+        assert_eq!(scroll_state(&store).offset(), point(0.0, 10.0));
     }
 
     #[derive(Default)]
