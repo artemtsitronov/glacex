@@ -48,6 +48,7 @@ pub(crate) struct TextEdit {
     side: CaretSide,
     goal_offset: Option<f32>,
     masked: bool,
+    single_line: bool,
 }
 
 impl TextEdit {
@@ -62,12 +63,75 @@ impl TextEdit {
     }
 
     pub(crate) fn set_text(&mut self, text: &str) {
-        self.text = text.replace("\r\n", "\n").replace('\r', "\n");
+        self.text = cleaned(text, self.single_line);
         self.select(self.text.len(), self.text.len());
     }
 
     pub(crate) fn set_masked(&mut self, masked: bool) {
         self.masked = masked;
+    }
+
+    pub(crate) fn set_single_line(&mut self, single_line: bool) {
+        if single_line && !self.single_line {
+            self.text = cleaned(&self.text, true);
+            self.select(self.anchor, self.caret);
+        }
+        self.single_line = single_line;
+    }
+
+    pub(crate) fn insert(&mut self, inserted: &str) {
+        let inserted = cleaned(inserted, self.single_line);
+        if !inserted.is_empty() {
+            self.replace_selection(&inserted);
+        }
+    }
+
+    pub(crate) fn delete(&mut self, movement: CaretMovement) {
+        if self.selection().is_empty() {
+            self.move_caret(movement, true);
+        }
+        self.replace_selection("");
+    }
+
+    pub(crate) fn delete_by_lines(&mut self, movement: LineMovement, lines: &dyn TextLines) {
+        if self.selection().is_empty() {
+            self.move_by_lines(movement, true, lines);
+        }
+        if self.selection().is_empty() {
+            let neighbour = match movement {
+                LineMovement::Start | LineMovement::Up | LineMovement::PageUp => {
+                    CaretMovement::PreviousCharacter
+                }
+                LineMovement::End | LineMovement::Down | LineMovement::PageDown => {
+                    CaretMovement::NextCharacter
+                }
+            };
+            self.move_caret(neighbour, true);
+        }
+        self.replace_selection("");
+    }
+
+    pub(crate) fn copy(&self) -> Option<String> {
+        let selected = self.selected_text();
+        (!self.masked && !selected.is_empty()).then(|| selected.to_owned())
+    }
+
+    pub(crate) fn cut(&mut self) -> Option<String> {
+        let copied = self.copy()?;
+        self.replace_selection("");
+        Some(copied)
+    }
+
+    fn replace_selection(&mut self, replacement: &str) {
+        let selection = self.selection();
+        let end = selection.start + replacement.len();
+        self.text.replace_range(selection, replacement);
+        let caret = if replacement.is_empty() || grapheme_boundary(&self.text, end) == end {
+            end
+        } else {
+            next_grapheme(&self.text, end)
+        };
+        self.select(caret, caret);
     }
 
     pub(crate) fn caret(&self) -> usize {
@@ -173,6 +237,28 @@ impl TextEdit {
     fn place(&mut self, position: usize, extend: bool) {
         self.select(if extend { self.anchor } else { position }, position);
     }
+}
+
+fn cleaned(text: &str, single_line: bool) -> String {
+    let text = text.replace("\r\n", "\n");
+    let text = if single_line {
+        text.trim_end_matches(is_line_break)
+    } else {
+        text.as_str()
+    };
+    text.chars()
+        .filter_map(|character| match character {
+            _ if is_line_break(character) => Some(if single_line { ' ' } else { '\n' }),
+            '\t' if single_line => Some(' '),
+            '\t' => Some('\t'),
+            _ if character.is_control() => None,
+            _ => Some(character),
+        })
+        .collect()
+}
+
+fn is_line_break(character: char) -> bool {
+    matches!(character, '\n' | '\r' | '\u{85}' | '\u{2028}' | '\u{2029}')
 }
 
 fn grapheme_boundary(text: &str, position: usize) -> usize {
@@ -460,5 +546,92 @@ mod tests {
             edit.move_by_lines(movement, false, &lines);
             assert_eq!((edit.caret(), edit.line(&lines)), expected);
         }
+    }
+
+    fn edited(text: &str, anchor: usize, caret: usize, edit: impl Fn(&mut TextEdit)) -> TextEdit {
+        let mut result = TextEdit::new(text);
+        result.select(anchor, caret);
+        edit(&mut result);
+        assert!(result.selection().is_empty());
+        result
+    }
+
+    #[test]
+    fn inserting_replaces_the_selection_and_drops_control_characters() {
+        let result = edited("hello world", 11, 6, |edit| edit.insert("t\u{7}he\u{1b}re"));
+        assert_eq!((result.text(), result.caret()), ("hello there", 11));
+        let mut unchanged = TextEdit::new("keep");
+        unchanged.select_all();
+        unchanged.insert("\u{8}");
+        assert_eq!(unchanged.selected_text(), "keep");
+    }
+
+    #[test]
+    fn a_single_line_turns_line_breaks_and_tabs_into_spaces() {
+        let pasted = "one\r\ntwo\tthree\u{2028}four\r\n";
+        let mut edit = TextEdit::new("");
+        edit.insert(pasted);
+        assert_eq!(edit.text(), "one\ntwo\tthree\nfour\n");
+        edit.set_single_line(true);
+        assert_eq!(edit.text(), "one two three four");
+        edit.set_text(pasted);
+        edit.insert("\n");
+        assert_eq!(edit.text(), "one two three four");
+    }
+
+    #[test]
+    fn the_caret_never_ends_up_inside_a_grapheme_that_an_edit_joined() {
+        let flag = "🇩🇪";
+        let joined = edited("🇪", 0, 0, |edit| edit.insert("🇩"));
+        assert_eq!((joined.text(), joined.caret()), (flag, 8));
+        let joined = edited("🇩-🇪", 4, 5, |edit| edit.delete(NextCharacter));
+        assert_eq!((joined.text(), joined.caret()), (flag, 0));
+    }
+
+    #[test]
+    fn deleting_removes_the_selection_or_what_the_movement_covers() {
+        let text = "can't stop 👨‍👩‍👧";
+        for (anchor, caret, movement, expected) in [
+            (29, 29, PreviousCharacter, "can't stop "),
+            (11, 11, NextCharacter, "can't stop "),
+            (5, 5, PreviousWordStart, " stop 👨‍👩‍👧"),
+            (0, 0, NextWordEnd, " stop 👨‍👩‍👧"),
+            (0, 0, NextWordStart, "stop 👨‍👩‍👧"),
+            (6, 11, PreviousWordStart, "can't 👨‍👩‍👧"),
+            (0, 0, PreviousCharacter, text),
+        ] {
+            let result = edited(text, anchor, caret, |edit| edit.delete(movement));
+            assert_eq!(result.text(), expected);
+        }
+    }
+
+    #[test]
+    fn deleting_to_the_end_of_a_line_joins_lines_when_already_there() {
+        let text = "ab\ncdefg";
+        let lines = FakeLines::wrapped_at(text, 3);
+        for (caret, movement, expected) in [
+            (1, LineMovement::End, "a\ncdefg"),
+            (2, LineMovement::End, "abcdefg"),
+            (7, LineMovement::Start, "ab\ncdeg"),
+            (3, LineMovement::Start, "abcdefg"),
+        ] {
+            let result = edited(text, caret, caret, |edit| {
+                edit.delete_by_lines(movement, &lines);
+            });
+            assert_eq!(result.text(), expected);
+        }
+    }
+
+    #[test]
+    fn masked_text_cannot_be_copied_or_cut() {
+        let mut edit = TextEdit::new("secret");
+        assert_eq!(edit.cut(), None);
+        edit.select(0, 3);
+        edit.set_masked(true);
+        assert_eq!((edit.copy(), edit.cut()), (None, None));
+        assert_eq!(edit.text(), "secret");
+        edit.set_masked(false);
+        assert_eq!(edit.cut().as_deref(), Some("sec"));
+        assert_eq!((edit.text(), edit.caret()), ("ret", 0));
     }
 }
