@@ -15,11 +15,38 @@ pub(crate) enum CaretMovement {
     TextEnd,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LineMovement {
+    Start,
+    End,
+    Up,
+    Down,
+    PageUp,
+    PageDown,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum CaretSide {
+    #[default]
+    LineStart,
+    LineEnd,
+}
+
+pub(crate) trait TextLines {
+    fn count(&self) -> usize;
+    fn range(&self, line: usize) -> Range<usize>;
+    fn horizontal_offset(&self, line: usize, position: usize) -> f32;
+    fn position_at(&self, line: usize, horizontal_offset: f32) -> usize;
+    fn lines_per_page(&self) -> usize;
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct TextEdit {
     text: String,
     caret: usize,
     anchor: usize,
+    side: CaretSide,
+    goal_offset: Option<f32>,
     masked: bool,
 }
 
@@ -62,6 +89,8 @@ impl TextEdit {
     pub(crate) fn select(&mut self, anchor: usize, caret: usize) {
         self.anchor = grapheme_boundary(&self.text, anchor);
         self.caret = grapheme_boundary(&self.text, caret);
+        self.side = CaretSide::default();
+        self.goal_offset = None;
     }
 
     pub(crate) fn select_all(&mut self) {
@@ -88,7 +117,61 @@ impl TextEdit {
             CaretMovement::TextStart => 0,
             CaretMovement::TextEnd => text.len(),
         };
-        self.select(if extend { self.anchor } else { target }, target);
+        self.place(target, extend);
+    }
+
+    pub(crate) fn line(&self, lines: &dyn TextLines) -> usize {
+        let mut found = 0;
+        for line in 0..lines.count() {
+            let range = lines.range(line);
+            if range.start > self.caret {
+                break;
+            }
+            found = line;
+            if self.side == CaretSide::LineEnd && self.caret <= range.end {
+                break;
+            }
+        }
+        found
+    }
+
+    pub(crate) fn move_by_lines(
+        &mut self,
+        movement: LineMovement,
+        extend: bool,
+        lines: &dyn TextLines,
+    ) {
+        let line = self.line(lines);
+        let page = lines.lines_per_page().max(1);
+        let last = lines.count().saturating_sub(1);
+        let target = match movement {
+            LineMovement::Start => return self.place(lines.range(line).start, extend),
+            LineMovement::End => {
+                self.place(lines.range(line).end, extend);
+                self.side = CaretSide::LineEnd;
+                return;
+            }
+            LineMovement::Up => line.saturating_sub(1),
+            LineMovement::Down => line.saturating_add(1).min(last),
+            LineMovement::PageUp => line.saturating_sub(page),
+            LineMovement::PageDown => line.saturating_add(page).min(last),
+        };
+        let goal = self
+            .goal_offset
+            .unwrap_or_else(|| lines.horizontal_offset(line, self.caret));
+        if target != line {
+            self.place(lines.position_at(target, goal), extend);
+            if self.caret == lines.range(target).end {
+                self.side = CaretSide::LineEnd;
+            }
+        } else if !extend {
+            self.anchor = self.caret;
+        }
+        self.goal_offset = Some(goal);
+    }
+
+    fn place(&mut self, position: usize, extend: bool) {
+        self.select(if extend { self.anchor } else { position }, position);
     }
 }
 
@@ -283,5 +366,99 @@ mod tests {
         right.select(3, 3);
         right.select_all();
         assert_eq!(right.selected_text(), text);
+    }
+
+    struct FakeLines {
+        text: &'static str,
+        ranges: Vec<Range<usize>>,
+    }
+
+    impl FakeLines {
+        fn wrapped_at(text: &'static str, length: usize) -> FakeLines {
+            let mut ranges = Vec::new();
+            let mut start = 0;
+            for paragraph in text.split('\n') {
+                let end = start + paragraph.len();
+                while end - start > length {
+                    ranges.push(start..start + length);
+                    start += length;
+                }
+                ranges.push(start..end);
+                start = end + 1;
+            }
+            FakeLines { text, ranges }
+        }
+    }
+
+    impl TextLines for FakeLines {
+        fn count(&self) -> usize {
+            self.ranges.len()
+        }
+        fn range(&self, line: usize) -> Range<usize> {
+            self.ranges[line].clone()
+        }
+        fn horizontal_offset(&self, line: usize, position: usize) -> f32 {
+            self.text[self.ranges[line].start..position]
+                .chars()
+                .map(|character| if character == 'i' { 4.0 } else { 10.0 })
+                .sum()
+        }
+        fn position_at(&self, line: usize, horizontal_offset: f32) -> usize {
+            let distance = |position: &usize| {
+                (self.horizontal_offset(line, *position) - horizontal_offset).abs()
+            };
+            let range = self.range(line);
+            (range.start..=range.end)
+                .min_by(|first, second| distance(first).total_cmp(&distance(second)))
+                .unwrap()
+        }
+        fn lines_per_page(&self) -> usize {
+            3
+        }
+    }
+
+    #[test]
+    fn vertical_movement_remembers_the_pixel_offset_it_started_from() {
+        let text = "iiiiiiiiii\nab\nabcdef";
+        let lines = FakeLines::wrapped_at(text, usize::MAX);
+        let mut edit = TextEdit::new(text);
+        edit.select(10, 10);
+        for (movement, expected) in [
+            (LineMovement::Down, 13),
+            (LineMovement::Down, 18),
+            (LineMovement::Down, 18),
+            (LineMovement::Up, 13),
+            (LineMovement::PageDown, 18),
+            (LineMovement::PageUp, 10),
+            (LineMovement::Up, 10),
+        ] {
+            edit.move_by_lines(movement, false, &lines);
+            assert_eq!(edit.caret(), expected);
+        }
+
+        edit.move_by_lines(LineMovement::Down, false, &lines);
+        edit.move_caret(PreviousCharacter, false);
+        edit.move_by_lines(LineMovement::Down, true, &lines);
+        assert_eq!(edit.selection(), 12..15);
+        edit.move_by_lines(LineMovement::Down, false, &lines);
+        assert_eq!(edit.selection(), 15..15);
+    }
+
+    #[test]
+    fn the_end_of_a_wrapped_line_stays_on_that_line() {
+        let text = "abcdefgh";
+        let lines = FakeLines::wrapped_at(text, 3);
+        let mut edit = TextEdit::new(text);
+        edit.select(1, 1);
+        for (movement, expected) in [
+            (LineMovement::End, (3, 0)),
+            (LineMovement::End, (3, 0)),
+            (LineMovement::Down, (6, 1)),
+            (LineMovement::Start, (3, 1)),
+            (LineMovement::Up, (0, 0)),
+        ] {
+            edit.move_by_lines(movement, false, &lines);
+            assert_eq!((edit.caret(), edit.line(&lines)), expected);
+        }
     }
 }
