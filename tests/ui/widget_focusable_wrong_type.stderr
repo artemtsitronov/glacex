@@ -1,0 +1,5 @@
+error: `focusable` must be `bool`, found `u8`
+ --> tests/ui/widget_focusable_wrong_type.rs:5:16
+  |
+5 |     focusable: u8,
+  |                ^^

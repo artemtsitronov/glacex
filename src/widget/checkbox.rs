@@ -129,10 +129,11 @@ impl CheckboxStyle {
 }
 
 #[derive(WidgetDerive)]
-#[widget(focusable)]
 pub struct Checkbox {
     id: Option<Id>,
     disabled: bool,
+    focusable: bool,
+    default_focused: bool,
     layout: LayoutProps,
     style: CheckboxStyle,
     default_checked: bool,
@@ -143,6 +144,8 @@ impl Checkbox {
         Checkbox {
             id: None,
             disabled: false,
+            focusable: true,
+            default_focused: false,
             layout: LayoutProps::default(),
             style: CheckboxStyle::new(),
             default_checked: false,

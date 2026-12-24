@@ -31,6 +31,10 @@ impl<W: Widget> Capabilities for Option<W> {
         self.as_ref().is_some_and(Capabilities::is_focusable)
     }
 
+    fn is_default_focused(&self) -> bool {
+        self.as_ref().is_some_and(Capabilities::is_default_focused)
+    }
+
     fn layout_props(&self) -> LayoutProps {
         self.as_ref()
             .map(Capabilities::layout_props)

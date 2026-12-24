@@ -27,6 +27,11 @@ pub trait Capabilities {
         false
     }
 
+    #[doc(hidden)]
+    fn is_default_focused(&self) -> bool {
+        false
+    }
+
     fn layout_props(&self) -> LayoutProps {
         LayoutProps::default()
     }

@@ -2,13 +2,11 @@ use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{DeriveInput, Field, Type};
 
-use crate::util::{generic_arg, named_fields, root, support, type_is, unknown_key, wrong_type};
-
-const VALID_KEYS: &str = "focusable";
+use crate::util::{generic_arg, named_fields, root, support, type_is, wrong_type};
 
 pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
     let fields = named_fields(&input, "Widget")?;
-    let focusable = parse_attributes(&input)?;
+    reject_attributes(&input)?;
     let support = support();
     let root = root();
 
@@ -52,6 +50,38 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
                 overrides.push(quote! {
                     fn is_disabled(&self) -> bool {
                         self.disabled
+                    }
+                });
+            }
+            "focusable" => {
+                if !type_is(&field.ty, "bool") {
+                    return Err(wrong_type(field, "`focusable` must be `bool`"));
+                }
+                builders.push(quote! {
+                    pub fn focusable(mut self, focusable: bool) -> Self {
+                        self.focusable = focusable;
+                        self
+                    }
+                });
+                overrides.push(quote! {
+                    fn is_focusable(&self) -> bool {
+                        self.focusable
+                    }
+                });
+            }
+            "default_focused" => {
+                if !type_is(&field.ty, "bool") {
+                    return Err(wrong_type(field, "`default_focused` must be `bool`"));
+                }
+                builders.push(quote! {
+                    pub fn default_focused(mut self, default_focused: bool) -> Self {
+                        self.default_focused = default_focused;
+                        self
+                    }
+                });
+                overrides.push(quote! {
+                    fn is_default_focused(&self) -> bool {
+                        self.default_focused
                     }
                 });
             }
@@ -100,14 +130,6 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
             }
             _ => {}
         }
-    }
-
-    if focusable {
-        overrides.push(quote! {
-            fn is_focusable(&self) -> bool {
-                true
-            }
-        });
     }
 
     let name = &input.ident;
@@ -166,20 +188,17 @@ fn is_style(ty: &Type) -> bool {
     }
 }
 
-fn parse_attributes(input: &DeriveInput) -> syn::Result<bool> {
-    let mut focusable = false;
-    for attribute in &input.attrs {
-        if !attribute.path().is_ident("widget") {
-            continue;
-        }
-        attribute.parse_nested_meta(|meta| {
-            if meta.path.is_ident("focusable") {
-                focusable = true;
-                Ok(())
-            } else {
-                Err(unknown_key(&meta, "widget", VALID_KEYS))
-            }
-        })?;
+fn reject_attributes(input: &DeriveInput) -> syn::Result<()> {
+    match input
+        .attrs
+        .iter()
+        .find(|attribute| attribute.path().is_ident("widget"))
+    {
+        Some(attribute) => Err(syn::Error::new_spanned(
+            attribute,
+            "#[derive(Widget)] takes no `#[widget(..)]` attribute: \
+             a capability comes from its field, for example `focusable: bool`",
+        )),
+        None => Ok(()),
     }
-    Ok(focusable)
 }

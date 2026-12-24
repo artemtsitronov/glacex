@@ -5,10 +5,10 @@ use glacex::*;
 struct ProbeStyle(u8);
 
 #[derive(Widget)]
-#[widget(focusable)]
 struct Probe {
     id: Option<Id>,
     disabled: bool,
+    focusable: bool,
     layout: LayoutProps,
     style: Option<ProbeStyle>,
 }
@@ -18,6 +18,7 @@ impl Probe {
         Probe {
             id: None,
             disabled: false,
+            focusable: true,
             layout: LayoutProps::default(),
             style: None,
         }

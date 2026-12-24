@@ -47,10 +47,11 @@ impl ButtonStyle {
 }
 
 #[derive(WidgetDerive)]
-#[widget(focusable)]
 pub struct Button {
     id: Option<Id>,
     disabled: bool,
+    focusable: bool,
+    default_focused: bool,
     layout: LayoutProps,
     style: ButtonStyle,
     children: Vec<Box<dyn Widget>>, // always exactly one
@@ -61,6 +62,8 @@ impl Button {
         Button {
             id: None,
             disabled: false,
+            focusable: true,
+            default_focused: false,
             layout: LayoutProps::default(),
             style: ButtonStyle::new(),
             children: vec![Box::new(content)],

@@ -1,5 +1,5 @@
-error: `widget` keys must be one of: focusable, found `focussable`
- --> tests/ui/widget_unknown_key.rs:4:10
+error: #[derive(Widget)] takes no `#[widget(..)]` attribute: a capability comes from its field, for example `focusable: bool`
+ --> tests/ui/widget_unknown_key.rs:4:1
   |
 4 | #[widget(focussable)]
-  |          ^^^^^^^^^^
+  | ^^^^^^^^^^^^^^^^^^^^^
