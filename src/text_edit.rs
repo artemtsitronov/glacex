@@ -1,6 +1,10 @@
+mod history;
+
 use std::ops::Range;
 
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
+
+use history::{Ends, History, Step};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CaretMovement {
@@ -49,6 +53,7 @@ pub(crate) struct TextEdit {
     goal_offset: Option<f32>,
     masked: bool,
     single_line: bool,
+    history: History,
 }
 
 impl TextEdit {
@@ -64,6 +69,7 @@ impl TextEdit {
 
     pub(crate) fn set_text(&mut self, text: &str) {
         self.text = cleaned(text, self.single_line);
+        self.history.clear();
         self.select(self.text.len(), self.text.len());
     }
 
@@ -74,6 +80,7 @@ impl TextEdit {
     pub(crate) fn set_single_line(&mut self, single_line: bool) {
         if single_line && !self.single_line {
             self.text = cleaned(&self.text, true);
+            self.history.clear();
             self.select(self.anchor, self.caret);
         }
         self.single_line = single_line;
@@ -82,33 +89,49 @@ impl TextEdit {
     pub(crate) fn insert(&mut self, inserted: &str) {
         let inserted = cleaned(inserted, self.single_line);
         if !inserted.is_empty() {
-            self.replace_selection(&inserted);
+            self.edit(&inserted, |_| {});
         }
     }
 
     pub(crate) fn delete(&mut self, movement: CaretMovement) {
-        if self.selection().is_empty() {
-            self.move_caret(movement, true);
-        }
-        self.replace_selection("");
+        self.edit("", |edit| edit.move_caret(movement, true));
     }
 
     pub(crate) fn delete_by_lines(&mut self, movement: LineMovement, lines: &dyn TextLines) {
-        if self.selection().is_empty() {
-            self.move_by_lines(movement, true, lines);
-        }
-        if self.selection().is_empty() {
-            let neighbour = match movement {
-                LineMovement::Start | LineMovement::Up | LineMovement::PageUp => {
-                    CaretMovement::PreviousCharacter
-                }
-                LineMovement::End | LineMovement::Down | LineMovement::PageDown => {
-                    CaretMovement::NextCharacter
-                }
-            };
-            self.move_caret(neighbour, true);
-        }
-        self.replace_selection("");
+        let neighbour = match movement {
+            LineMovement::Start | LineMovement::Up | LineMovement::PageUp => {
+                CaretMovement::PreviousCharacter
+            }
+            LineMovement::End | LineMovement::Down | LineMovement::PageDown => {
+                CaretMovement::NextCharacter
+            }
+        };
+        self.edit("", |edit| {
+            edit.move_by_lines(movement, true, lines);
+            if edit.selection().is_empty() {
+                edit.move_caret(neighbour, true);
+            }
+        });
+    }
+
+    pub(crate) fn undo(&mut self) -> bool {
+        let Some(step) = self.history.undo() else {
+            return false;
+        };
+        let end = step.position + step.inserted.len();
+        self.text.replace_range(step.position..end, &step.removed);
+        self.select(step.before.anchor, step.before.caret);
+        true
+    }
+
+    pub(crate) fn redo(&mut self) -> bool {
+        let Some(step) = self.history.redo() else {
+            return false;
+        };
+        let end = step.position + step.removed.len();
+        self.text.replace_range(step.position..end, &step.inserted);
+        self.select(step.after.anchor, step.after.caret);
+        true
     }
 
     pub(crate) fn copy(&self) -> Option<String> {
@@ -118,20 +141,45 @@ impl TextEdit {
 
     pub(crate) fn cut(&mut self) -> Option<String> {
         let copied = self.copy()?;
-        self.replace_selection("");
+        self.edit("", |_| {});
         Some(copied)
     }
 
-    fn replace_selection(&mut self, replacement: &str) {
+    fn edit(&mut self, inserted: &str, reach: impl FnOnce(&mut TextEdit)) {
+        let before = self.ends();
+        if self.selection().is_empty() {
+            reach(self);
+        }
         let selection = self.selection();
-        let end = selection.start + replacement.len();
-        self.text.replace_range(selection, replacement);
-        let caret = if replacement.is_empty() || grapheme_boundary(&self.text, end) == end {
+        if selection.is_empty() && inserted.is_empty() {
+            return;
+        }
+
+        let position = selection.start;
+        let end = position + inserted.len();
+        let removed = self.text[selection.clone()].to_owned();
+        self.text.replace_range(selection, inserted);
+        let caret = if inserted.is_empty() || grapheme_boundary(&self.text, end) == end {
             end
         } else {
             next_grapheme(&self.text, end)
         };
         self.select(caret, caret);
+
+        self.history.record(Step {
+            position,
+            removed,
+            inserted: inserted.to_owned(),
+            before,
+            after: self.ends(),
+        });
+    }
+
+    fn ends(&self) -> Ends {
+        Ends {
+            anchor: self.anchor,
+            caret: self.caret,
+        }
     }
 
     pub(crate) fn caret(&self) -> usize {
@@ -633,5 +681,65 @@ mod tests {
         edit.set_masked(false);
         assert_eq!(edit.cut().as_deref(), Some("sec"));
         assert_eq!((edit.text(), edit.caret()), ("ret", 0));
+    }
+
+    fn undone(edit: &mut TextEdit) -> Vec<String> {
+        let mut texts = Vec::new();
+        while edit.undo() {
+            texts.push(edit.text().to_owned());
+        }
+        texts
+    }
+
+    #[test]
+    fn paste_cut_and_a_replaced_selection_are_single_steps() {
+        let mut edit = TextEdit::new("hello");
+        edit.insert("!");
+        edit.insert("one two");
+        edit.insert("?");
+        edit.select(5, 0);
+        edit.insert("J");
+        edit.insert("o");
+        edit.select(3, 10);
+        assert_eq!(edit.cut().as_deref(), Some("one two"));
+        assert_eq!(edit.text(), "Jo!?");
+
+        let ends = |edit: &TextEdit| (edit.anchor(), edit.caret());
+        for (text, selection) in [
+            ("Jo!one two?", (3, 10)),
+            ("J!one two?", (1, 1)),
+            ("hello!one two?", (5, 0)),
+            ("hello!one two", (13, 13)),
+            ("hello!", (6, 6)),
+            ("hello", (5, 5)),
+        ] {
+            assert!(edit.undo());
+            assert_eq!((edit.text(), ends(&edit)), (text, selection));
+        }
+        assert!(!edit.undo());
+    }
+
+    #[test]
+    fn a_new_edit_drops_redo_and_setting_the_text_drops_all_history() {
+        let mut edit = TextEdit::new("a");
+        edit.insert("b");
+        edit.undo();
+        edit.insert("c");
+        assert!(!edit.redo());
+        assert_eq!(edit.text(), "ac");
+        edit.undo();
+        edit.set_text("new");
+        assert!(!edit.undo() && !edit.redo());
+        assert_eq!(edit.text(), "new");
+    }
+
+    #[test]
+    fn only_the_last_200_steps_are_kept() {
+        let mut edit = TextEdit::new("");
+        for _ in 0..203 {
+            edit.insert("x");
+        }
+        assert_eq!(undone(&mut edit).len(), 200);
+        assert_eq!(edit.text(), "xxx");
     }
 }
