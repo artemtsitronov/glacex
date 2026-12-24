@@ -46,6 +46,8 @@ pub(crate) struct Engine {
     #[cfg(debug_assertions)]
     warned_cursor_ids: HashSet<Id>,
     #[cfg(debug_assertions)]
+    warned_scroll_ids: HashSet<Id>,
+    #[cfg(debug_assertions)]
     warned_ids: HashSet<Id>,
     #[cfg(all(test, debug_assertions))]
     warnings: Vec<String>,
@@ -106,6 +108,8 @@ impl Engine {
         let cursor_icons = std::mem::take(&mut paint_context.cursor_icons);
         #[cfg(debug_assertions)]
         let unreachable_cursors = std::mem::take(&mut paint_context.unreachable_cursors);
+        #[cfg(debug_assertions)]
+        let unscrollable_views = std::mem::take(&mut paint_context.unscrollable_views);
         #[cfg(feature = "accessibility")]
         let nodes = paint_context.accessibility.take();
         #[cfg(debug_assertions)]
@@ -162,6 +166,17 @@ impl Engine {
             if self.warned_cursor_ids.insert(id) {
                 let warning = format!(
                     "glacex: set_cursor_icon was ignored for the widget at {path}: it has no id and registered no interaction this frame, so the pointer can't find it. Call context.interaction(rect) or give it an id."
+                );
+                eprintln!("{warning}");
+                #[cfg(test)]
+                self.warnings.push(warning);
+            }
+        }
+        #[cfg(debug_assertions)]
+        for (id, path) in unscrollable_views {
+            if self.warned_scroll_ids.insert(id) {
+                let warning = format!(
+                    "glacex: the ScrollView at {path} can never scroll: it sits inside another ScrollView that gives it unlimited space, so it is always as big as its content. Give it a fixed size on its scroll axis."
                 );
                 eprintln!("{warning}");
                 #[cfg(test)]
@@ -1709,6 +1724,24 @@ mod tests {
         frame_with(&mut engine, &store, &Column::new());
         frame_with(&mut engine, &store, &view());
         assert_eq!(scroll_state(&store).offset(), point(0.0, 10.0));
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn a_view_that_can_never_scroll_warns_once_with_its_place() {
+        let warnings = |inner: ScrollView| {
+            let store = RefCell::new(Store::default());
+            let mut engine = Engine::default();
+            let tree = ScrollView::new(Column::new().child("title").child(inner));
+            frame_with(&mut engine, &store, &tree);
+            frame_with(&mut engine, &store, &tree);
+            engine.warnings
+        };
+        let stuck = warnings(list(5));
+        assert_eq!(stuck.len(), 1);
+        assert!(stuck[0].contains("the ScrollView at root › child 0 › child 1 can"));
+        assert!(warnings(list(5).height(30)).is_empty());
+        assert!(warnings(list(5).horizontal(true)).is_empty());
     }
 
     #[derive(Default)]

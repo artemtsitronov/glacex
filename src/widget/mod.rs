@@ -26,6 +26,8 @@ use crate::id::Id;
 use crate::input::HitMap;
 use crate::input::Mouse;
 use crate::input::{Activation, Focus, FocusFrame, HitEntry, Interaction, Pointer, ScrollRoom};
+#[cfg(debug_assertions)]
+use crate::layout::{LayoutProps, Length};
 use crate::store::Store;
 use crate::style::{Border, CursorIcon, Fill};
 use crate::text::{TextMeasurer, TextStyle};
@@ -80,6 +82,10 @@ pub(crate) struct Ancestors {
     pointer_owner: Option<Id>,
     focus_target: Option<Id>,
     scroll_region: Option<usize>,
+    #[cfg(debug_assertions)]
+    unbounded_width: bool,
+    #[cfg(debug_assertions)]
+    unbounded_height: bool,
 }
 
 struct FocusOutline {
@@ -116,6 +122,8 @@ pub struct PaintContext<'a> {
     pub(crate) cursor_icons: Vec<(Id, CursorIcon)>,
     #[cfg(debug_assertions)]
     pub(crate) unreachable_cursors: Vec<(Id, String)>,
+    #[cfg(debug_assertions)]
+    pub(crate) unscrollable_views: Vec<(Id, String)>,
     focus_outline: Option<FocusOutline>,
     focus_ring: Option<FocusOutline>,
     #[cfg(feature = "accessibility")]
@@ -160,6 +168,8 @@ impl<'a> PaintContext<'a> {
             cursor_icons: Vec::new(),
             #[cfg(debug_assertions)]
             unreachable_cursors: Vec::new(),
+            #[cfg(debug_assertions)]
+            unscrollable_views: Vec::new(),
             focus_outline: None,
             focus_ring: None,
             #[cfg(feature = "accessibility")]
@@ -453,6 +463,30 @@ impl<'a> PaintContext<'a> {
     pub(crate) fn scroll_delta_within(&mut self, rect: Rect, room: ScrollRoom) -> Point {
         self.add_scroll_region(rect, room);
         self.wheel_delta()
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) fn limit_by(&mut self, layout: &LayoutProps) {
+        self.ancestors.unbounded_width &= !matches!(layout.width, Length::Fixed(_));
+        self.ancestors.unbounded_height &= !matches!(layout.height, Length::Fixed(_));
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) fn scroll_content(&mut self, horizontal: bool, vertical: bool) {
+        let Ancestors {
+            unbounded_width,
+            unbounded_height,
+            ..
+        } = self.ancestors;
+        let stuck = (horizontal || vertical)
+            && (!horizontal || unbounded_width)
+            && (!vertical || unbounded_height);
+        if stuck {
+            self.unscrollable_views
+                .push((self.id, self.explicit_ids.path()));
+        }
+        self.ancestors.unbounded_width |= horizontal;
+        self.ancestors.unbounded_height |= vertical;
     }
 
     pub(crate) fn add_scroll_region(&mut self, rect: Rect, room: ScrollRoom) {

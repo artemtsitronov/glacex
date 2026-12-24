@@ -151,6 +151,8 @@ impl Widget for ScrollView {
                 down: offset.y < max_offset.y,
             },
         );
+        #[cfg(debug_assertions)]
+        context.scroll_content(self.horizontal, self.vertical);
         context.clip_children(rect);
         context.offset_children(Point {
             x: -snap_to_device_pixel(offset.x, scale_factor),

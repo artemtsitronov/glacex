@@ -34,6 +34,8 @@ pub(crate) fn paint_tree(
 
     let ancestors = paint_context.ancestors();
     paint_context.begin_widget(id);
+    #[cfg(debug_assertions)]
+    paint_context.limit_by(&widget.layout_props());
     let focusable = widget.is_focusable();
     if focusable {
         paint_context.declare_focusable(widget.is_default_focused());
