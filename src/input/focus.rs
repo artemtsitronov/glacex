@@ -64,6 +64,7 @@ pub(crate) struct FocusFrame {
 pub(crate) struct Focus {
     focused: Option<Id>,
     ring: bool,
+    reveal: bool,
     order: Vec<Id>,
     resume_after: Vec<Id>,
     space_held: Option<Id>,
@@ -80,6 +81,14 @@ impl Focus {
 
     pub(crate) fn shows_ring(&self, id: Id) -> bool {
         self.ring && self.focused == Some(id)
+    }
+
+    pub(crate) fn wants_reveal(&self) -> bool {
+        self.reveal
+    }
+
+    pub(crate) fn reveals(&self, id: Id) -> bool {
+        self.reveal && self.focused == Some(id)
     }
 
     pub(crate) fn activation(&self, id: Id) -> Activation {
@@ -199,6 +208,7 @@ impl Focus {
     }
 
     pub(crate) fn end_frame(&mut self, frame: FocusFrame) {
+        self.reveal = false;
         self.without_activation = frame.without_activation;
         let mut seen = HashSet::new();
         let order = frame.order.into_iter().filter(|id| seen.insert(*id));
@@ -220,6 +230,7 @@ impl Focus {
     fn set(&mut self, id: Id, ring: bool) {
         if self.focused != Some(id) {
             self.space_held = None;
+            self.reveal = ring;
         }
         self.focused = Some(id);
         self.ring = ring;
@@ -229,6 +240,7 @@ impl Focus {
     fn clear(&mut self) {
         self.focused = None;
         self.ring = false;
+        self.reveal = false;
         self.space_held = None;
         self.resume_after.clear();
     }
@@ -260,5 +272,6 @@ impl Focus {
             }
         };
         self.set(self.order[index], true);
+        self.reveal = true;
     }
 }

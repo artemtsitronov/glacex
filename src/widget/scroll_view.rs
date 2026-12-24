@@ -2,7 +2,7 @@ use std::cell::Cell;
 
 use super::axis::Axis;
 use super::placement::{constraints_inside, measure_child, rect_in_slot, size_around};
-use super::{LayoutContext, PaintContext, Widget};
+use super::{LayoutContext, PaintContext, ScrollFrame, Widget};
 use crate::Theme;
 use crate::advanced::{Changed, State, Style, StyleMask, Widget as WidgetDerive};
 use crate::animation::{Motion, animate_towards};
@@ -14,7 +14,10 @@ use crate::geometry::{
 use crate::id::Id;
 use crate::input::{Movement, ScrollRoom};
 use crate::layout::{Edges, LayoutProps, Length};
-use crate::scrolling::{ScrollAnim, ScrollAxisState, compute_geometry, handle_drag};
+use crate::scrolling::{
+    ScrollAnim, ScrollAxisState, compute_geometry, handle_drag, offset_showing,
+};
+use crate::store::Store;
 use crate::style::{Color, Fill, StateWeights, Stateful};
 
 const PAGE: f32 = 0.9;
@@ -51,6 +54,7 @@ impl ScrollViewStyle {
 
 struct Scroller {
     position: ScrollAxisState,
+    before_input: f32,
     shown: f32,
     visibility: ScrollAnim,
 }
@@ -59,6 +63,7 @@ impl Scroller {
     fn new() -> Scroller {
         Scroller {
             position: ScrollAxisState::default(),
+            before_input: 0.0,
             shown: 0.0,
             visibility: ScrollAnim::new(),
         }
@@ -207,6 +212,7 @@ impl ScrollView {
             *shown = scroll.start;
             position.scroll_to(scroll.start, limit);
         }
+        scroller.before_input = position.offset();
         position.scroll_to(position.offset() - scroll.wheel, limit);
         *shown = (*shown - scroll.precise_wheel).clamp(0.0, limit);
         for movement in movements {
@@ -312,6 +318,31 @@ impl ScrollView {
     }
 }
 
+pub(crate) fn show_in_view(store: &mut Store, frame: &ScrollFrame, rect: Rect) -> Rect {
+    let Some(scrollers) = store.get::<Scrollers>(frame.id) else {
+        return rect;
+    };
+    let show = |axis: Axis, scroller: &mut Scroller| {
+        let position = &mut scroller.position;
+        let origin = axis.along(frame.rect.origin);
+        let viewport = axis.main(frame.rect.size);
+        let limit = axis.along(frame.max_offset);
+        let start = axis.along(rect.origin) - origin + axis.along(frame.offset);
+        let end = start + axis.main(rect.size);
+        let before = scroller.before_input.clamp(0.0, limit);
+        let revealing = offset_showing(start, end, before, viewport, limit);
+        position.scroll_to(position.offset() + revealing - before, limit);
+        let inside = |edge: f32| (edge - revealing).clamp(0.0, viewport);
+        (origin + inside(start), inside(end) - inside(start))
+    };
+    let (x, width) = show(Axis::Horizontal, &mut scrollers.horizontal);
+    let (y, height) = show(Axis::Vertical, &mut scrollers.vertical);
+    Rect {
+        origin: Point { x, y },
+        size: Size { width, height },
+    }
+}
+
 fn clamp_offset(offset: Point, max_offset: Point) -> Point {
     Point {
         x: offset.x.max(0.0).min(max_offset.x),
@@ -383,9 +414,14 @@ impl Widget for ScrollView {
         #[cfg(debug_assertions)]
         context.scroll_content(self.horizontal, self.vertical);
         context.clip_children(rect);
+        let offset = Point {
+            x: snap_to_device_pixel(offset.x, scale_factor),
+            y: snap_to_device_pixel(offset.y, scale_factor),
+        };
+        context.add_scroll_frame(rect, offset, max_offset);
         context.offset_children(Point {
-            x: -snap_to_device_pixel(offset.x, scale_factor),
-            y: -snap_to_device_pixel(offset.y, scale_factor),
+            x: -offset.x,
+            y: -offset.y,
         });
     }
 

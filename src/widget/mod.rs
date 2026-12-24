@@ -85,10 +85,20 @@ pub(crate) struct Ancestors {
     pointer_owner: Option<Id>,
     focus_target: Option<Id>,
     scroll_region: Option<usize>,
+    scroll_frame: Option<usize>,
     #[cfg(debug_assertions)]
     unbounded_width: bool,
     #[cfg(debug_assertions)]
     unbounded_height: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct ScrollFrame {
+    pub(crate) id: Id,
+    pub(crate) rect: Rect,
+    pub(crate) offset: Point,
+    pub(crate) max_offset: Point,
+    parent: Option<usize>,
 }
 
 struct FocusOutline {
@@ -144,6 +154,7 @@ pub struct PaintContext<'a> {
     pub(crate) unscrollable_views: Vec<(Id, String)>,
     focus_outline: Option<FocusOutline>,
     focus_ring: Option<FocusOutline>,
+    scroll_frames: Vec<ScrollFrame>,
     #[cfg(feature = "accessibility")]
     pub(crate) accessibility: Option<crate::accessibility::NodeList>,
 }
@@ -191,6 +202,7 @@ impl<'a> PaintContext<'a> {
             unscrollable_views: Vec::new(),
             focus_outline: None,
             focus_ring: None,
+            scroll_frames: Vec::new(),
             #[cfg(feature = "accessibility")]
             accessibility: None,
         }
@@ -257,11 +269,14 @@ impl<'a> PaintContext<'a> {
             rect,
             corner_radius: [self.theme().metrics.radius_sm; 4],
         });
+        let metrics = self.theme().metrics;
+        let gap = metrics.focus_ring_offset;
+        let outer = outline.rect.inflate(gap + metrics.focus_ring_width);
+        if focusable && !self.disabled && self.focus.is_some_and(|focus| focus.reveals(self.id)) {
+            self.scroll_into_view(outer);
+        }
         let shows_ring = self.focus.is_some_and(|focus| focus.shows_ring(self.id));
         if focusable && !self.disabled && shows_ring && self.visible(rect).is_some() {
-            let metrics = self.theme().metrics;
-            let gap = metrics.focus_ring_offset;
-            let outer = outline.rect.inflate(gap + metrics.focus_ring_width);
             self.focus_ring = self.visible(outer).map(|rect| FocusOutline {
                 rect,
                 corner_radius: outline.corner_radius.map(|radius| radius + gap),
@@ -279,6 +294,17 @@ impl<'a> PaintContext<'a> {
                 .push((self.id, self.explicit_ids.path()));
         } else if !self.disabled || icon == CursorIcon::NotAllowed {
             self.cursor_icons.push((self.id, icon));
+        }
+    }
+
+    fn scroll_into_view(&mut self, mut rect: Rect) {
+        let mut next = self.ancestors.scroll_frame;
+        while let Some(frame) = next.map(|index| self.scroll_frames[index]) {
+            next = frame.parent;
+            if frame.id != self.id {
+                rect = scroll_view::show_in_view(self.store, &frame, rect);
+                self.request_frame();
+            }
         }
     }
 
@@ -579,6 +605,17 @@ impl<'a> PaintContext<'a> {
         }
         self.ancestors.unbounded_width |= horizontal;
         self.ancestors.unbounded_height |= vertical;
+    }
+
+    pub(crate) fn add_scroll_frame(&mut self, rect: Rect, offset: Point, max_offset: Point) {
+        self.scroll_frames.push(ScrollFrame {
+            id: self.id,
+            rect,
+            offset,
+            max_offset,
+            parent: self.ancestors.scroll_frame,
+        });
+        self.ancestors.scroll_frame = Some(self.scroll_frames.len() - 1);
     }
 
     pub(crate) fn add_scroll_region(&mut self, rect: Rect, room: ScrollRoom, takes_keys: bool) {

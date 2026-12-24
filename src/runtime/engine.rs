@@ -148,7 +148,8 @@ impl Engine {
             }
         }
         let focused = self.focus.focused();
-        request.wants_frame |= focused != focused_while_painting
+        request.wants_frame |= self.focus.wants_reveal()
+            || focused != focused_while_painting
             || focused.is_some_and(|id| self.focus.shows_ring(id)) != ring_while_painting;
         #[cfg(feature = "accessibility")]
         self.accessibility.finish(nodes, focused);
@@ -1872,6 +1873,89 @@ mod tests {
         let grabbed = scroll_state(&store).offset().y;
         engine.mouse.set_left(true, Instant::now());
         rests_at(&mut engine, grabbed);
+    }
+
+    #[test]
+    fn a_newly_focused_widget_scrolls_into_view_with_room_for_its_ring() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let view = ScrollView::new(
+            Column::new()
+                .gap(0)
+                .child(Checkbox::new().id("first").height(20))
+                .child(fixed(50.0, 100.0))
+                .child(Checkbox::new().id("second").height(20))
+                .child(fixed(50.0, 100.0)),
+        )
+        .focusable(false)
+        .id("view");
+        let rests_at = |engine: &mut Engine, y: f32| {
+            glide(engine, &store, &view);
+            assert_eq!(scroll_state(&store).offset(), point(0.0, y));
+        };
+        rests_at(&mut engine, 0.0);
+        for expected in [0.0, 94.0, 0.0] {
+            press_key(&mut engine, NamedKey::Tab, KeyCode::Tab, false);
+            rests_at(&mut engine, expected);
+        }
+
+        store
+            .borrow_mut()
+            .get::<ScrollViewState>(Id::new("view"))
+            .unwrap()
+            .set_offset(point(0.0, 80.0));
+        rests_at(&mut engine, 80.0);
+        engine.mouse.move_to(point(5.0, 45.0));
+        engine.mouse.set_left(true, Instant::now());
+        rests_at(&mut engine, 80.0);
+        assert_eq!(engine.focus.focused(), Some(Id::new("second")));
+
+        press_key(&mut engine, NamedKey::Tab, KeyCode::Tab, false);
+        press_key(&mut engine, NamedKey::ArrowDown, KeyCode::ArrowDown, false);
+        rests_at(&mut engine, 40.0);
+    }
+
+    #[test]
+    fn a_focused_widget_scrolls_into_view_through_nested_views() {
+        for default_focused in [false, true] {
+            let store = RefCell::new(Store::default());
+            let mut engine = Engine::default();
+            let deep = Checkbox::new()
+                .id("deep")
+                .height(20)
+                .default_focused(default_focused);
+            let content = Column::new()
+                .gap(0)
+                .child(fixed(50.0, 60.0))
+                .child(deep)
+                .child(fixed(50.0, 30.0));
+            let tree = ScrollView::new(
+                Column::new()
+                    .gap(0)
+                    .child(fixed(50.0, 100.0))
+                    .child(ScrollView::new(content).height(40).id("inner"))
+                    .child(fixed(50.0, 100.0)),
+            )
+            .id("view");
+            frame_with(&mut engine, &store, &tree);
+            if !default_focused {
+                engine.request_focus(vec![FocusRequest::Focus(Id::new("deep"))]);
+            }
+            glide(&mut engine, &store, &tree);
+            let inner = store
+                .borrow_mut()
+                .get::<ScrollViewState>(Id::new("inner"))
+                .unwrap()
+                .offset();
+            assert_eq!(inner, point(0.0, 44.0));
+            assert_eq!(scroll_state(&store).offset(), point(0.0, 90.0));
+
+            engine.mouse.move_to(point(10.0, 5.0));
+            frame_with(&mut engine, &store, &tree);
+            turn_notches(&mut engine, &store, &tree, 90.0);
+            glide(&mut engine, &store, &tree);
+            assert_eq!(scroll_state(&store).offset(), point(0.0, 0.0));
+        }
     }
 
     const KEYS: [(NamedKey, KeyCode, f32); 6] = [

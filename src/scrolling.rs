@@ -52,6 +52,26 @@ impl ScrollAxisState {
     }
 }
 
+pub(crate) fn offset_showing(
+    start: f32,
+    end: f32,
+    offset: f32,
+    viewport: f32,
+    max_scroll: f32,
+) -> f32 {
+    let viewport_end = offset + viewport;
+    let fits_inside = start >= offset && end <= viewport_end;
+    let covers_viewport = start <= offset && end >= viewport_end;
+    let target = if fits_inside || covers_viewport {
+        offset
+    } else if start < offset || end - start > viewport {
+        start
+    } else {
+        end - viewport
+    };
+    target.clamp(0.0, max_scroll)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ScrollGeometry {
     pub max_scroll: f32,
@@ -128,6 +148,19 @@ mod tests {
 
     fn geometry(box_size: f32, content: f32, track: f32, offset: f32) -> ScrollGeometry {
         compute_geometry(box_size, content, track, offset)
+    }
+
+    #[test]
+    fn showing_something_moves_as_little_as_possible() {
+        let from_100 = |start, end| offset_showing(start, end, 100.0, 50.0, 400.0);
+        assert_eq!(from_100(110.0, 130.0), 100.0);
+        assert_eq!(from_100(80.0, 95.0), 80.0);
+        assert_eq!(from_100(140.0, 160.0), 110.0);
+        assert_eq!(from_100(90.0, 200.0), 100.0);
+        assert_eq!(from_100(120.0, 200.0), 120.0);
+        assert_eq!(from_100(20.0, 90.0), 20.0);
+        assert_eq!(from_100(440.0, 453.0), 400.0);
+        assert_eq!(offset_showing(-3.0, 10.0, 20.0, 50.0, 400.0), 0.0);
     }
 
     #[test]
