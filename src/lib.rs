@@ -18,6 +18,8 @@ mod scrolling;
 mod store;
 mod style;
 mod text;
+#[cfg_attr(not(test), expect(dead_code, reason = "text inputs not written yet"))]
+mod text_edit;
 mod theme;
 mod ui;
 mod widget;

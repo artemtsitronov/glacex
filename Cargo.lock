@@ -1212,6 +1212,7 @@ dependencies = [
  "log",
  "pollster",
  "trybuild",
+ "unicode-segmentation",
  "wgpu",
  "winit",
 ]
