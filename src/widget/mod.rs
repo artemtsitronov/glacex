@@ -547,6 +547,10 @@ impl<'a> PaintContext<'a> {
         self.pointer.scroll_delta(self.id)
     }
 
+    pub(crate) fn precise_wheel_delta(&self) -> Point {
+        self.pointer.precise_scroll_delta(self.id)
+    }
+
     #[cfg(test)]
     pub(crate) fn scroll_delta_within(&mut self, rect: Rect, room: ScrollRoom) -> Point {
         self.add_scroll_region(rect, room, false);

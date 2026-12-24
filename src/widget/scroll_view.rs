@@ -5,7 +5,7 @@ use super::placement::{constraints_inside, measure_child, rect_in_slot, size_aro
 use super::{LayoutContext, PaintContext, Widget};
 use crate::Theme;
 use crate::advanced::{Changed, State, Style, StyleMask, Widget as WidgetDerive};
-use crate::animation::Motion;
+use crate::animation::{Motion, animate_towards};
 use crate::draw_queue::ShapeElement;
 use crate::geometry::{
     Constraints, MeasurablePath, Point, Rect, Size, snap_rect_to_device_pixels,
@@ -51,6 +51,7 @@ impl ScrollViewStyle {
 
 struct Scroller {
     position: ScrollAxisState,
+    shown: f32,
     visibility: ScrollAnim,
 }
 
@@ -58,6 +59,7 @@ impl Scroller {
     fn new() -> Scroller {
         Scroller {
             position: ScrollAxisState::default(),
+            shown: 0.0,
             visibility: ScrollAnim::new(),
         }
     }
@@ -73,7 +75,13 @@ struct AxisScroll {
     start: f32,
     limit: f32,
     wheel: f32,
+    precise_wheel: f32,
     end_gap: f32,
+}
+
+struct AxisOffset {
+    shown: f32,
+    target: f32,
 }
 
 #[derive(WidgetDerive)]
@@ -171,7 +179,7 @@ impl ScrollView {
         rect: Rect,
         style: &ScrollViewStyle,
         scroll: AxisScroll,
-    ) -> f32 {
+    ) -> AxisOffset {
         let AxisScroll { axis, limit, .. } = scroll;
         let metrics = context.theme().metrics;
         let (thickness, inset) = (metrics.scrollbar_thumb, metrics.scrollbar_inset);
@@ -183,6 +191,7 @@ impl ScrollView {
         let pointer = axis.along(input.pointer);
         let movements = context.key_movements(axis);
         let delta_time = context.delta_time();
+        let scale_factor = context.scale_factor();
 
         let scrollers = context.state_or_init(|| Scrollers {
             horizontal: Scroller::new(),
@@ -193,8 +202,14 @@ impl ScrollView {
             Axis::Vertical => &mut scrollers.vertical,
         };
         let position = &mut scroller.position;
-        position.scroll_to(scroll.start, limit);
+        let shown = &mut scroller.shown;
+        if scroll.start != *shown {
+            *shown = scroll.start;
+            position.scroll_to(scroll.start, limit);
+        }
         position.scroll_to(position.offset() - scroll.wheel, limit);
+        *shown = (*shown - scroll.precise_wheel).clamp(0.0, limit);
+        let mut jumps = !movements.is_empty();
         for movement in movements {
             let target = match movement {
                 Movement::Lines(count) => position.offset() + count * LINE,
@@ -204,11 +219,17 @@ impl ScrollView {
             };
             position.scroll_to(target, limit);
         }
+        if jumps {
+            *shown = position.offset();
+        }
 
-        let geometry = compute_geometry(viewport, content, track_length, position.offset());
+        let geometry = compute_geometry(viewport, content, track_length, *shown);
         let thumb_start = track_start + geometry.thumb_position_along_track;
         let thumb = thumb_start..thumb_start + geometry.thumb_size;
         let pressed_at = input.pressed_at.map(|point| axis.along(point));
+        if pressed_at.is_some_and(|press| thumb.contains(&press)) {
+            position.scroll_to(*shown, limit);
+        }
         handle_drag(
             position,
             &geometry,
@@ -223,16 +244,27 @@ impl ScrollView {
         {
             let page = (viewport * PAGE).copysign(press - thumb_start);
             position.scroll_to(position.offset() + page, limit);
+            jumps = true;
         }
 
-        let offset = position.offset();
+        let target = position.offset();
         let dragging = position.dragging();
-        let active = position.take_activity() || dragging || input.view_hovered;
+        *shown = if jumps || dragging || (*shown - target).abs() * scale_factor < 0.5 {
+            target
+        } else {
+            animate_towards(*shown, target, delta_time, Motion::SNAPPY)
+        };
+        let offset = AxisOffset {
+            shown: *shown,
+            target,
+        };
+        let moving = offset.shown != target;
+        let active = position.take_activity() || moving || dragging || input.view_hovered;
         let visibility =
             scroller
                 .visibility
                 .update(limit > 0.0 && active, delta_time, Motion::SNAPPY);
-        if !scroller.visibility.is_settled() {
+        if moving || !scroller.visibility.is_settled() {
             context.request_frame();
         }
         if limit <= 0.0 {
@@ -253,7 +285,7 @@ impl ScrollView {
             return offset;
         }
 
-        let geometry = compute_geometry(viewport, content, track_length, offset);
+        let geometry = compute_geometry(viewport, content, track_length, offset.shown);
         let thumb_start = track_start + geometry.thumb_position_along_track;
         let on_thumb = (thumb_start..thumb_start + geometry.thumb_size).contains(&pointer);
         let weights = |hovered: bool| {
@@ -261,7 +293,6 @@ impl ScrollView {
                 .hovered(StateWeights::when(hovered))
                 .pressed(StateWeights::when(dragging))
         };
-        let scale_factor = context.scale_factor();
         for (start, length, fill) in [
             (
                 track_start,
@@ -303,6 +334,7 @@ impl Widget for ScrollView {
         let scale_factor = context.scale_factor();
         let max_offset = self.max_offset(rect.size, scale_factor);
         let wheel = context.wheel_delta();
+        let precise_wheel = context.precise_wheel_delta();
         let default_offset = self.default_offset;
 
         let state = context.state_or_init(|| ScrollViewState {
@@ -326,11 +358,15 @@ impl Widget for ScrollView {
                 start: axis.along(before),
                 limit: axis.along(max_offset),
                 wheel: axis.along(wheel),
+                precise_wheel: axis.along(precise_wheel),
                 end_gap,
             };
             self.scroll_axis(context, rect, &style, scroll)
         });
-        let offset = Point { x, y };
+        let offset = Point {
+            x: x.shown,
+            y: y.shown,
+        };
         let state = context.state_or_init(ScrollViewState::default);
         state.offset = offset;
         state.max_offset = max_offset;
@@ -342,10 +378,10 @@ impl Widget for ScrollView {
         context.add_scroll_region(
             rect,
             ScrollRoom {
-                left: offset.x > 0.0,
-                right: offset.x < max_offset.x,
-                up: offset.y > 0.0,
-                down: offset.y < max_offset.y,
+                left: x.target > 0.0,
+                right: x.target < max_offset.x,
+                up: y.target > 0.0,
+                down: y.target < max_offset.y,
             },
             !context.is_disabled(),
         );

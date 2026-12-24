@@ -35,6 +35,7 @@ pub(crate) struct Mouse {
     last_press: Option<(Instant, Point)>,
     events: Vec<MouseEvent>,
     wheel: Point,
+    precise_wheel: Point,
     outside: bool,
 }
 
@@ -115,13 +116,26 @@ impl Mouse {
     pub(crate) fn end_frame(&mut self) {
         self.events.clear();
         self.wheel = Point::default();
+        self.precise_wheel = Point::default();
     }
 
     pub(crate) fn events(&self) -> &[MouseEvent] {
         &self.events
     }
 
+    pub(crate) fn precise_wheel(&self) -> Point {
+        self.precise_wheel
+    }
+
     pub(crate) fn add_wheel(&mut self, delta: Point) {
+        self.add_wheel_notches(delta);
+        self.precise_wheel = Point {
+            x: self.precise_wheel.x + delta.x,
+            y: self.precise_wheel.y + delta.y,
+        };
+    }
+
+    pub(crate) fn add_wheel_notches(&mut self, delta: Point) {
         self.wheel = Point {
             x: self.wheel.x + delta.x,
             y: self.wheel.y + delta.y,

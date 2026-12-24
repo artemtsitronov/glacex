@@ -234,20 +234,20 @@ impl<A: App> ApplicationHandler for Runner<A> {
                 window.request_redraw();
             }
             WindowEvent::MouseWheel { delta, .. } => {
-                let delta = match delta {
-                    LineDelta(x, y) => Point {
+                let mouse = self.engine.mouse_mut();
+                match delta {
+                    LineDelta(x, y) => mouse.add_wheel_notches(Point {
                         x: x * WHEEL_LINE_PIXELS,
                         y: y * WHEEL_LINE_PIXELS,
-                    },
+                    }),
                     PixelDelta(delta) => {
                         let logical = delta.to_logical::<f32>(window.scale_factor());
-                        Point {
+                        mouse.add_wheel(Point {
                             x: logical.x,
                             y: logical.y,
-                        }
+                        });
                     }
-                };
-                self.engine.mouse_mut().add_wheel(delta);
+                }
                 window.request_redraw();
             }
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {

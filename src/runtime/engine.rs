@@ -1799,6 +1799,76 @@ mod tests {
         assert_eq!(bars(&engine), 0);
     }
 
+    fn turn_notches(engine: &mut Engine, store: &RefCell<Store>, view: &dyn Widget, y: f32) {
+        engine.mouse.add_wheel_notches(point(0.0, y));
+        frame_with(engine, store, view);
+    }
+
+    #[test]
+    fn a_mouse_wheel_glides_to_its_target_and_then_the_view_goes_quiet() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        engine.mouse.move_to(point(10.0, 10.0));
+        let view = list(10);
+        frame_with(&mut engine, &store, &view);
+        turn_notches(&mut engine, &store, &view, -40.0);
+        turn_notches(&mut engine, &store, &view, -40.0);
+
+        let mut previous = scroll_state(&store).offset().y;
+        assert!(previous > 0.0 && previous < 80.0);
+        while previous < 80.0 {
+            frame_with(&mut engine, &store, &view);
+            let offset = scroll_state(&store).offset().y;
+            assert!(offset > previous && offset <= 80.0);
+            previous = offset;
+        }
+
+        let mut paint = || {
+            engine.begin_frame(&mut store.borrow_mut());
+            engine
+                .paint_frame(
+                    &view,
+                    &store,
+                    WINDOW,
+                    &mut FakeText::new(),
+                    FrameInfo {
+                        delta_time: 0.016,
+                        scale_factor: 1.0,
+                        theme: Theme::default(),
+                    },
+                )
+                .wants_frame
+        };
+        assert!((0..100).any(|_| !paint()));
+    }
+
+    #[test]
+    fn a_gliding_view_stops_where_the_app_or_the_thumb_puts_it() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        engine.mouse.move_to(point(44.0, 10.0));
+        let view = list(10);
+        let rests_at = |engine: &mut Engine, y: f32| {
+            for _ in 0..3 {
+                frame_with(engine, &store, &view);
+                assert_eq!(scroll_state(&store).offset(), point(0.0, y));
+            }
+        };
+        frame_with(&mut engine, &store, &view);
+        turn_notches(&mut engine, &store, &view, -80.0);
+        store
+            .borrow_mut()
+            .get::<ScrollViewState>(Id::new("view"))
+            .unwrap()
+            .set_offset(point(0.0, 10.0));
+        rests_at(&mut engine, 10.0);
+
+        turn_notches(&mut engine, &store, &view, -80.0);
+        let grabbed = scroll_state(&store).offset().y;
+        engine.mouse.set_left(true, Instant::now());
+        rests_at(&mut engine, grabbed);
+    }
+
     const KEYS: [(NamedKey, KeyCode, f32); 6] = [
         (NamedKey::ArrowDown, KeyCode::ArrowDown, 40.0),
         (NamedKey::PageDown, KeyCode::PageDown, 85.0),

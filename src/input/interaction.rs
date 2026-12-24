@@ -82,6 +82,7 @@ pub(crate) struct Pointer {
     scroll_targets: ScrollTargets,
     hovered_scroll: ScrollTargets,
     wheel: Point,
+    precise_wheel: Point,
     shift_held: bool,
     wheel_turned: bool,
     disabled: HashSet<Id>,
@@ -112,10 +113,18 @@ impl Pointer {
     }
 
     pub(crate) fn scroll_delta(&self, id: Id) -> Point {
+        self.taken_by(id, self.wheel)
+    }
+
+    pub(crate) fn precise_scroll_delta(&self, id: Id) -> Point {
+        self.taken_by(id, self.precise_wheel)
+    }
+
+    fn taken_by(&self, id: Id, wheel: Point) -> Point {
         let along = |target: Option<Id>, wheel: f32| if target == Some(id) { wheel } else { 0.0 };
         Point {
-            x: along(self.scroll_targets.horizontal, self.wheel.x),
-            y: along(self.scroll_targets.vertical, self.wheel.y),
+            x: along(self.scroll_targets.horizontal, wheel.x),
+            y: along(self.scroll_targets.vertical, wheel.y),
         }
     }
 
@@ -150,12 +159,12 @@ impl Pointer {
         self.right_clicked = Target::default();
         self.double_clicked = false;
         self.wheel = mouse.wheel();
+        self.precise_wheel = mouse.precise_wheel();
         self.wheel_turned = self.shift_held && self.wheel.x == 0.0;
         if self.wheel_turned {
-            self.wheel = Point {
-                x: self.wheel.y,
-                y: 0.0,
-            };
+            for wheel in [&mut self.wheel, &mut self.precise_wheel] {
+                *wheel = Point { x: wheel.y, y: 0.0 };
+            }
         }
 
         if self.active.is_some() && mouse.is_held(MouseButton::Left) && !self.dragging {
