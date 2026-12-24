@@ -12,7 +12,7 @@ use crate::geometry::{
 use crate::id::Id;
 use crate::layout::LayoutProps;
 use crate::store::Store;
-use crate::style::{Border, Fill, ShadowStyle, StateWeights, Stateful};
+use crate::style::{Border, CursorIcon, Fill, ShadowStyle, StateWeights, Stateful};
 use crate::{Color, Theme};
 
 // two strokes draw in sequence, left arm then right arm; progress goes 0 to 1
@@ -108,6 +108,7 @@ pub struct CheckboxStyle {
     border: Stateful<Border>,
     shadow: Stateful<Option<ShadowStyle>>,
     offset: Stateful<Point>,
+    cursor: Stateful<CursorIcon>,
     set: StyleMask,
 }
 
@@ -128,6 +129,7 @@ impl CheckboxStyle {
                 .disabled(Border::new(border_width, theme.disabled_border)),
             shadow: Stateful::new(Some(theme.shadow_xs())).disabled(None),
             offset: Stateful::new(Point::default()).pressed(Point { x: 0.0, y: 2.0 }),
+            cursor: Stateful::new(CursorIcon::Pointer).disabled(CursorIcon::Default),
             set: StyleMask::NONE,
         }
     }
@@ -225,6 +227,16 @@ impl Widget for Checkbox {
             .selected(check_weight)
             .focused(StateWeights::when(focused))
             .disabled(StateWeights::when(disabled));
+        context.set_cursor_icon(
+            style.cursor.resolve(
+                StateWeights::IDLE
+                    .hovered(1.0)
+                    .pressed(StateWeights::when(interaction.pressed()))
+                    .selected(StateWeights::when(checked))
+                    .focused(StateWeights::when(focused))
+                    .disabled(StateWeights::when(disabled)),
+            ),
+        );
         let offset = style.offset.resolve(weights);
         let offset = Point {
             x: snap_to_device_pixel(offset.x, scale_factor),

@@ -287,7 +287,8 @@ mod tests {
     use crate::geometry::PathShape;
     use crate::input::{Key, Modifiers};
     use crate::layout::{Align, Justify};
-    use crate::widget::{Label, Row};
+    use crate::style::Stateful;
+    use crate::widget::{ButtonStyle, CheckboxStyle, Label, Row};
     use winit::keyboard::{Key as WindowKey, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 
     type Seen = Rc<RefCell<Vec<Interaction>>>;
@@ -1584,6 +1585,58 @@ mod tests {
             probe.disabled = true;
             frame_with(&mut engine, &store, &cursor_row(probe, cursor_probe(None)));
             assert_eq!(engine.cursor_icon(), shown);
+        }
+    }
+
+    #[test]
+    fn buttons_and_checkboxes_take_their_cursor_from_the_style() {
+        let grab = || Stateful::new(CursorIcon::Grab).pressed(CursorIcon::Grabbing);
+        let button = || Button::new("save");
+        let cases: [(Box<dyn Widget>, CursorIcon, CursorIcon); 6] = [
+            (Box::new(button()), CursorIcon::Pointer, CursorIcon::Pointer),
+            (
+                Box::new(Checkbox::new()),
+                CursorIcon::Pointer,
+                CursorIcon::Pointer,
+            ),
+            (
+                Box::new(button().style(ButtonStyle::new().cursor(grab()))),
+                CursorIcon::Grab,
+                CursorIcon::Grabbing,
+            ),
+            (
+                Box::new(Checkbox::new().style(CheckboxStyle::new().cursor(grab()))),
+                CursorIcon::Grab,
+                CursorIcon::Grabbing,
+            ),
+            (
+                Box::new(
+                    button()
+                        .style(ButtonStyle::new().cursor(grab()))
+                        .disabled(true),
+                ),
+                CursorIcon::Default,
+                CursorIcon::Default,
+            ),
+            (
+                Box::new(
+                    button()
+                        .style(ButtonStyle::new().cursor(grab().disabled(CursorIcon::NotAllowed)))
+                        .disabled(true),
+                ),
+                CursorIcon::NotAllowed,
+                CursorIcon::NotAllowed,
+            ),
+        ];
+        for (widget, idle, pressed) in cases {
+            let store = RefCell::new(Store::default());
+            let mut engine = Engine::default();
+            engine.mouse.move_to(Point { x: 25.0, y: 25.0 });
+            frame_with(&mut engine, &store, widget.as_ref());
+            assert_eq!(engine.cursor_icon(), idle);
+            engine.mouse.set_left(true, Instant::now());
+            frame_with(&mut engine, &store, widget.as_ref());
+            assert_eq!(engine.cursor_icon(), pressed);
         }
     }
 

@@ -11,7 +11,7 @@ use crate::draw_queue::ShapeElement;
 use crate::geometry::{Constraints, MeasurablePath, Point, Rect, Size, snap_to_device_pixel};
 use crate::id::Id;
 use crate::layout::Edges;
-use crate::style::{Border, Fill, ShadowStyle, StateWeights, Stateful};
+use crate::style::{Border, CursorIcon, Fill, ShadowStyle, StateWeights, Stateful};
 
 const MIN_PRESS_SECONDS: f32 = 0.08;
 
@@ -27,6 +27,7 @@ pub struct ButtonStyle {
     border: Stateful<Border>,
     shadow: Stateful<Option<ShadowStyle>>,
     offset: Stateful<Point>,
+    cursor: Stateful<CursorIcon>,
     set: StyleMask,
 }
 
@@ -45,6 +46,7 @@ impl ButtonStyle {
                 .disabled(Border::new(border_width, theme.disabled_border)),
             shadow: Stateful::new(Some(theme.shadow_xs())).disabled(None),
             offset: Stateful::new(Point::default()).pressed(Point { x: 0.0, y: 2.0 }),
+            cursor: Stateful::new(CursorIcon::Pointer).disabled(CursorIcon::Default),
             set: StyleMask::NONE,
         }
     }
@@ -128,6 +130,15 @@ impl Widget for Button {
             .pressed(press_weight)
             .focused(StateWeights::when(focused))
             .disabled(StateWeights::when(disabled));
+        context.set_cursor_icon(
+            style.cursor.resolve(
+                StateWeights::IDLE
+                    .hovered(1.0)
+                    .pressed(StateWeights::when(interaction.pressed()))
+                    .focused(StateWeights::when(focused))
+                    .disabled(StateWeights::when(disabled)),
+            ),
+        );
         let offset = style.offset.resolve(weights);
         let offset = Point {
             x: snap_to_device_pixel(offset.x, scale_factor),
