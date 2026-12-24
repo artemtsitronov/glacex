@@ -117,6 +117,7 @@ const BINDINGS: &[Binding] = &[
     (PC, CONTROL, Character('a'), SelectAll),
     (MAC, COMMAND, Character('a'), SelectAll),
     (ALL, NONE, Key::Backspace, Delete(PreviousCharacter)),
+    (ALL, SHIFT, Key::Backspace, Delete(PreviousCharacter)),
     (ALL, NONE, Key::Delete, Delete(NextCharacter)),
     (MAC, CONTROL, Character('h'), Delete(PreviousCharacter)),
     (MAC, CONTROL, Character('d'), Delete(NextCharacter)),
