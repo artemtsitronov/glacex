@@ -1,10 +1,11 @@
 mod history;
 
 use std::ops::Range;
+use std::time::Instant;
 
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
-use history::{Ends, History, Step};
+use history::{EditKind, Ends, History, Step};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CaretMovement {
@@ -86,15 +87,32 @@ impl TextEdit {
         self.single_line = single_line;
     }
 
+    pub(crate) fn set_time(&mut self, now: Instant) {
+        self.history.set_time(now);
+    }
+
+    pub(crate) fn type_text(&mut self, typed: &str) {
+        self.insert_as(EditKind::Typing, typed);
+    }
+
     pub(crate) fn insert(&mut self, inserted: &str) {
+        self.insert_as(EditKind::Separate, inserted);
+    }
+
+    fn insert_as(&mut self, kind: EditKind, inserted: &str) {
         let inserted = cleaned(inserted, self.single_line);
         if !inserted.is_empty() {
-            self.edit(&inserted, |_| {});
+            self.edit(kind, &inserted, |_| {});
         }
     }
 
     pub(crate) fn delete(&mut self, movement: CaretMovement) {
-        self.edit("", |edit| edit.move_caret(movement, true));
+        let kind = match movement {
+            CaretMovement::PreviousCharacter => EditKind::DeletingBackward,
+            CaretMovement::NextCharacter => EditKind::DeletingForward,
+            _ => EditKind::Separate,
+        };
+        self.edit(kind, "", |edit| edit.move_caret(movement, true));
     }
 
     pub(crate) fn delete_by_lines(&mut self, movement: LineMovement, lines: &dyn TextLines) {
@@ -106,7 +124,7 @@ impl TextEdit {
                 CaretMovement::NextCharacter
             }
         };
-        self.edit("", |edit| {
+        self.edit(EditKind::Separate, "", |edit| {
             edit.move_by_lines(movement, true, lines);
             if edit.selection().is_empty() {
                 edit.move_caret(neighbour, true);
@@ -141,17 +159,20 @@ impl TextEdit {
 
     pub(crate) fn cut(&mut self) -> Option<String> {
         let copied = self.copy()?;
-        self.edit("", |_| {});
+        self.edit(EditKind::Separate, "", |_| {});
         Some(copied)
     }
 
-    fn edit(&mut self, inserted: &str, reach: impl FnOnce(&mut TextEdit)) {
+    fn edit(&mut self, kind: EditKind, inserted: &str, reach: impl FnOnce(&mut TextEdit)) {
         let before = self.ends();
-        if self.selection().is_empty() {
+        let group = self.history.take_group();
+        let replaces_selection = !self.selection().is_empty();
+        if !replaces_selection {
             reach(self);
         }
         let selection = self.selection();
         if selection.is_empty() && inserted.is_empty() {
+            self.history.resume_group(group);
             return;
         }
 
@@ -166,13 +187,19 @@ impl TextEdit {
         };
         self.select(caret, caret);
 
-        self.history.record(Step {
+        let step = Step {
             position,
             removed,
             inserted: inserted.to_owned(),
             before,
             after: self.ends(),
-        });
+        };
+        let kind = if replaces_selection {
+            EditKind::Separate
+        } else {
+            kind
+        };
+        self.history.record(step, kind, group);
     }
 
     fn ends(&self) -> Ends {
@@ -203,6 +230,7 @@ impl TextEdit {
         self.caret = grapheme_boundary(&self.text, caret);
         self.side = CaretSide::default();
         self.goal_offset = None;
+        self.history.take_group();
     }
 
     pub(crate) fn select_all(&mut self) {
@@ -390,6 +418,7 @@ fn paragraph_end(text: &str, position: usize) -> usize {
 mod tests {
     use super::CaretMovement::*;
     use super::*;
+    use std::time::Duration;
 
     fn stops(text: &str, start: usize, movement: CaretMovement) -> Vec<usize> {
         let mut edit = TextEdit::new(text);
@@ -691,6 +720,53 @@ mod tests {
         texts
     }
 
+    fn type_each(edit: &mut TextEdit, typed: &str) {
+        for character in typed.chars() {
+            edit.type_text(character.encode_utf8(&mut [0; 4]));
+        }
+    }
+
+    #[test]
+    fn typing_is_undone_word_by_word_and_after_a_pause_or_a_caret_move() {
+        let mut edit = TextEdit::new("");
+        type_each(&mut edit, "one  two");
+        assert_eq!(undone(&mut edit), ["one  ", ""]);
+
+        let start = Instant::now();
+        for (typed, milliseconds) in [("a", 0), ("b", 999), ("c", 1998), ("d", 2998)] {
+            edit.set_time(start + Duration::from_millis(milliseconds));
+            edit.type_text(typed);
+        }
+        assert_eq!(undone(&mut edit), ["abc", ""]);
+
+        type_each(&mut edit, "ab");
+        edit.move_caret(PreviousCharacter, false);
+        edit.move_caret(NextCharacter, false);
+        type_each(&mut edit, "cd");
+        assert_eq!(undone(&mut edit), ["ab", ""]);
+    }
+
+    #[test]
+    fn deleted_characters_are_undone_together_but_apart_from_typing() {
+        let mut edit = TextEdit::new("abcdef");
+        edit.select(3, 3);
+        type_each(&mut edit, "xy");
+        for movement in [
+            PreviousCharacter,
+            PreviousCharacter,
+            PreviousCharacter,
+            NextCharacter,
+            NextCharacter,
+        ] {
+            edit.delete(movement);
+        }
+        assert_eq!(edit.text(), "abf");
+        assert_eq!(undone(&mut edit), ["abdef", "abcxydef", "abcdef"]);
+        assert_eq!(edit.selection(), 3..3);
+        while edit.redo() {}
+        assert_eq!((edit.text(), edit.caret()), ("abf", 2));
+    }
+
     #[test]
     fn paste_cut_and_a_replaced_selection_are_single_steps() {
         let mut edit = TextEdit::new("hello");
@@ -717,6 +793,24 @@ mod tests {
             assert_eq!((edit.text(), ends(&edit)), (text, selection));
         }
         assert!(!edit.undo());
+    }
+
+    #[test]
+    fn typing_never_joins_a_paste_a_cut_or_a_replaced_selection() {
+        let mut edit = TextEdit::new("");
+        type_each(&mut edit, "ab");
+        edit.insert("P");
+        type_each(&mut edit, "cd");
+        edit.select(0, 1);
+        type_each(&mut edit, "ef");
+        edit.select(3, 4);
+        edit.cut();
+        type_each(&mut edit, "gh");
+        assert_eq!(edit.text(), "efbghcd");
+        assert_eq!(
+            undone(&mut edit),
+            ["efbcd", "efbPcd", "ebPcd", "abPcd", "abP", "ab", ""]
+        );
     }
 
     #[test]
