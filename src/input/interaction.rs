@@ -3,8 +3,8 @@ use crate::id::Id;
 use crate::input::Activation;
 use crate::input::HitMap;
 use crate::input::Mouse;
-use crate::input::Target;
 use crate::input::{MouseButton, MouseEvent};
+use crate::input::{ScrollTargets, Target};
 use std::collections::HashSet;
 
 const DRAG_THRESHOLD: f32 = 4.0;
@@ -79,8 +79,10 @@ pub(crate) struct Pointer {
     right_clicked: Target,
     pressed_on: Target,
     press_count: u32,
-    scroll_target: Option<Id>,
+    scroll_targets: ScrollTargets,
     wheel: Point,
+    shift_held: bool,
+    wheel_turned: bool,
     disabled: HashSet<Id>,
     outside: bool,
 }
@@ -109,11 +111,27 @@ impl Pointer {
     }
 
     pub(crate) fn scroll_delta(&self, id: Id) -> Point {
-        if self.scroll_target == Some(id) {
-            self.wheel
-        } else {
-            Point::default()
+        let along = |target: Option<Id>, wheel: f32| if target == Some(id) { wheel } else { 0.0 };
+        Point {
+            x: along(self.scroll_targets.horizontal, self.wheel.x),
+            y: along(self.scroll_targets.vertical, self.wheel.y),
         }
+    }
+
+    pub(crate) fn unturned_scroll_delta(&self, id: Id) -> Point {
+        let delta = self.scroll_delta(id);
+        if self.wheel_turned {
+            Point {
+                x: delta.y,
+                y: delta.x,
+            }
+        } else {
+            delta
+        }
+    }
+
+    pub(crate) fn set_shift_held(&mut self, held: bool) {
+        self.shift_held = held;
     }
 
     /// Once per frame, before update
@@ -123,6 +141,13 @@ impl Pointer {
         self.right_clicked = Target::default();
         self.double_clicked = false;
         self.wheel = mouse.wheel();
+        self.wheel_turned = self.shift_held && self.wheel.x == 0.0;
+        if self.wheel_turned {
+            self.wheel = Point {
+                x: self.wheel.y,
+                y: 0.0,
+            };
+        }
 
         if self.active.is_some() && mouse.is_held(MouseButton::Left) && !self.dragging {
             let delta_x = mouse.position().x - self.press_origin.x;
@@ -186,10 +211,10 @@ impl Pointer {
 
         if self.outside {
             self.hovered = Target::default();
-            self.scroll_target = None;
+            self.scroll_targets = ScrollTargets::default();
         } else {
             self.hovered = hits.target(mouse.position());
-            self.scroll_target = hits.hit_scroll(mouse.position());
+            self.scroll_targets = hits.scroll_targets(mouse.position(), self.wheel);
         }
 
         self.drag_delta = if self.dragging {

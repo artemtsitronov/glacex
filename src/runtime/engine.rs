@@ -187,6 +187,8 @@ impl Engine {
     fn warn_not_focusable(&mut self, _id: Id) {}
 
     pub(crate) fn begin_frame(&mut self, store: &mut Store) {
+        self.pointer
+            .set_shift_held(self.keyboard.modifiers().shift());
         self.pointer.update(&self.mouse, &self.hit_map);
         self.focus.begin_frame();
         #[cfg(feature = "accessibility")]
@@ -285,7 +287,7 @@ mod tests {
 
     use crate::draw_queue::DrawElement;
     use crate::geometry::PathShape;
-    use crate::input::{Key, Modifiers};
+    use crate::input::{Key, Modifiers, ScrollRoom};
     use crate::layout::{Align, Justify};
     use crate::style::Stateful;
     use crate::widget::{ButtonStyle, CheckboxStyle, Label, Row};
@@ -1456,6 +1458,171 @@ mod tests {
         engine.begin_frame(ui.store.get_mut());
         ui.input = engine.input_snapshot();
         assert!(!ui.key_pressed(Key::Tab) && ui.key_down(Key::Tab));
+    }
+
+    type Wheel = Rc<Cell<Point>>;
+
+    struct WheelProbe {
+        room: Option<ScrollRoom>,
+        received: Wheel,
+        children: Vec<Box<dyn Widget>>,
+    }
+
+    impl Widget for WheelProbe {
+        fn measure(&self, _context: &mut LayoutContext, constraints: Constraints) -> Size {
+            constraints.max
+        }
+
+        fn paint(&self, context: &mut PaintContext<'_>, rect: Rect) {
+            self.received.set(match self.room {
+                Some(room) => context.scroll_delta_within(rect, room),
+                None => context.scroll_delta(rect),
+            });
+        }
+
+        fn children(&self) -> &[Box<dyn Widget>] {
+            &self.children
+        }
+
+        fn arrange(&self, _context: &mut LayoutContext, rect: Rect) -> Vec<Rect> {
+            vec![rect; self.children.len()]
+        }
+    }
+
+    impl Capabilities for WheelProbe {}
+
+    fn wheel_received(
+        rooms: &[Option<ScrollRoom>],
+        nested: bool,
+        shift: bool,
+        wheel: Point,
+    ) -> Vec<Point> {
+        let received: Vec<Wheel> = rooms.iter().map(|_| Wheel::default()).collect();
+        let mut children: Vec<Box<dyn Widget>> = Vec::new();
+        for (room, received) in rooms.iter().zip(&received).rev() {
+            let inner = if nested {
+                std::mem::take(&mut children)
+            } else {
+                Vec::new()
+            };
+            children.insert(
+                0,
+                Box::new(WheelProbe {
+                    room: *room,
+                    received: received.clone(),
+                    children: inner,
+                }),
+            );
+        }
+        let root = Stack { children };
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        engine.mouse.move_to(Point { x: 10.0, y: 10.0 });
+        frame_with(&mut engine, &store, &root);
+        if shift {
+            engine
+                .keyboard
+                .set_modifiers(Modifiers::from_window(ModifiersState::SHIFT));
+        }
+        engine.mouse.add_wheel(wheel);
+        frame_with(&mut engine, &store, &root);
+        received.iter().map(|received| received.get()).collect()
+    }
+
+    struct Stack {
+        children: Vec<Box<dyn Widget>>,
+    }
+
+    impl Widget for Stack {
+        fn measure(&self, _context: &mut LayoutContext, constraints: Constraints) -> Size {
+            constraints.max
+        }
+
+        fn paint(&self, _context: &mut PaintContext<'_>, _rect: Rect) {}
+
+        fn children(&self) -> &[Box<dyn Widget>] {
+            &self.children
+        }
+
+        fn arrange(&self, _context: &mut LayoutContext, rect: Rect) -> Vec<Rect> {
+            vec![rect; self.children.len()]
+        }
+    }
+
+    impl Capabilities for Stack {}
+
+    const NO_ROOM: ScrollRoom = ScrollRoom {
+        left: false,
+        right: false,
+        up: false,
+        down: false,
+    };
+    const VERTICAL: ScrollRoom = ScrollRoom {
+        up: true,
+        down: true,
+        ..NO_ROOM
+    };
+    const HORIZONTAL: ScrollRoom = ScrollRoom {
+        left: true,
+        right: true,
+        ..NO_ROOM
+    };
+    const AT_THE_END: ScrollRoom = ScrollRoom {
+        up: true,
+        ..NO_ROOM
+    };
+
+    fn point(x: f32, y: f32) -> Point {
+        Point { x, y }
+    }
+
+    #[test]
+    fn the_wheel_goes_to_the_innermost_view_with_room_in_that_direction() {
+        let nothing = Point::default();
+        let (up, down) = (point(0.0, 40.0), point(0.0, -40.0));
+        let nested =
+            |rooms: [ScrollRoom; 2], wheel| wheel_received(&rooms.map(Some), true, false, wheel);
+        assert_eq!(nested([VERTICAL, VERTICAL], down), [nothing, down]);
+        assert_eq!(nested([VERTICAL, AT_THE_END], up), [nothing, up]);
+        assert_eq!(nested([VERTICAL, AT_THE_END], down), [down, nothing]);
+        assert_eq!(nested([AT_THE_END, AT_THE_END], down), [nothing, nothing]);
+    }
+
+    #[test]
+    fn each_wheel_axis_finds_its_own_view_and_shift_turns_the_wheel() {
+        let rooms = [Some(HORIZONTAL), Some(VERTICAL)];
+        assert_eq!(
+            wheel_received(&rooms, true, false, point(-10.0, -40.0)),
+            [point(-10.0, 0.0), point(0.0, -40.0)]
+        );
+        assert_eq!(
+            wheel_received(&rooms, true, true, point(0.0, -40.0)),
+            [point(-40.0, 0.0), Point::default()]
+        );
+    }
+
+    #[test]
+    fn a_custom_scroll_delta_keeps_the_whole_wheel_as_it_came() {
+        let wheel = point(0.0, -40.0);
+        for shift in [false, true] {
+            assert_eq!(
+                wheel_received(&[Some(VERTICAL), None], true, shift, wheel),
+                [Point::default(), wheel]
+            );
+        }
+    }
+
+    #[test]
+    fn the_wheel_never_passes_to_a_view_that_is_only_behind() {
+        assert_eq!(
+            wheel_received(
+                &[Some(VERTICAL), Some(NO_ROOM)],
+                false,
+                false,
+                point(0.0, -40.0)
+            ),
+            [Point::default(), Point::default()]
+        );
     }
 
     #[derive(Default)]

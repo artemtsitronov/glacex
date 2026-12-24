@@ -47,6 +47,44 @@ pub(crate) struct HitEntry {
     pub(crate) focus_target: Option<Id>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct ScrollRoom {
+    pub(crate) left: bool,
+    pub(crate) right: bool,
+    pub(crate) up: bool,
+    pub(crate) down: bool,
+}
+
+impl ScrollRoom {
+    pub(crate) const EVERYWHERE: ScrollRoom = ScrollRoom {
+        left: true,
+        right: true,
+        up: true,
+        down: true,
+    };
+
+    fn accepts_horizontal(&self, wheel: f32) -> bool {
+        (wheel > 0.0 && self.left) || (wheel < 0.0 && self.right)
+    }
+
+    fn accepts_vertical(&self, wheel: f32) -> bool {
+        (wheel > 0.0 && self.up) || (wheel < 0.0 && self.down)
+    }
+}
+
+struct ScrollRegion {
+    id: Id,
+    rect: Rect,
+    room: ScrollRoom,
+    parent: Option<usize>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct ScrollTargets {
+    pub(crate) horizontal: Option<Id>,
+    pub(crate) vertical: Option<Id>,
+}
+
 /// Who's under the pointer? Good questions.
 /// Filled while painting, read next frame
 #[derive(Default)]
@@ -54,7 +92,7 @@ pub(crate) struct HitMap {
     // TODO: non-rect widgets
     entries: Vec<HitEntry>,
     clipped: Vec<Id>,
-    scroll_regions: Vec<(Id, Rect)>,
+    scroll_regions: Vec<ScrollRegion>,
 }
 
 impl HitMap {
@@ -62,16 +100,43 @@ impl HitMap {
         HitMap::default()
     }
 
-    pub(crate) fn add_scroll(&mut self, id: Id, rect: Rect) {
-        self.scroll_regions.push((id, rect));
+    pub(crate) fn add_scroll(
+        &mut self,
+        id: Id,
+        rect: Rect,
+        room: ScrollRoom,
+        parent: Option<usize>,
+    ) -> usize {
+        self.scroll_regions.push(ScrollRegion {
+            id,
+            rect,
+            room,
+            parent,
+        });
+        self.scroll_regions.len() - 1
     }
 
-    pub(crate) fn hit_scroll(&self, point: Point) -> Option<Id> {
-        self.scroll_regions
+    pub(crate) fn scroll_targets(&self, point: Point, wheel: Point) -> ScrollTargets {
+        let topmost = self
+            .scroll_regions
             .iter()
-            .rev()
-            .find(|(_, r)| r.contains(point))
-            .map(|(id, _)| *id)
+            .rposition(|region| region.rect.contains(point));
+        ScrollTargets {
+            horizontal: self.innermost_scroll(topmost, |room| room.accepts_horizontal(wheel.x)),
+            vertical: self.innermost_scroll(topmost, |room| room.accepts_vertical(wheel.y)),
+        }
+    }
+
+    fn innermost_scroll(
+        &self,
+        start: Option<usize>,
+        accepts: impl Fn(&ScrollRoom) -> bool,
+    ) -> Option<Id> {
+        std::iter::successors(start.map(|index| &self.scroll_regions[index]), |region| {
+            region.parent.map(|index| &self.scroll_regions[index])
+        })
+        .find(|region| accepts(&region.room))
+        .map(|region| region.id)
     }
 
     /// Add a widget

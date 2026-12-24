@@ -23,7 +23,7 @@ use crate::geometry::{Constraints, MeasurablePath, Rect, Size};
 use crate::id::Id;
 use crate::input::HitMap;
 use crate::input::Mouse;
-use crate::input::{Activation, Focus, FocusFrame, HitEntry, Interaction, Pointer};
+use crate::input::{Activation, Focus, FocusFrame, HitEntry, Interaction, Pointer, ScrollRoom};
 use crate::store::Store;
 use crate::style::{Border, CursorIcon, Fill};
 use crate::text::{TextMeasurer, TextStyle};
@@ -77,6 +77,7 @@ struct Appeared;
 pub(crate) struct Ancestors {
     pointer_owner: Option<Id>,
     focus_target: Option<Id>,
+    scroll_region: Option<usize>,
 }
 
 struct FocusOutline {
@@ -438,10 +439,22 @@ impl<'a> PaintContext<'a> {
 
     /// Wheel movement for this widget this frame
     pub fn scroll_delta(&mut self, rect: Rect) -> Point {
-        if let Some(rect) = self.visible(rect) {
-            self.hit_map.add_scroll(self.id, rect);
-        }
+        self.add_scroll_region(rect, ScrollRoom::EVERYWHERE);
+        self.pointer.unturned_scroll_delta(self.id)
+    }
+
+    #[cfg_attr(not(test), expect(dead_code, reason = "ScrollView not written yet"))]
+    pub(crate) fn scroll_delta_within(&mut self, rect: Rect, room: ScrollRoom) -> Point {
+        self.add_scroll_region(rect, room);
         self.pointer.scroll_delta(self.id)
+    }
+
+    fn add_scroll_region(&mut self, rect: Rect, room: ScrollRoom) {
+        if let Some(rect) = self.visible(rect) {
+            let parent = self.ancestors.scroll_region;
+            self.ancestors.scroll_region =
+                Some(self.hit_map.add_scroll(self.id, rect, room, parent));
+        }
     }
 }
 

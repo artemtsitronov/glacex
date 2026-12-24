@@ -5,7 +5,7 @@ mod keyboard;
 mod mouse;
 
 pub(crate) use focus::{Activation, Focus, FocusFrame, FocusRequest};
-pub(crate) use hit_map::{HitEntry, HitMap, Target};
+pub(crate) use hit_map::{HitEntry, HitMap, ScrollRoom, ScrollTargets, Target};
 pub use interaction::Interaction;
 pub(crate) use interaction::Pointer;
 pub use keyboard::{Key, Modifiers};
