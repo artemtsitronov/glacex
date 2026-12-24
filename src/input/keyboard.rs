@@ -1,0 +1,374 @@
+use winit::keyboard::{Key as WindowKey, KeyCode, ModifiersState, NamedKey, PhysicalKey};
+
+const FUNCTION_KEYS: [NamedKey; 35] = [
+    NamedKey::F1,
+    NamedKey::F2,
+    NamedKey::F3,
+    NamedKey::F4,
+    NamedKey::F5,
+    NamedKey::F6,
+    NamedKey::F7,
+    NamedKey::F8,
+    NamedKey::F9,
+    NamedKey::F10,
+    NamedKey::F11,
+    NamedKey::F12,
+    NamedKey::F13,
+    NamedKey::F14,
+    NamedKey::F15,
+    NamedKey::F16,
+    NamedKey::F17,
+    NamedKey::F18,
+    NamedKey::F19,
+    NamedKey::F20,
+    NamedKey::F21,
+    NamedKey::F22,
+    NamedKey::F23,
+    NamedKey::F24,
+    NamedKey::F25,
+    NamedKey::F26,
+    NamedKey::F27,
+    NamedKey::F28,
+    NamedKey::F29,
+    NamedKey::F30,
+    NamedKey::F31,
+    NamedKey::F32,
+    NamedKey::F33,
+    NamedKey::F34,
+    NamedKey::F35,
+];
+
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Key {
+    Character(char),
+    Enter,
+    Tab,
+    Space,
+    Escape,
+    Backspace,
+    Delete,
+    Insert,
+    ArrowUp,
+    ArrowDown,
+    ArrowLeft,
+    ArrowRight,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    Function(u8),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Modifiers {
+    shift: bool,
+    control: bool,
+    alt: bool,
+    super_key: bool,
+}
+
+impl Modifiers {
+    pub(crate) fn from_window(state: ModifiersState) -> Modifiers {
+        Modifiers {
+            shift: state.shift_key(),
+            control: state.control_key(),
+            alt: state.alt_key(),
+            super_key: state.super_key(),
+        }
+    }
+
+    pub fn shift(&self) -> bool {
+        self.shift
+    }
+
+    pub fn control(&self) -> bool {
+        self.control
+    }
+
+    pub fn alt(&self) -> bool {
+        self.alt
+    }
+
+    pub fn super_key(&self) -> bool {
+        self.super_key
+    }
+
+    pub fn command(&self) -> bool {
+        if cfg!(target_os = "macos") {
+            self.super_key
+        } else {
+            self.control
+        }
+    }
+
+    pub(crate) fn only_shift_or_none(&self) -> bool {
+        !self.control && !self.alt && !self.super_key
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum KeyState {
+    Pressed,
+    Released,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct KeyEvent {
+    pub(crate) physical_key: PhysicalKey,
+    pub(crate) logical_key: Option<Key>,
+    pub(crate) text: Option<String>,
+    pub(crate) state: KeyState,
+    pub(crate) repeat: bool,
+    pub(crate) modifiers: Modifiers,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum KeyboardEvent {
+    Key(KeyEvent),
+    Cancelled,
+}
+
+#[derive(Default)]
+pub(crate) struct Keyboard {
+    modifiers: Modifiers,
+    held: Vec<(PhysicalKey, Option<Key>)>,
+    events: Vec<KeyboardEvent>,
+}
+
+impl Keyboard {
+    pub(crate) fn set_modifiers(&mut self, modifiers: Modifiers) {
+        self.modifiers = modifiers;
+    }
+
+    pub(crate) fn modifiers(&self) -> Modifiers {
+        self.modifiers
+    }
+
+    pub(crate) fn press(
+        &mut self,
+        physical_key: PhysicalKey,
+        window_key: &WindowKey,
+        text: Option<&str>,
+        repeat: bool,
+    ) {
+        let logical_key = logical_key(window_key, physical_key, self.modifiers);
+        self.held.retain(|(held, _)| *held != physical_key);
+        self.held.push((physical_key, logical_key));
+        self.events.push(KeyboardEvent::Key(KeyEvent {
+            physical_key,
+            logical_key,
+            text: text.map(str::to_owned),
+            state: KeyState::Pressed,
+            repeat,
+            modifiers: self.modifiers,
+        }));
+    }
+
+    pub(crate) fn release(&mut self, physical_key: PhysicalKey) {
+        let Some(index) = self.held.iter().position(|(held, _)| *held == physical_key) else {
+            return;
+        };
+        let (_, logical_key) = self.held.remove(index);
+        self.events.push(KeyboardEvent::Key(KeyEvent {
+            physical_key,
+            logical_key,
+            text: None,
+            state: KeyState::Released,
+            repeat: false,
+            modifiers: self.modifiers,
+        }));
+    }
+
+    pub(crate) fn cancel(&mut self) {
+        self.modifiers = Modifiers::default();
+        if !self.held.is_empty() {
+            self.held.clear();
+            self.events.push(KeyboardEvent::Cancelled);
+        }
+    }
+
+    pub(crate) fn events(&self) -> &[KeyboardEvent] {
+        &self.events
+    }
+
+    pub(crate) fn pressed_keys(&self) -> impl Iterator<Item = Key> + '_ {
+        self.events.iter().filter_map(|event| match event {
+            KeyboardEvent::Key(event) if event.state == KeyState::Pressed => event.logical_key,
+            _ => None,
+        })
+    }
+
+    pub(crate) fn held_keys(&self) -> impl Iterator<Item = Key> + '_ {
+        self.held.iter().filter_map(|(_, key)| *key)
+    }
+
+    pub(crate) fn end_frame(&mut self) {
+        self.events.clear();
+    }
+}
+
+fn logical_key(
+    window_key: &WindowKey,
+    physical_key: PhysicalKey,
+    modifiers: Modifiers,
+) -> Option<Key> {
+    match window_key {
+        WindowKey::Named(named) => named_key(*named),
+        WindowKey::Character(text) => {
+            let character = single(text.chars())?;
+            let is_shortcut = (modifiers.control || modifiers.super_key) && !modifiers.alt;
+            let character = if is_shortcut && !character.is_ascii() {
+                latin_letter(physical_key).unwrap_or(character)
+            } else {
+                character
+            };
+            if character == ' ' {
+                return Some(Key::Space);
+            }
+            Some(Key::Character(
+                single(character.to_lowercase()).unwrap_or(character),
+            ))
+        }
+        WindowKey::Unidentified(_) | WindowKey::Dead(_) => None,
+    }
+}
+
+fn single(mut characters: impl Iterator<Item = char>) -> Option<char> {
+    let first = characters.next()?;
+    characters.next().is_none().then_some(first)
+}
+
+fn named_key(named: NamedKey) -> Option<Key> {
+    Some(match named {
+        NamedKey::Enter => Key::Enter,
+        NamedKey::Tab => Key::Tab,
+        NamedKey::Space => Key::Space,
+        NamedKey::Escape => Key::Escape,
+        NamedKey::Backspace => Key::Backspace,
+        NamedKey::Delete => Key::Delete,
+        NamedKey::Insert => Key::Insert,
+        NamedKey::ArrowUp => Key::ArrowUp,
+        NamedKey::ArrowDown => Key::ArrowDown,
+        NamedKey::ArrowLeft => Key::ArrowLeft,
+        NamedKey::ArrowRight => Key::ArrowRight,
+        NamedKey::Home => Key::Home,
+        NamedKey::End => Key::End,
+        NamedKey::PageUp => Key::PageUp,
+        NamedKey::PageDown => Key::PageDown,
+        other => {
+            let index = FUNCTION_KEYS.iter().position(|key| *key == other)?;
+            Key::Function(index as u8 + 1)
+        }
+    })
+}
+
+fn latin_letter(physical_key: PhysicalKey) -> Option<char> {
+    let PhysicalKey::Code(code) = physical_key else {
+        return None;
+    };
+    Some(match code {
+        KeyCode::KeyA => 'a',
+        KeyCode::KeyB => 'b',
+        KeyCode::KeyC => 'c',
+        KeyCode::KeyD => 'd',
+        KeyCode::KeyE => 'e',
+        KeyCode::KeyF => 'f',
+        KeyCode::KeyG => 'g',
+        KeyCode::KeyH => 'h',
+        KeyCode::KeyI => 'i',
+        KeyCode::KeyJ => 'j',
+        KeyCode::KeyK => 'k',
+        KeyCode::KeyL => 'l',
+        KeyCode::KeyM => 'm',
+        KeyCode::KeyN => 'n',
+        KeyCode::KeyO => 'o',
+        KeyCode::KeyP => 'p',
+        KeyCode::KeyQ => 'q',
+        KeyCode::KeyR => 'r',
+        KeyCode::KeyS => 's',
+        KeyCode::KeyT => 't',
+        KeyCode::KeyU => 'u',
+        KeyCode::KeyV => 'v',
+        KeyCode::KeyW => 'w',
+        KeyCode::KeyX => 'x',
+        KeyCode::KeyY => 'y',
+        KeyCode::KeyZ => 'z',
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn typed(character: &str, code: KeyCode, modifiers: Modifiers) -> Option<Key> {
+        logical_key(
+            &WindowKey::Character(character.into()),
+            PhysicalKey::Code(code),
+            modifiers,
+        )
+    }
+
+    #[test]
+    fn a_shortcut_on_a_non_latin_layout_uses_the_latin_letter_of_that_position() {
+        let none = Modifiers::default();
+        let control = Modifiers {
+            control: true,
+            ..none
+        };
+        let alt_graph = Modifiers {
+            alt: true,
+            ..control
+        };
+        assert_eq!(typed("ы", KeyCode::KeyS, none), Some(Key::Character('ы')));
+        assert_eq!(
+            typed("ы", KeyCode::KeyS, control),
+            Some(Key::Character('s'))
+        );
+        assert_eq!(
+            typed("a", KeyCode::KeyQ, control),
+            Some(Key::Character('a'))
+        );
+        assert_eq!(
+            typed("ó", KeyCode::KeyO, alt_graph),
+            Some(Key::Character('ó'))
+        );
+    }
+
+    #[test]
+    fn characters_are_lowercase_and_space_is_never_a_character() {
+        let none = Modifiers::default();
+        assert_eq!(typed("S", KeyCode::KeyS, none), Some(Key::Character('s')));
+        assert_eq!(typed(" ", KeyCode::Space, none), Some(Key::Space));
+        assert_eq!(named_key(NamedKey::Space), Some(Key::Space));
+    }
+
+    #[test]
+    fn a_key_released_under_another_modifier_is_no_longer_held() {
+        let mut keyboard = Keyboard::default();
+        let code = PhysicalKey::Code(KeyCode::Digit1);
+        keyboard.press(code, &WindowKey::Character("1".into()), None, false);
+        assert_eq!(
+            keyboard.held_keys().collect::<Vec<_>>(),
+            [Key::Character('1')]
+        );
+        keyboard.set_modifiers(Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        });
+        keyboard.release(code);
+        assert_eq!(keyboard.held_keys().count(), 0);
+    }
+
+    #[test]
+    fn a_release_that_arrives_after_a_cancel_is_ignored() {
+        let mut keyboard = Keyboard::default();
+        let code = PhysicalKey::Code(KeyCode::Space);
+        keyboard.press(code, &WindowKey::Named(NamedKey::Space), None, false);
+        keyboard.cancel();
+        keyboard.end_frame();
+        keyboard.release(code);
+        assert!(keyboard.events().is_empty());
+    }
+}

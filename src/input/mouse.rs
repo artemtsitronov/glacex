@@ -22,6 +22,9 @@ pub(crate) enum MouseEvent {
         button: MouseButton,
         position: Point,
     },
+    Entered,
+    Left,
+    Cancelled,
 }
 
 #[derive(Default)]
@@ -32,11 +35,29 @@ pub(crate) struct Mouse {
     last_press: Option<(Instant, Point)>,
     events: Vec<MouseEvent>,
     wheel: Point,
+    outside: bool,
 }
 
 impl Mouse {
     pub(crate) fn move_to(&mut self, position: Point) {
         self.position = position;
+        if std::mem::take(&mut self.outside) {
+            self.events.push(MouseEvent::Entered);
+        }
+    }
+
+    pub(crate) fn leave(&mut self) {
+        if !self.outside {
+            self.outside = true;
+            self.events.push(MouseEvent::Left);
+        }
+    }
+
+    pub(crate) fn cancel(&mut self) {
+        if self.held.contains(&true) {
+            self.held = [false; 3];
+            self.events.push(MouseEvent::Cancelled);
+        }
     }
 
     pub(crate) fn position(&self) -> Point {

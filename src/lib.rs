@@ -27,7 +27,7 @@ mod test_util;
 pub use error::Error;
 pub use geometry::{Angle, Point};
 pub use id::{Id, IntoId};
-pub use input::Interaction;
+pub use input::{Interaction, Key, Modifiers};
 pub use layout::{Align, Edges, IntoEdges, IntoPixels, Justify, Length};
 pub use style::{
     Border, Color, Fill, Gradient, GradientKind, GradientStop, ImageHandle, ShadowStyle, Stateful,

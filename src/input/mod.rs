@@ -1,8 +1,21 @@
 mod hit_map;
 mod interaction;
+mod keyboard;
 mod mouse;
 
 pub(crate) use hit_map::HitMap;
 pub use interaction::Interaction;
 pub(crate) use interaction::Pointer;
+pub use keyboard::{Key, Modifiers};
+pub(crate) use keyboard::{Keyboard, KeyboardEvent};
 pub(crate) use mouse::{Mouse, MouseButton, MouseEvent};
+
+use crate::id::Id;
+
+#[derive(Default)]
+pub(crate) struct InputSnapshot {
+    pub(crate) focused: Option<Id>,
+    pub(crate) modifiers: Modifiers,
+    pub(crate) pressed: Vec<Key>,
+    pub(crate) held: Vec<Key>,
+}
