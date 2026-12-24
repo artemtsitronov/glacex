@@ -217,6 +217,14 @@ impl Engine {
                     self.focus.click(id);
                     Ok(())
                 }
+                crate::accessibility::Action::ScrollIntoView(id) => {
+                    self.focus.scroll_into_view(id);
+                    Ok(())
+                }
+                crate::accessibility::Action::Scroll(id, axis, movement) => {
+                    self.focus.scroll(id, axis, movement);
+                    Ok(())
+                }
             };
         }
         self.focus
@@ -2358,5 +2366,47 @@ mod tests {
         assert_eq!(checkbox_state(&store, Id::new("b")), Some(true));
         assert_eq!(checkbox_state(&store, Id::new("c")), Some(false));
         assert!(!interaction_of(&store, "b").clicked());
+    }
+
+    #[cfg(feature = "accessibility")]
+    #[test]
+    fn screen_readers_can_read_and_scroll_a_scroll_view() {
+        use accesskit::Action::{Click, ScrollDown, ScrollIntoView, ScrollUp};
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        engine.accessibility.set_active(true);
+        let view = list(5).disabled(true);
+        frame_with(&mut engine, &store, &view);
+        for (id, action, data, expected) in [
+            (4.into_id(), ScrollIntoView, None, 50.0),
+            (Id::new("view"), ScrollUp, None, 5.0),
+            (
+                Id::new("view"),
+                ScrollDown,
+                Some(accesskit::ActionData::ScrollUnit(
+                    accesskit::ScrollUnit::Item,
+                )),
+                45.0,
+            ),
+            (0.into_id(), ScrollDown, None, 45.0),
+        ] {
+            engine.accessibility.receive(&accesskit::ActionRequest {
+                data,
+                ..request(action, id)
+            });
+            glide(&mut engine, &store, &view);
+            assert_eq!(scroll_state(&store).offset(), point(0.0, expected));
+        }
+
+        frame_with(&mut engine, &store, &list(5));
+        let update = engine.accessibility.tree("window", 2.0);
+        let view_id = accesskit::NodeId(Id::new("view").to_hash());
+        let (_, node) = update.nodes.iter().find(|(id, _)| *id == view_id).unwrap();
+        assert_eq!(node.role(), accesskit::Role::ScrollView);
+        assert!(node.clips_children());
+        assert_eq!(node.scroll_y(), Some(90.0));
+        assert_eq!(node.scroll_y_max(), Some(100.0));
+        assert!(node.supports_action(ScrollUp) && node.supports_action(ScrollDown));
+        assert!(!node.supports_action(Click));
     }
 }

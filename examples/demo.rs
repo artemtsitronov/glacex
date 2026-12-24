@@ -1,4 +1,6 @@
-use glacex::{Align, App, Button, Checkbox, Column, Interaction, Justify, Row, Theme, Ui, Widget};
+use glacex::{
+    Align, App, Button, Checkbox, Column, Interaction, Justify, Row, ScrollView, Theme, Ui, Widget,
+};
 
 struct Demo {
     buttons: Vec<String>,
@@ -40,6 +42,11 @@ impl App for Demo {
             .gap(10)
             .justify(Justify::Center)
             .align(Align::Center)
+            .child(
+                ScrollView::new(Column::new().children(Vec::from(["Text"; 8])))
+                    .height(100)
+                    .width(200),
+            )
             .child(
                 Button::new(
                     Column::new()

@@ -64,7 +64,7 @@ pub(crate) struct FocusFrame {
 pub(crate) struct Focus {
     focused: Option<Id>,
     ring: bool,
-    reveal: bool,
+    reveal: Option<Id>,
     order: Vec<Id>,
     resume_after: Vec<Id>,
     space_held: Option<Id>,
@@ -84,11 +84,11 @@ impl Focus {
     }
 
     pub(crate) fn wants_reveal(&self) -> bool {
-        self.reveal
+        self.reveal.is_some()
     }
 
     pub(crate) fn reveals(&self, id: Id) -> bool {
-        self.reveal && self.focused == Some(id)
+        self.reveal == Some(id)
     }
 
     pub(crate) fn activation(&self, id: Id) -> Activation {
@@ -110,6 +110,16 @@ impl Focus {
         if !self.without_activation.contains(&id) {
             self.clicked.push(id);
         }
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub(crate) fn scroll_into_view(&mut self, id: Id) {
+        self.reveal = Some(id);
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub(crate) fn scroll(&mut self, id: Id, axis: Axis, movement: Movement) {
+        self.scrolls.push((id, axis, movement));
     }
 
     pub(crate) fn scrolls(&self, id: Id, axis: Axis) -> impl Iterator<Item = Movement> {
@@ -208,7 +218,7 @@ impl Focus {
     }
 
     pub(crate) fn end_frame(&mut self, frame: FocusFrame) {
-        self.reveal = false;
+        self.reveal = None;
         self.without_activation = frame.without_activation;
         let mut seen = HashSet::new();
         let order = frame.order.into_iter().filter(|id| seen.insert(*id));
@@ -230,7 +240,7 @@ impl Focus {
     fn set(&mut self, id: Id, ring: bool) {
         if self.focused != Some(id) {
             self.space_held = None;
-            self.reveal = ring;
+            self.reveal = ring.then_some(id);
         }
         self.focused = Some(id);
         self.ring = ring;
@@ -240,7 +250,7 @@ impl Focus {
     fn clear(&mut self) {
         self.focused = None;
         self.ring = false;
-        self.reveal = false;
+        self.reveal = None;
         self.space_held = None;
         self.resume_after.clear();
     }
@@ -272,6 +282,6 @@ impl Focus {
             }
         };
         self.set(self.order[index], true);
-        self.reveal = true;
+        self.reveal = self.focused;
     }
 }

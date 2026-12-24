@@ -1,4 +1,4 @@
-use crate::geometry::{Angle, MeasurablePath, Point, Rect};
+use crate::geometry::{Angle, MeasurablePath, Point, Rect, Size};
 use crate::style::{Border, Fill};
 use crate::text::TextStyle;
 
@@ -34,6 +34,53 @@ impl ShapeElement {
             reveal: 1.0,
             clip: None,
         }
+    }
+
+    pub(crate) fn painted_bounds(&self) -> Rect {
+        const ANTIALIASING: f32 = 4.0;
+        let bounds = self.path.bounds();
+        let edge = (self.blur_radius * 2.0).max(self.border.width) + ANTIALIASING;
+        if self.rotation.in_radians() == 0.0 {
+            return bounds.inflate(edge);
+        }
+        let Size { width, height } = bounds.size;
+        let diagonal = width.hypot(height);
+        Rect::new(
+            bounds.x() + (width - diagonal) / 2.0,
+            bounds.y() + (height - diagonal) / 2.0,
+            diagonal,
+            diagonal,
+        )
+        .inflate(edge)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::style::Color;
+
+    #[test]
+    fn painted_bounds_include_blur_borders_and_rotation() {
+        let bounds_of = |change: fn(&mut ShapeElement)| {
+            let path = MeasurablePath::rect(Rect::new(100.0, 100.0, 30.0, 40.0), [0.0; 4]);
+            let mut shape = ShapeElement::new(path, Fill::Solid(Color::RED));
+            change(&mut shape);
+            shape.painted_bounds()
+        };
+        assert_eq!(bounds_of(|_| {}), Rect::new(96.0, 96.0, 38.0, 48.0));
+        assert_eq!(
+            bounds_of(|shape| shape.blur_radius = 10.0),
+            Rect::new(76.0, 76.0, 78.0, 88.0)
+        );
+        assert_eq!(
+            bounds_of(|shape| shape.border = Border::new(6.0, Color::RED)),
+            Rect::new(90.0, 90.0, 50.0, 60.0)
+        );
+        assert_eq!(
+            bounds_of(|shape| shape.rotation = Angle::degrees(90.0)),
+            Rect::new(86.0, 91.0, 58.0, 58.0)
+        );
     }
 }
 

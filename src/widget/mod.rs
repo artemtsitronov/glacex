@@ -272,7 +272,7 @@ impl<'a> PaintContext<'a> {
         let metrics = self.theme().metrics;
         let gap = metrics.focus_ring_offset;
         let outer = outline.rect.inflate(gap + metrics.focus_ring_width);
-        if focusable && !self.disabled && self.focus.is_some_and(|focus| focus.reveals(self.id)) {
+        if self.focus.is_some_and(|focus| focus.reveals(self.id)) {
             self.scroll_into_view(outer);
         }
         let shows_ring = self.focus.is_some_and(|focus| focus.shows_ring(self.id));
@@ -537,6 +537,12 @@ impl<'a> PaintContext<'a> {
             },
             (clip, own) => clip.or(own),
         };
+        if element
+            .clip
+            .is_some_and(|clip| clip.intersect(element.painted_bounds()).is_none())
+        {
+            return;
+        }
         self.draw_queue
             .push(Layer::BASE, DrawElement::Shape(element));
     }
@@ -756,5 +762,12 @@ mod tests {
             vec![Some(Rect::new(10.0, 10.0, 10.0, 10.0))]
         );
         assert!(drawn_clips(Some(context_clip), Some(Rect::new(30.0, 30.0, 5.0, 5.0))).is_empty());
+    }
+
+    #[test]
+    fn a_shape_is_skipped_only_when_the_clip_hides_its_soft_edge_too() {
+        let drawn = |x: f32| drawn_clips(Some(Rect::new(x, 0.0, 5.0, 5.0)), None).len();
+        assert_eq!(drawn(13.0), 1);
+        assert_eq!(drawn(15.0), 0);
     }
 }

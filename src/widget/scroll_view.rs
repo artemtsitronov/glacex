@@ -1,5 +1,7 @@
 use std::cell::Cell;
 
+#[cfg(feature = "accessibility")]
+use super::AccessibilityContext;
 use super::axis::Axis;
 use super::placement::{constraints_inside, measure_child, rect_in_slot, size_around};
 use super::{LayoutContext, PaintContext, ScrollFrame, Widget};
@@ -441,6 +443,14 @@ impl Widget for ScrollView {
             size,
         };
         vec![rect_in_slot(self.children[0].as_ref(), slot)]
+    }
+
+    #[cfg(feature = "accessibility")]
+    fn accessibility(&self, context: &mut AccessibilityContext) {
+        if let Some(state) = context.state::<ScrollViewState>() {
+            let (offset, max_offset) = (state.offset, state.max_offset);
+            context.set_scroll(offset, max_offset);
+        }
     }
 }
 

@@ -57,6 +57,24 @@ impl MeasurablePath {
         &self.shape
     }
 
+    pub(crate) fn bounds(&self) -> Rect {
+        let bounds = match &self.shape {
+            PathShape::Rect(rect) => rect.rect(),
+            PathShape::Ellipse(ellipse) => ellipse.bounding_box(),
+            PathShape::Free(bez_path) => bez_path.bounding_box(),
+            PathShape::Open {
+                centerline,
+                thickness,
+            } => centerline.bounding_box().inset(*thickness as f64 / 2.0),
+        };
+        Rect::new(
+            bounds.x0 as f32,
+            bounds.y0 as f32,
+            bounds.width() as f32,
+            bounds.height() as f32,
+        )
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         match &self.shape {
             PathShape::Free(bez_path)
