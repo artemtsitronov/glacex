@@ -249,6 +249,13 @@ mod tests {
     use std::rc::Rc;
     use std::time::Instant;
 
+    use crate::draw_queue::DrawElement;
+    use crate::geometry::PathShape;
+    use crate::input::{Key, Modifiers};
+    use crate::layout::{Align, Justify};
+    use crate::widget::Label;
+    use winit::keyboard::{Key as WindowKey, KeyCode, ModifiersState, NamedKey, PhysicalKey};
+
     type Seen = Rc<RefCell<Vec<Interaction>>>;
 
     /// Fills the whole window and records the Interaction it gets each frame.
@@ -902,5 +909,620 @@ mod tests {
 
         frame_with(&mut engine, &store, &tree(Some(Checkbox::new().id("one"))));
         assert_eq!(engine.warnings.len(), 1);
+    }
+
+    fn press_key(engine: &mut Engine, key: NamedKey, code: KeyCode, repeat: bool) {
+        engine.keyboard.press(
+            PhysicalKey::Code(code),
+            &WindowKey::Named(key),
+            None,
+            repeat,
+        );
+    }
+
+    fn tab(engine: &mut Engine) {
+        press_key(engine, NamedKey::Tab, KeyCode::Tab, false);
+        engine.keyboard.release(PhysicalKey::Code(KeyCode::Tab));
+    }
+
+    fn shift_tab(engine: &mut Engine) {
+        engine
+            .keyboard
+            .set_modifiers(Modifiers::from_window(ModifiersState::SHIFT));
+        tab(engine);
+        engine.keyboard.set_modifiers(Modifiers::default());
+    }
+
+    fn focused(engine: &Engine) -> Option<Id> {
+        engine.focus.focused()
+    }
+
+    fn focus_ring(engine: &Engine) -> Option<Rect> {
+        let theme = Theme::default();
+        engine
+            .draw_queue
+            .iter()
+            .filter_map(|(_, element)| match element {
+                DrawElement::Shape(shape)
+                    if shape.border.color == theme.focus_border
+                        && shape.border.width == theme.metrics.focus_ring_width =>
+                {
+                    let PathShape::Rect(path) = shape.path.shape() else {
+                        panic!("the focus ring is a rounded rect");
+                    };
+                    let bounds = path.rect();
+                    Some(
+                        Rect::new(
+                            bounds.x0 as f32,
+                            bounds.y0 as f32,
+                            bounds.width() as f32,
+                            bounds.height() as f32,
+                        )
+                        .inflate(shape.border.width),
+                    )
+                }
+                _ => None,
+            })
+            .last()
+    }
+
+    fn move_to_second_box(engine: &mut Engine) {
+        let size = Theme::default().metrics.checkbox_size;
+        engine.mouse.move_to(Point {
+            x: 5.0,
+            y: size + 5.0,
+        });
+    }
+
+    fn three_boxes(first: Checkbox, second: Checkbox, third: Checkbox) -> Column {
+        Column::new()
+            .align(Align::Start)
+            .justify(Justify::Start)
+            .gap(0)
+            .child(first.id("a"))
+            .child(second.id("b"))
+            .child(third.id("c"))
+    }
+
+    #[test]
+    fn tab_follows_tree_order_wraps_and_skips_what_cannot_take_focus() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let tree = Column::new()
+            .child(Checkbox::new().id("a"))
+            .child(Checkbox::new().disabled(true))
+            .child(Checkbox::new().visible(false))
+            .child(Checkbox::new().focusable(false))
+            .child(Column::new().disabled(true).child(Checkbox::new()))
+            .child("text")
+            .child(Column::new().child(Checkbox::new().id("b")));
+        let (a, b) = (Some(Id::new("a")), Some(Id::new("b")));
+        frame_with(&mut engine, &store, &tree);
+
+        for expected in [a, b, a] {
+            tab(&mut engine);
+            frame_with(&mut engine, &store, &tree);
+            assert_eq!(focused(&engine), expected);
+        }
+        shift_tab(&mut engine);
+        frame_with(&mut engine, &store, &tree);
+        assert_eq!(focused(&engine), b);
+    }
+
+    #[test]
+    fn tab_with_control_is_left_to_the_app() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let tree = Checkbox::new().id("a");
+        frame_with(&mut engine, &store, &tree);
+        engine
+            .keyboard
+            .set_modifiers(Modifiers::from_window(ModifiersState::CONTROL));
+        tab(&mut engine);
+        frame_with(&mut engine, &store, &tree);
+        assert_eq!(focused(&engine), None);
+    }
+
+    #[test]
+    fn losing_the_focused_widget_clears_focus_and_tab_continues_from_its_place() {
+        let gone: [fn() -> Column; 4] = [
+            || {
+                Column::new()
+                    .child(Checkbox::new().id("a"))
+                    .child(None::<Checkbox>)
+                    .child(Checkbox::new().id("c"))
+            },
+            || {
+                three_boxes(
+                    Checkbox::new(),
+                    Checkbox::new().disabled(true),
+                    Checkbox::new(),
+                )
+            },
+            || {
+                three_boxes(
+                    Checkbox::new(),
+                    Checkbox::new().visible(false),
+                    Checkbox::new(),
+                )
+            },
+            || {
+                three_boxes(
+                    Checkbox::new(),
+                    Checkbox::new().focusable(false),
+                    Checkbox::new(),
+                )
+            },
+        ];
+        for tree_without_b in gone {
+            for (backward, expected) in [(false, "c"), (true, "a")] {
+                let store = RefCell::new(Store::default());
+                let mut engine = Engine::default();
+                let all = three_boxes(Checkbox::new(), Checkbox::new(), Checkbox::new());
+                frame_with(&mut engine, &store, &all);
+                engine.request_focus(vec![FocusRequest::Focus(Id::new("b"))]);
+                frame_with(&mut engine, &store, &all);
+                assert_eq!(focused(&engine), Some(Id::new("b")));
+
+                frame_with(&mut engine, &store, &tree_without_b());
+                assert_eq!(focused(&engine), None);
+                if backward {
+                    shift_tab(&mut engine);
+                } else {
+                    tab(&mut engine);
+                }
+                frame_with(&mut engine, &store, &tree_without_b());
+                assert_eq!(focused(&engine), Some(Id::new(expected)));
+            }
+        }
+    }
+
+    #[test]
+    fn a_mouse_press_focuses_without_a_ring_and_a_press_elsewhere_clears_focus() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let tree = three_boxes(Checkbox::new(), Checkbox::new(), Checkbox::new());
+        frame_with(&mut engine, &store, &tree);
+
+        move_to_second_box(&mut engine);
+        click(&mut engine, &store, &tree);
+        frame_with(&mut engine, &store, &tree);
+        assert_eq!(focused(&engine), Some(Id::new("b")));
+        assert_eq!(focus_ring(&engine), None);
+
+        tab(&mut engine);
+        frame_with(&mut engine, &store, &tree);
+        assert_eq!(focused(&engine), Some(Id::new("c")));
+        assert!(focus_ring(&engine).is_some());
+
+        engine.mouse.move_to(Point { x: 45.0, y: 45.0 });
+        click(&mut engine, &store, &tree);
+        assert_eq!(focused(&engine), None);
+    }
+
+    #[test]
+    fn a_requested_focus_shows_the_ring_and_reaches_a_widget_added_in_the_same_frame() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        frame_with(&mut engine, &store, &Column::new());
+
+        let tree = Column::new().child(Checkbox::new().id("late"));
+        engine.request_focus(vec![FocusRequest::Focus(Id::new("late"))]);
+        frame_with(&mut engine, &store, &tree);
+        assert_eq!(focused(&engine), Some(Id::new("late")));
+        frame_with(&mut engine, &store, &tree);
+        assert!(focus_ring(&engine).is_some());
+    }
+
+    #[test]
+    fn focusing_something_that_cannot_take_focus_keeps_the_current_focus() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let tree = three_boxes(
+            Checkbox::new(),
+            Checkbox::new().disabled(true),
+            Checkbox::new(),
+        );
+        engine.request_focus(vec![FocusRequest::Focus(Id::new("a"))]);
+        frame_with(&mut engine, &store, &tree);
+        for _ in 0..2 {
+            engine.request_focus(vec![FocusRequest::Focus(Id::new("b"))]);
+            frame_with(&mut engine, &store, &tree);
+        }
+        assert_eq!(focused(&engine), Some(Id::new("a")));
+        #[cfg(debug_assertions)]
+        assert_eq!(engine.warnings.len(), 1);
+    }
+
+    #[test]
+    fn default_focused_applies_once_in_tree_order_and_loses_to_a_request() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let tree = || {
+            three_boxes(
+                Checkbox::new(),
+                Checkbox::new().default_focused(true),
+                Checkbox::new().default_focused(true),
+            )
+        };
+        frame_with(&mut engine, &store, &tree());
+        assert_eq!(focused(&engine), Some(Id::new("b")));
+
+        engine.request_focus(vec![FocusRequest::Blur]);
+        frame_with(&mut engine, &store, &tree());
+        frame_with(&mut engine, &store, &tree());
+        assert_eq!(focused(&engine), None);
+
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        engine.request_focus(vec![FocusRequest::Focus(Id::new("a"))]);
+        frame_with(&mut engine, &store, &tree());
+        assert_eq!(focused(&engine), Some(Id::new("a")));
+    }
+
+    #[test]
+    fn the_ring_is_pulled_inside_the_window_and_the_clip() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let button = Button::new("wide enough to fill the window").id("a");
+        engine.request_focus(vec![FocusRequest::Focus(Id::new("a"))]);
+        frame_with(&mut engine, &store, &button);
+        frame_with(&mut engine, &store, &button);
+        let ring = focus_ring(&engine).unwrap();
+        assert!(ring.x() >= 0.0 && ring.y() >= 0.0);
+        assert!(ring.right() <= WINDOW.width && ring.bottom() <= WINDOW.height);
+
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let clipped = |clipped| ClipAway {
+            children: vec![Box::new(Checkbox::new().id("box"))],
+            clipped,
+        };
+        engine.request_focus(vec![FocusRequest::Focus(Id::new("box"))]);
+        frame_with(&mut engine, &store, &clipped(false));
+        frame_with(&mut engine, &store, &clipped(true));
+        assert_eq!(focused(&engine), Some(Id::new("box")));
+        assert_eq!(focus_ring(&engine), None);
+    }
+
+    #[test]
+    fn enter_clicks_on_press_and_never_on_repeat() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let button = Button::new("save").id("save");
+        engine.request_focus(vec![FocusRequest::Focus(Id::new("save"))]);
+        frame_with(&mut engine, &store, &button);
+
+        press_key(&mut engine, NamedKey::Enter, KeyCode::Enter, false);
+        frame_with(&mut engine, &store, &button);
+        assert!(interaction_of(&store, "save").clicked());
+
+        press_key(&mut engine, NamedKey::Enter, KeyCode::Enter, true);
+        frame_with(&mut engine, &store, &button);
+        assert!(!interaction_of(&store, "save").clicked());
+    }
+
+    #[test]
+    fn space_is_pressed_while_held_and_clicks_once_on_release() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let tree = Checkbox::new().id("box");
+        engine.request_focus(vec![FocusRequest::Focus(Id::new("box"))]);
+        frame_with(&mut engine, &store, &tree);
+
+        press_key(&mut engine, NamedKey::Space, KeyCode::Space, false);
+        frame_with(&mut engine, &store, &tree);
+        press_key(&mut engine, NamedKey::Space, KeyCode::Space, true);
+        frame_with(&mut engine, &store, &tree);
+        let held = interaction_of(&store, "box");
+        assert!(held.pressed() && !held.clicked());
+        assert_eq!(checkbox_state(&store, Id::new("box")), Some(false));
+
+        engine.keyboard.release(PhysicalKey::Code(KeyCode::Space));
+        for _ in 0..3 {
+            frame_with(&mut engine, &store, &tree);
+            assert_eq!(checkbox_state(&store, Id::new("box")), Some(true));
+        }
+    }
+
+    #[test]
+    fn moving_focus_or_losing_the_window_cancels_a_held_space() {
+        for loses_window in [false, true] {
+            let store = RefCell::new(Store::default());
+            let mut engine = Engine::default();
+            let tree = three_boxes(Checkbox::new(), Checkbox::new(), Checkbox::new());
+            engine.request_focus(vec![FocusRequest::Focus(Id::new("a"))]);
+            frame_with(&mut engine, &store, &tree);
+            press_key(&mut engine, NamedKey::Space, KeyCode::Space, false);
+            if loses_window {
+                engine.cancel_input();
+            } else {
+                tab(&mut engine);
+            }
+            engine.keyboard.release(PhysicalKey::Code(KeyCode::Space));
+            frame_with(&mut engine, &store, &tree);
+            for name in ["a", "b"] {
+                assert_eq!(checkbox_state(&store, Id::new(name)), Some(false));
+            }
+            let expected = if loses_window { "a" } else { "b" };
+            assert_eq!(focused(&engine), Some(Id::new(expected)));
+        }
+    }
+
+    #[test]
+    fn keys_in_one_frame_are_handled_in_order() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let tree = three_boxes(Checkbox::new(), Checkbox::new(), Checkbox::new());
+        engine.request_focus(vec![FocusRequest::Focus(Id::new("a"))]);
+        frame_with(&mut engine, &store, &tree);
+        tab(&mut engine);
+        press_key(&mut engine, NamedKey::Enter, KeyCode::Enter, false);
+        frame_with(&mut engine, &store, &tree);
+        assert_eq!(checkbox_state(&store, Id::new("a")), Some(false));
+        assert_eq!(checkbox_state(&store, Id::new("b")), Some(true));
+    }
+
+    #[test]
+    fn losing_the_window_drops_the_press_and_its_later_release() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        engine.mouse.move_to(Point { x: 10.0, y: 10.0 });
+        let tree = Checkbox::new().id("box");
+        frame_with(&mut engine, &store, &tree);
+        engine.mouse.set_left(true, Instant::now());
+        frame_with(&mut engine, &store, &tree);
+        assert!(interaction_of(&store, "box").pressed());
+
+        engine.cancel_input();
+        frame_with(&mut engine, &store, &tree);
+        assert!(!interaction_of(&store, "box").pressed());
+        engine.mouse.set_left(false, Instant::now());
+        frame_with(&mut engine, &store, &tree);
+        assert_eq!(checkbox_state(&store, Id::new("box")), Some(false));
+    }
+
+    #[test]
+    fn a_widget_clipped_away_on_its_click_frame_does_not_stay_clicked() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        engine.mouse.move_to(Point { x: 10.0, y: 10.0 });
+        let tree = |clipped| ClipAway {
+            children: vec![Box::new(Checkbox::new().id("box"))],
+            clipped,
+        };
+        frame_with(&mut engine, &store, &tree(false));
+        engine.mouse.set_left(true, Instant::now());
+        frame_with(&mut engine, &store, &tree(false));
+        engine.mouse.set_left(false, Instant::now());
+        frame_with(&mut engine, &store, &tree(true));
+        assert!(interaction_of(&store, "box").clicked());
+
+        frame_with(&mut engine, &store, &tree(true));
+        assert_eq!(interaction_of(&store, "box"), Interaction::default());
+    }
+
+    #[test]
+    fn a_button_is_clicked_through_a_label_with_an_id() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        engine.mouse.move_to(Point { x: 25.0, y: 25.0 });
+        let button = Button::new(Label::new("save").id("text")).id("save");
+        frame_with(&mut engine, &store, &button);
+        click(&mut engine, &store, &button);
+        for name in ["save", "text"] {
+            let interaction = interaction_of(&store, name);
+            assert!(interaction.hovered() && interaction.clicked(), "{name}");
+        }
+        assert_eq!(focused(&engine), Some(Id::new("save")));
+    }
+
+    #[test]
+    fn a_button_inside_a_button_blocks_the_outer_one() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        engine.mouse.move_to(Point { x: 25.0, y: 25.0 });
+        let tree = Button::new(Button::new("in").id("inner")).id("outer");
+        frame_with(&mut engine, &store, &tree);
+        click(&mut engine, &store, &tree);
+        assert!(interaction_of(&store, "inner").clicked());
+        assert!(!interaction_of(&store, "outer").hovered());
+        assert!(!interaction_of(&store, "outer").clicked());
+    }
+
+    #[test]
+    fn update_sees_the_toggled_value_on_the_click_frame_and_its_own_value_wins() {
+        for overrides in [false, true] {
+            let mut ui = Ui::default();
+            let mut engine = Engine::default();
+            engine.mouse.move_to(Point { x: 10.0, y: 10.0 });
+            let tree = Checkbox::new().id("box");
+            frame_with(&mut engine, &ui.store, &tree);
+            engine.mouse.set_left(true, Instant::now());
+            frame_with(&mut engine, &ui.store, &tree);
+            engine.mouse.set_left(false, Instant::now());
+
+            engine.begin_frame(ui.store.get_mut());
+            assert!(ui.expect::<Interaction>("box").clicked());
+            assert!(ui.expect::<CheckboxState>("box").checked());
+            if overrides {
+                ui.expect::<CheckboxState>("box").set_checked(false);
+            }
+            engine.paint_frame(
+                &tree,
+                &ui.store,
+                WINDOW,
+                &mut FakeText::new(),
+                FrameInfo {
+                    delta_time: 0.016,
+                    scale_factor: 1.0,
+                    theme: Theme::default(),
+                },
+            );
+            frame_with(&mut engine, &ui.store, &tree);
+            assert_eq!(ui.expect::<CheckboxState>("box").checked(), !overrides);
+        }
+    }
+
+    #[test]
+    fn a_toggle_counts_when_the_checkbox_is_disabled_on_its_click_frame() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        engine.mouse.move_to(Point { x: 10.0, y: 10.0 });
+        let enabled = Checkbox::new().id("box");
+        frame_with(&mut engine, &store, &enabled);
+        engine.mouse.set_left(true, Instant::now());
+        frame_with(&mut engine, &store, &enabled);
+        engine.mouse.set_left(false, Instant::now());
+        frame_with(
+            &mut engine,
+            &store,
+            &Checkbox::new().id("box").disabled(true),
+        );
+        assert_eq!(checkbox_state(&store, Id::new("box")), Some(true));
+    }
+
+    #[test]
+    fn leaving_the_window_ends_hover_and_a_release_out_there_is_not_a_click() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let tree = Checkbox::new().id("box");
+        engine.mouse.move_to(Point { x: 10.0, y: 10.0 });
+        frame_with(&mut engine, &store, &tree);
+        engine.mouse.set_left(true, Instant::now());
+        frame_with(&mut engine, &store, &tree);
+        assert!(interaction_of(&store, "box").hovered());
+
+        engine.mouse.leave();
+        frame_with(&mut engine, &store, &tree);
+        assert!(!interaction_of(&store, "box").hovered());
+        engine.mouse.set_left(false, Instant::now());
+        frame_with(&mut engine, &store, &tree);
+        assert!(!interaction_of(&store, "box").clicked());
+
+        engine.mouse.move_to(Point { x: 11.0, y: 10.0 });
+        frame_with(&mut engine, &store, &tree);
+        assert!(interaction_of(&store, "box").hovered());
+    }
+
+    #[test]
+    fn the_app_sees_focus_and_keys_of_the_current_frame() {
+        let mut ui = Ui::default();
+        let mut engine = Engine::default();
+        let tree = Checkbox::new().id("box");
+        frame_with(&mut engine, &ui.store, &tree);
+        press_key(&mut engine, NamedKey::Tab, KeyCode::Tab, false);
+        engine.begin_frame(ui.store.get_mut());
+        ui.input = engine.input_snapshot();
+        assert!(ui.is_focused("box"));
+        assert!(ui.key_pressed(Key::Tab) && ui.key_down(Key::Tab));
+
+        frame_with(&mut engine, &ui.store, &tree);
+        engine.begin_frame(ui.store.get_mut());
+        ui.input = engine.input_snapshot();
+        assert!(!ui.key_pressed(Key::Tab) && ui.key_down(Key::Tab));
+    }
+
+    #[cfg(feature = "accessibility")]
+    fn request(action: accesskit::Action, id: Id) -> accesskit::ActionRequest {
+        accesskit::ActionRequest {
+            action,
+            target_tree: accesskit::TreeId::ROOT,
+            target_node: accesskit::NodeId(id.to_hash()),
+            data: None,
+        }
+    }
+
+    #[cfg(feature = "accessibility")]
+    #[test]
+    fn the_accessibility_tree_reports_every_widget() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        engine.accessibility.set_active(true);
+        let tree = Column::new()
+            .align(Align::Start)
+            .child(Button::new("Save").id("save"))
+            .child(Checkbox::new().id("on").default_checked(true))
+            .child(Checkbox::new().id("off").disabled(true))
+            .child(Checkbox::new().id("hidden").visible(false));
+        engine.request_focus(vec![FocusRequest::Focus(Id::new("on"))]);
+        frame_with(&mut engine, &store, &tree);
+
+        let update = engine.accessibility.tree("window", 2.0);
+        let node_id = |id: Id| accesskit::NodeId(id.to_hash());
+        let node = |id: Id| {
+            let id = node_id(id);
+            update
+                .nodes
+                .iter()
+                .find(|(other, _)| *other == id)
+                .map(|(_, node)| node)
+        };
+        let save = node(Id::new("save")).unwrap();
+        assert_eq!(save.role(), accesskit::Role::Button);
+        let text = Id::new("save").child(0);
+        assert_eq!(save.children(), &[node_id(text)]);
+        assert_eq!(node(text).unwrap().value(), Some("Save"));
+
+        let on = node(Id::new("on")).unwrap();
+        assert_eq!(on.role(), accesskit::Role::CheckBox);
+        assert_eq!(on.toggled(), Some(accesskit::Toggled::True));
+        let bounds = on.bounds().unwrap();
+        let size = f64::from(Theme::default().metrics.checkbox_size);
+        assert_eq!(bounds.x1 - bounds.x0, size * 2.0);
+        assert!(!on.is_disabled());
+
+        let off = node(Id::new("off")).unwrap();
+        assert_eq!(off.toggled(), Some(accesskit::Toggled::False));
+        assert!(off.is_disabled());
+        assert!(!off.supports_action(accesskit::Action::Click));
+        assert!(node(Id::new("hidden")).is_none());
+        assert_eq!(update.focus, node_id(Id::new("on")));
+    }
+
+    #[cfg(feature = "accessibility")]
+    #[test]
+    fn two_widgets_with_one_id_give_one_accessibility_node() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        engine.accessibility.set_active(true);
+        let tree = Column::new()
+            .child(Checkbox::new().id("same"))
+            .child(Checkbox::new().id("same"));
+        frame_with(&mut engine, &store, &tree);
+        let update = engine.accessibility.tree("window", 1.0);
+        let same = accesskit::NodeId(Id::new("same").to_hash());
+        assert_eq!(update.nodes.iter().filter(|(id, _)| *id == same).count(), 1);
+    }
+
+    #[cfg(feature = "accessibility")]
+    #[test]
+    fn screen_reader_actions_focus_and_click_once_and_skip_disabled_widgets() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        engine.accessibility.set_active(true);
+        let tree = three_boxes(
+            Checkbox::new(),
+            Checkbox::new(),
+            Checkbox::new().disabled(true),
+        );
+        frame_with(&mut engine, &store, &tree);
+        for (action, name) in [
+            (accesskit::Action::Focus, "a"),
+            (accesskit::Action::Click, "b"),
+            (accesskit::Action::Click, "c"),
+        ] {
+            engine
+                .accessibility
+                .receive(&request(action, Id::new(name)));
+        }
+        for _ in 0..3 {
+            frame_with(&mut engine, &store, &tree);
+        }
+        assert_eq!(focused(&engine), Some(Id::new("a")));
+        assert!(focus_ring(&engine).is_some());
+        assert_eq!(checkbox_state(&store, Id::new("b")), Some(true));
+        assert_eq!(checkbox_state(&store, Id::new("c")), Some(false));
+        assert!(!interaction_of(&store, "b").clicked());
     }
 }
