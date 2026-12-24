@@ -1,6 +1,8 @@
 mod focus;
 mod hit_map;
 mod interaction;
+#[cfg_attr(not(test), expect(dead_code, reason = "text inputs not written yet"))]
+mod key_bindings;
 mod keyboard;
 mod mouse;
 

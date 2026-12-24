@@ -62,10 +62,10 @@ pub enum Key {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Modifiers {
-    shift: bool,
-    control: bool,
-    alt: bool,
-    super_key: bool,
+    pub(super) shift: bool,
+    pub(super) control: bool,
+    pub(super) alt: bool,
+    pub(super) super_key: bool,
 }
 
 impl Modifiers {
