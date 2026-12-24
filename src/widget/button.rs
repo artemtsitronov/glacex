@@ -100,6 +100,7 @@ impl Widget for Button {
             .merge_onto(ButtonStyle::from_theme(theme));
         let interaction = context.interaction(rect);
         let disabled = context.is_disabled();
+        let focused = context.is_focused();
         let delta_time = context.delta_time();
         let scale_factor = context.scale_factor();
 
@@ -121,6 +122,7 @@ impl Widget for Button {
         let weights = StateWeights::IDLE
             .hovered(hover_weight)
             .pressed(press_weight)
+            .focused(StateWeights::when(focused))
             .disabled(StateWeights::when(disabled));
         let offset = style.offset.resolve(weights);
         let offset = Point {
@@ -135,6 +137,10 @@ impl Widget for Button {
 
         let body = rect.translate(offset);
         let radius = [theme.metrics.radius_sm; 4];
+        context.outline_focus(
+            body.inflate(border.width),
+            radius.map(|radius| radius + border.width),
+        );
 
         if let Some(shadow) = shadow {
             let path =

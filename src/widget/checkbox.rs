@@ -7,6 +7,7 @@ use crate::geometry::{
 };
 use crate::id::Id;
 use crate::layout::LayoutProps;
+use crate::store::Store;
 use crate::style::{Border, Fill, ShadowStyle, StateWeights, Stateful};
 use crate::{Color, Theme};
 
@@ -158,6 +159,12 @@ impl Checkbox {
     }
 }
 
+fn toggle(store: &mut Store, id: Id) {
+    if let Some(state) = store.get::<CheckboxState>(id) {
+        state.set_checked(!state.checked());
+    }
+}
+
 impl Default for Checkbox {
     fn default() -> Self {
         Checkbox::new()
@@ -182,20 +189,18 @@ impl Widget for Checkbox {
             .merge_onto(CheckboxStyle::from_theme(theme));
         let interaction = context.interaction(rect);
         let disabled = context.is_disabled();
+        let focused = context.is_focused();
         let delta_time = context.delta_time();
         let scale_factor = context.scale_factor();
 
         let default_checked = self.default_checked;
-        let checked = {
-            let state = context.state_or_init(|| CheckboxState {
+        let checked = context
+            .state_or_init(|| CheckboxState {
                 checked: default_checked,
                 changed: Changed::default(),
-            });
-            if interaction.clicked() {
-                state.set_checked(!state.checked());
-            }
-            state.checked()
-        };
+            })
+            .checked();
+        context.on_click(toggle);
 
         let animation = context.state_or_init(|| CheckboxAnim {
             hover: Fade::default(),
@@ -214,6 +219,7 @@ impl Widget for Checkbox {
         let weights = StateWeights::IDLE
             .hovered(hover_weight)
             .selected(check_weight)
+            .focused(StateWeights::when(focused))
             .disabled(StateWeights::when(disabled));
         let offset = style.offset.resolve(weights);
         let offset = Point {
@@ -232,6 +238,10 @@ impl Widget for Checkbox {
 
         let body = rect.translate(offset);
         let radius = [theme.metrics.radius_sm; 4];
+        context.outline_focus(
+            body.inflate(border.width),
+            radius.map(|radius| radius + border.width),
+        );
 
         if let Some(shadow) = shadow {
             let path =
