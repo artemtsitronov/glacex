@@ -170,6 +170,8 @@ impl<A: App> ApplicationHandler for Runner<A> {
             WindowEvent::CloseRequested => {
                 if self.app.on_close(&mut self.ui) {
                     event_loop.exit();
+                } else {
+                    window.request_redraw();
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
