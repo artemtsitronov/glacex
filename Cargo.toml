@@ -2,7 +2,7 @@
 name = "glacex"
 version = "0.2.4"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.89"
 description = "GPU-rendered, immediate-mode with SDF rendering GUI library."
 license = "MIT"
 repository = "https://github.com/artemtsitronov/glacex"
