@@ -12,6 +12,7 @@ use crate::input::Mouse;
 use crate::input::Pointer;
 use crate::input::{Focus, FocusRequest, InputSnapshot, Keyboard};
 use crate::store::Store;
+use crate::style::CursorIcon;
 use crate::text::TextMeasurer;
 use crate::widget::{ClickAction, FrameInfo, LayoutContext, PaintContext, Widget, root_rect};
 
@@ -37,10 +38,13 @@ pub(crate) struct Engine {
     focus: Focus,
     focus_requests: Vec<FocusRequest>,
     click_actions: Vec<(Id, ClickAction)>,
+    cursor_icon: CursorIcon,
     #[cfg(feature = "accessibility")]
     accessibility: crate::accessibility::Accessibility,
     #[cfg(debug_assertions)]
     warned_focus_ids: HashSet<Id>,
+    #[cfg(debug_assertions)]
+    warned_cursor_ids: HashSet<Id>,
     #[cfg(debug_assertions)]
     warned_ids: HashSet<Id>,
     #[cfg(all(test, debug_assertions))]
@@ -99,6 +103,9 @@ impl Engine {
         let disabled_ids = std::mem::take(&mut paint_context.disabled_ids);
         let focus_frame = std::mem::take(&mut paint_context.focus_frame);
         self.click_actions = std::mem::take(&mut paint_context.click_actions);
+        let cursor_icons = std::mem::take(&mut paint_context.cursor_icons);
+        #[cfg(debug_assertions)]
+        let unreachable_cursors = std::mem::take(&mut paint_context.unreachable_cursors);
         #[cfg(feature = "accessibility")]
         let nodes = paint_context.accessibility.take();
         #[cfg(debug_assertions)]
@@ -109,6 +116,18 @@ impl Engine {
         store.retain_ids(|id| live.contains(&id));
 
         self.hit_map = next_hit_map;
+        self.cursor_icon = self
+            .pointer
+            .cursor_target(&self.hit_map, &self.mouse)
+            .innermost_first()
+            .find_map(|target| {
+                cursor_icons
+                    .iter()
+                    .rev()
+                    .find(|(id, _)| *id == target)
+                    .map(|(_, icon)| *icon)
+            })
+            .unwrap_or_default();
         self.hidden_ids = hidden_ids;
         self.pointer
             .set_disabled(disabled_ids.into_iter().collect());
@@ -133,6 +152,17 @@ impl Engine {
         for duplicate in duplicates {
             if self.warned_ids.insert(duplicate.id) {
                 let warning = duplicate.warning();
+                eprintln!("{warning}");
+                #[cfg(test)]
+                self.warnings.push(warning);
+            }
+        }
+        #[cfg(debug_assertions)]
+        for (id, path) in unreachable_cursors {
+            if self.warned_cursor_ids.insert(id) {
+                let warning = format!(
+                    "glacex: set_cursor_icon was ignored for the widget at {path}: it has no id and registered no interaction this frame, so the pointer can't find it. Call context.interaction(rect) or give it an id."
+                );
                 eprintln!("{warning}");
                 #[cfg(test)]
                 self.warnings.push(warning);
@@ -198,6 +228,10 @@ impl Engine {
         }
     }
 
+    pub(crate) fn cursor_icon(&self) -> CursorIcon {
+        self.cursor_icon
+    }
+
     pub(crate) fn input_snapshot(&self) -> InputSnapshot {
         InputSnapshot {
             focused: self.focus.focused(),
@@ -253,7 +287,7 @@ mod tests {
     use crate::geometry::PathShape;
     use crate::input::{Key, Modifiers};
     use crate::layout::{Align, Justify};
-    use crate::widget::Label;
+    use crate::widget::{Label, Row};
     use winit::keyboard::{Key as WindowKey, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 
     type Seen = Rc<RefCell<Vec<Interaction>>>;
@@ -1421,6 +1455,150 @@ mod tests {
         engine.begin_frame(ui.store.get_mut());
         ui.input = engine.input_snapshot();
         assert!(!ui.key_pressed(Key::Tab) && ui.key_down(Key::Tab));
+    }
+
+    #[derive(Default)]
+    struct CursorProbe {
+        id: Option<Id>,
+        icon: Option<CursorIcon>,
+        interactive: bool,
+        disabled: bool,
+        children: Vec<Box<dyn Widget>>,
+    }
+
+    impl Widget for CursorProbe {
+        fn measure(&self, _context: &mut LayoutContext, _constraints: Constraints) -> Size {
+            Size {
+                width: 20.0,
+                height: 20.0,
+            }
+        }
+
+        fn paint(&self, context: &mut PaintContext<'_>, rect: Rect) {
+            if let Some(icon) = self.icon {
+                context.set_cursor_icon(icon);
+            }
+            if self.interactive {
+                context.interaction(rect);
+            }
+        }
+
+        fn children(&self) -> &[Box<dyn Widget>] {
+            &self.children
+        }
+
+        fn arrange(&self, _context: &mut LayoutContext, rect: Rect) -> Vec<Rect> {
+            vec![rect; self.children.len()]
+        }
+    }
+
+    impl Capabilities for CursorProbe {
+        fn explicit_id(&self) -> Option<Id> {
+            self.id
+        }
+
+        fn is_disabled(&self) -> bool {
+            self.disabled
+        }
+    }
+
+    fn cursor_probe(icon: impl Into<Option<CursorIcon>>) -> CursorProbe {
+        CursorProbe {
+            icon: icon.into(),
+            interactive: true,
+            ..CursorProbe::default()
+        }
+    }
+
+    fn cursor_row(first: CursorProbe, second: CursorProbe) -> Row {
+        Row::new()
+            .gap(0)
+            .justify(Justify::Start)
+            .align(Align::Start)
+            .child(first)
+            .child(second)
+    }
+
+    #[test]
+    fn the_topmost_widget_decides_the_cursor_and_a_passive_one_defers_to_its_owner() {
+        let passive = |icon| CursorProbe {
+            id: Some(Id::new("inner")),
+            icon,
+            ..CursorProbe::default()
+        };
+        let cases = [
+            (cursor_probe(CursorIcon::Text), CursorIcon::Text),
+            (cursor_probe(None), CursorIcon::Default),
+            (passive(Some(CursorIcon::Text)), CursorIcon::Text),
+            (passive(None), CursorIcon::Pointer),
+        ];
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        engine.mouse.move_to(Point { x: 10.0, y: 10.0 });
+        for (inner, expected) in cases {
+            let mut outer = cursor_probe(CursorIcon::Pointer);
+            outer.children.push(Box::new(inner));
+            frame_with(&mut engine, &store, &cursor_row(outer, cursor_probe(None)));
+            assert_eq!(engine.cursor_icon(), expected);
+        }
+    }
+
+    #[test]
+    fn a_dragged_widget_keeps_its_cursor_until_the_release() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let tree = cursor_row(
+            cursor_probe(CursorIcon::Grabbing),
+            cursor_probe(CursorIcon::Text),
+        );
+        engine.mouse.move_to(Point { x: 10.0, y: 10.0 });
+        frame_with(&mut engine, &store, &tree);
+        engine.mouse.set_left(true, Instant::now());
+        frame_with(&mut engine, &store, &tree);
+
+        engine.mouse.move_to(Point { x: 30.0, y: 10.0 });
+        frame_with(&mut engine, &store, &tree);
+        assert_eq!(engine.cursor_icon(), CursorIcon::Grabbing);
+        engine.mouse.leave();
+        frame_with(&mut engine, &store, &tree);
+        assert_eq!(engine.cursor_icon(), CursorIcon::Grabbing);
+
+        engine.mouse.set_left(false, Instant::now());
+        frame_with(&mut engine, &store, &tree);
+        assert_eq!(engine.cursor_icon(), CursorIcon::Default);
+        engine.mouse.move_to(Point { x: 30.0, y: 10.0 });
+        frame_with(&mut engine, &store, &tree);
+        assert_eq!(engine.cursor_icon(), CursorIcon::Text);
+    }
+
+    #[test]
+    fn a_disabled_widget_shows_only_the_not_allowed_cursor() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        engine.mouse.move_to(Point { x: 10.0, y: 10.0 });
+        for (asked, shown) in [
+            (CursorIcon::Pointer, CursorIcon::Default),
+            (CursorIcon::NotAllowed, CursorIcon::NotAllowed),
+        ] {
+            let mut probe = cursor_probe(asked);
+            probe.disabled = true;
+            frame_with(&mut engine, &store, &cursor_row(probe, cursor_probe(None)));
+            assert_eq!(engine.cursor_icon(), shown);
+        }
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn a_cursor_the_pointer_can_never_find_warns_once_with_its_place() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let mut unreachable = cursor_probe(CursorIcon::Text);
+        unreachable.interactive = false;
+        let tree = cursor_row(cursor_probe(CursorIcon::Text), unreachable);
+        frame_with(&mut engine, &store, &tree);
+        frame_with(&mut engine, &store, &tree);
+        assert_eq!(engine.warnings.len(), 1);
+        assert!(engine.warnings[0].contains("the widget at root › child 1:"));
     }
 
     #[cfg(feature = "accessibility")]

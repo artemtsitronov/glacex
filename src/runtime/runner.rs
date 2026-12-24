@@ -14,6 +14,7 @@ use crate::error::Error;
 use crate::geometry::{Point, Size};
 use crate::input::Modifiers;
 use crate::render::Painter;
+use crate::style::CursorIcon;
 use crate::widget::FrameInfo;
 use crate::{App, Ui};
 
@@ -27,6 +28,7 @@ struct Runner<A: App> {
     last_frame: Instant,
     continuing: bool,
     painter: Option<Painter>,
+    cursor_icon: CursorIcon,
     #[cfg(feature = "accessibility")]
     screen_reader: Option<crate::accessibility::ScreenReader>,
     error: Option<Error>,
@@ -51,6 +53,7 @@ pub(crate) fn run_app<A: App>(app: A) -> Result<(), Error> {
         last_frame: Instant::now(),
         continuing: false,
         painter: None,
+        cursor_icon: CursorIcon::default(),
         #[cfg(feature = "accessibility")]
         screen_reader: None,
         error: None,
@@ -311,6 +314,11 @@ impl<A: App> ApplicationHandler for Runner<A> {
                 self.continuing = wants_frame;
                 painter.draw(self.engine.draw_queue());
                 painter.present();
+                let cursor_icon = self.engine.cursor_icon();
+                if cursor_icon != self.cursor_icon {
+                    self.cursor_icon = cursor_icon;
+                    window.set_cursor(cursor_icon.to_window());
+                }
                 let requests = std::mem::take(&mut self.ui.output);
                 if let Some(title) = requests.title
                     && window.title() != title

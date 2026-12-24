@@ -25,7 +25,7 @@ use crate::input::HitMap;
 use crate::input::Mouse;
 use crate::input::{Activation, Focus, FocusFrame, HitEntry, Interaction, Pointer};
 use crate::store::Store;
-use crate::style::{Border, Fill};
+use crate::style::{Border, CursorIcon, Fill};
 use crate::text::{TextMeasurer, TextStyle};
 use crate::{Point, Theme};
 
@@ -108,6 +108,11 @@ pub struct PaintContext<'a> {
     pub(crate) click_actions: Vec<(Id, ClickAction)>,
     ancestors: Ancestors,
     is_interactive: bool,
+    is_hit_testable: bool,
+    cursor_icon: Option<CursorIcon>,
+    pub(crate) cursor_icons: Vec<(Id, CursorIcon)>,
+    #[cfg(debug_assertions)]
+    pub(crate) unreachable_cursors: Vec<(Id, String)>,
     focus_outline: Option<FocusOutline>,
     focus_ring: Option<FocusOutline>,
     #[cfg(feature = "accessibility")]
@@ -147,6 +152,11 @@ impl<'a> PaintContext<'a> {
             click_actions: Vec::new(),
             ancestors: Ancestors::default(),
             is_interactive: false,
+            is_hit_testable: false,
+            cursor_icon: None,
+            cursor_icons: Vec::new(),
+            #[cfg(debug_assertions)]
+            unreachable_cursors: Vec::new(),
             focus_outline: None,
             focus_ring: None,
             #[cfg(feature = "accessibility")]
@@ -179,6 +189,8 @@ impl<'a> PaintContext<'a> {
     pub(crate) fn begin_widget(&mut self, id: Id) {
         self.id = id;
         self.is_interactive = false;
+        self.is_hit_testable = false;
+        self.cursor_icon = None;
         self.focus_outline = None;
     }
 
@@ -202,6 +214,7 @@ impl<'a> PaintContext<'a> {
         if self.is_interactive {
             self.ancestors.pointer_owner = Some(self.id);
         }
+        self.finish_cursor_icon();
         let outline = self.focus_outline.take().unwrap_or(FocusOutline {
             rect,
             corner_radius: [self.theme().metrics.radius_sm; 4],
@@ -215,6 +228,19 @@ impl<'a> PaintContext<'a> {
                 rect,
                 corner_radius: outline.corner_radius.map(|radius| radius + gap),
             });
+        }
+    }
+
+    fn finish_cursor_icon(&mut self) {
+        let Some(icon) = self.cursor_icon.take() else {
+            return;
+        };
+        if !self.is_hit_testable {
+            #[cfg(debug_assertions)]
+            self.unreachable_cursors
+                .push((self.id, self.explicit_ids.path()));
+        } else if !self.disabled || icon == CursorIcon::NotAllowed {
+            self.cursor_icons.push((self.id, icon));
         }
     }
 
@@ -302,6 +328,7 @@ impl<'a> PaintContext<'a> {
     }
 
     fn add_hit(&mut self, rect: Rect, interactive: bool) {
+        self.is_hit_testable = true;
         let visible = match self.clip {
             Some(clip) => clip.intersect(rect),
             None => Some(rect),
@@ -337,6 +364,10 @@ impl<'a> PaintContext<'a> {
         } else {
             interaction
         }
+    }
+
+    pub fn set_cursor_icon(&mut self, icon: CursorIcon) {
+        self.cursor_icon = Some(icon);
     }
 
     pub fn delta_time(&self) -> f32 {

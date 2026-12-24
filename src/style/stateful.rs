@@ -2,9 +2,8 @@ use super::border::Border;
 use super::fill::Fill;
 use super::shadow::ShadowStyle;
 use crate::geometry::Point;
-use crate::style::Color;
+use crate::style::{Color, CursorIcon};
 use crate::text::TextStyle;
-use winit::window::CursorIcon;
 
 pub trait Blend: Clone {
     fn blend(&self, other: &Self, amount: f32) -> Self;

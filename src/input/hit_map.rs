@@ -17,6 +17,10 @@ impl Target {
         self.interactive.is_some() || self.passive.is_some()
     }
 
+    pub(crate) fn innermost_first(&self) -> impl Iterator<Item = Id> {
+        self.passive.into_iter().chain(self.interactive)
+    }
+
     pub(crate) fn common(&self, other: Target) -> Target {
         Target {
             interactive: self

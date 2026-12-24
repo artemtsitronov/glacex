@@ -98,6 +98,16 @@ impl Pointer {
         hits.target(position).without(&self.disabled)
     }
 
+    pub(crate) fn cursor_target(&self, hits: &HitMap, mouse: &Mouse) -> Target {
+        if self.dragging {
+            self.active
+        } else if self.outside {
+            Target::default()
+        } else {
+            hits.target(mouse.position())
+        }
+    }
+
     pub(crate) fn scroll_delta(&self, id: Id) -> Point {
         if self.scroll_target == Some(id) {
             self.wheel

@@ -32,7 +32,8 @@ pub use id::{Id, IntoId};
 pub use input::{Interaction, Key, Modifiers};
 pub use layout::{Align, Edges, IntoEdges, IntoPixels, Justify, Length};
 pub use style::{
-    Border, Color, Fill, Gradient, GradientKind, GradientStop, ImageHandle, ShadowStyle, Stateful,
+    Border, Color, CursorIcon, Fill, Gradient, GradientKind, GradientStop, ImageHandle,
+    ShadowStyle, Stateful,
 };
 pub use text::{FontFamily, FontWeight, TextStyle};
 pub use theme::{Metrics, Theme, Typography};

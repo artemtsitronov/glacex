@@ -53,11 +53,15 @@ impl ExplicitIds {
         }
     }
 
-    fn place(&self, rect: Option<Rect>) -> String {
-        let path = std::iter::once("root".to_string())
+    pub(crate) fn path(&self) -> String {
+        std::iter::once("root".to_string())
             .chain(self.path.iter().map(|index| format!("child {index}")))
             .collect::<Vec<_>>()
-            .join(" › ");
+            .join(" › ")
+    }
+
+    fn place(&self, rect: Option<Rect>) -> String {
+        let path = self.path();
         match rect {
             Some(rect) => format!(
                 "the one at {path} ({}×{} at {}, {})",
