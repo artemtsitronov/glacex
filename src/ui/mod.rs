@@ -1,5 +1,7 @@
 mod app;
+mod focus;
 mod frame;
+mod input;
 mod output;
 mod store;
 mod window;
@@ -9,6 +11,7 @@ pub(crate) use output::*;
 
 use super::store::Store;
 use crate::id::Id;
+use crate::input::{FocusRequest, InputSnapshot};
 use crate::theme::Theme;
 use std::any::TypeId;
 use std::cell::RefCell;
@@ -18,6 +21,8 @@ use std::collections::HashSet;
 pub struct Ui {
     pub(crate) output: Output,
     pub(crate) store: RefCell<Store>,
+    pub(crate) input: InputSnapshot,
+    pub(crate) focus_requests: Vec<FocusRequest>,
     theme: Theme,
     dummies: Store,
     reported_misses: HashSet<(Id, TypeId)>,

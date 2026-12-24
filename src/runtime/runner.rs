@@ -12,6 +12,7 @@ use super::engine::Engine;
 use crate::advanced::take_pending_change;
 use crate::error::Error;
 use crate::geometry::{Point, Size};
+use crate::input::Modifiers;
 use crate::render::Painter;
 use crate::widget::FrameInfo;
 use crate::{App, Ui};
@@ -105,6 +106,8 @@ impl<A: App> ApplicationHandler for Runner<A> {
             }
         };
         painter.set_background(self.ui.theme().bg_canvas);
+        self.engine
+            .request_focus(std::mem::take(&mut self.ui.focus_requests));
         {
             let root = self.app.view(&self.ui);
             let scale_factor = window.scale_factor() as f32;
@@ -157,6 +160,37 @@ impl<A: App> ApplicationHandler for Runner<A> {
                     x: logical.x,
                     y: logical.y,
                 });
+                window.request_redraw();
+            }
+            WindowEvent::CursorLeft { .. } => {
+                self.engine.mouse_mut().leave();
+                window.request_redraw();
+            }
+            WindowEvent::Focused(false) => {
+                self.engine.cancel_input();
+                window.request_redraw();
+            }
+            WindowEvent::ModifiersChanged(modifiers) => {
+                self.engine
+                    .keyboard_mut()
+                    .set_modifiers(Modifiers::from_window(modifiers.state()));
+                window.request_redraw();
+            }
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic: false,
+                ..
+            } => {
+                let keyboard = self.engine.keyboard_mut();
+                match event.state {
+                    ElementState::Pressed => keyboard.press(
+                        event.physical_key,
+                        &event.logical_key,
+                        event.text.as_deref(),
+                        event.repeat,
+                    ),
+                    ElementState::Released => keyboard.release(event.physical_key),
+                }
                 window.request_redraw();
             }
             WindowEvent::MouseInput { state, button, .. } => {
@@ -225,7 +259,10 @@ impl<A: App> ApplicationHandler for Runner<A> {
 
                 painter.begin_frame();
                 self.engine.begin_frame(self.ui.store.get_mut());
+                self.ui.input = self.engine.input_snapshot();
                 self.app.update(&mut self.ui);
+                self.engine
+                    .request_focus(std::mem::take(&mut self.ui.focus_requests));
                 let widget_changed = take_pending_change();
                 painter.set_background(self.ui.theme().bg_canvas);
                 let request = {
