@@ -1,6 +1,10 @@
+#[cfg(feature = "accessibility")]
+use super::AccessibilityContext;
 use super::placement::{constraints_inside, measure_child, rect_in_slot, size_around};
 use super::{LayoutContext, PaintContext, Widget};
 use crate::Theme;
+#[cfg(feature = "accessibility")]
+use crate::accessibility::Role;
 use crate::advanced::{LayoutProps, Style, StyleMask, Widget as WidgetDerive};
 use crate::animation::{Fade, Motion};
 use crate::draw_queue::ShapeElement;
@@ -171,6 +175,11 @@ impl Widget for Button {
 
     fn children(&self) -> &[Box<dyn Widget>] {
         &self.children
+    }
+
+    #[cfg(feature = "accessibility")]
+    fn accessibility(&self, context: &mut AccessibilityContext) {
+        context.set_role(Role::Button);
     }
 }
 

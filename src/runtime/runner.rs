@@ -27,6 +27,8 @@ struct Runner<A: App> {
     last_frame: Instant,
     continuing: bool,
     painter: Option<Painter>,
+    #[cfg(feature = "accessibility")]
+    screen_reader: Option<crate::accessibility::ScreenReader>,
     error: Option<Error>,
 }
 
@@ -49,6 +51,8 @@ pub(crate) fn run_app<A: App>(app: A) -> Result<(), Error> {
         last_frame: Instant::now(),
         continuing: false,
         painter: None,
+        #[cfg(feature = "accessibility")]
+        screen_reader: None,
         error: None,
     };
     let result = event_loop.run_app(&mut runner);
@@ -90,6 +94,9 @@ impl<A: App> ApplicationHandler for Runner<A> {
             attributes = attributes.with_inner_size(LogicalSize::new(width, height));
         }
 
+        #[cfg(feature = "accessibility")]
+        let attributes = attributes.with_visible(false);
+
         let window = match event_loop.create_window(attributes) {
             Ok(window) => Arc::new(window),
             Err(error) => {
@@ -97,6 +104,12 @@ impl<A: App> ApplicationHandler for Runner<A> {
                 return;
             }
         };
+
+        #[cfg(feature = "accessibility")]
+        {
+            self.screen_reader = Some(crate::accessibility::ScreenReader::new(event_loop, &window));
+            window.set_visible(true);
+        }
 
         let mut painter = match pollster::block_on(Painter::new(window.clone())) {
             Ok(painter) => painter,
@@ -147,6 +160,11 @@ impl<A: App> ApplicationHandler for Runner<A> {
         let Some(window) = self.window.clone() else {
             return;
         };
+
+        #[cfg(feature = "accessibility")]
+        if let Some(screen_reader) = &mut self.screen_reader {
+            screen_reader.process_event(&window, &event);
+        }
 
         match event {
             WindowEvent::CloseRequested => {
@@ -258,6 +276,10 @@ impl<A: App> ApplicationHandler for Runner<A> {
                 self.last_frame = now;
 
                 painter.begin_frame();
+                #[cfg(feature = "accessibility")]
+                if let Some(screen_reader) = &mut self.screen_reader {
+                    screen_reader.begin_frame(self.engine.accessibility_mut());
+                }
                 self.engine.begin_frame(self.ui.store.get_mut());
                 self.ui.input = self.engine.input_snapshot();
                 self.app.update(&mut self.ui);
@@ -279,6 +301,10 @@ impl<A: App> ApplicationHandler for Runner<A> {
                         },
                     )
                 };
+                #[cfg(feature = "accessibility")]
+                if let Some(screen_reader) = &mut self.screen_reader {
+                    screen_reader.end_frame(self.engine.accessibility_mut(), &window);
+                }
                 let wants_frame = request.wants_frame || widget_changed;
                 self.continuing = wants_frame;
                 painter.draw(self.engine.draw_queue());

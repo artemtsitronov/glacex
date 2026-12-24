@@ -55,7 +55,7 @@ impl Id {
         }
     }
 
-    fn from_hash(hash: u64) -> Id {
+    pub(crate) fn from_hash(hash: u64) -> Id {
         Id {
             hash,
             #[cfg(debug_assertions)]
@@ -86,6 +86,11 @@ impl Id {
     #[cfg(not(debug_assertions))]
     pub(crate) fn name(&self) -> Option<&'static str> {
         None
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub(crate) fn to_hash(self) -> u64 {
+        self.hash
     }
 
     /// Id of the `index`th child of this widget (positional ids).

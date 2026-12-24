@@ -2,6 +2,8 @@
 
 extern crate self as glacex;
 
+#[cfg(feature = "accessibility")]
+mod accessibility;
 pub mod advanced;
 mod animation;
 mod draw_queue;

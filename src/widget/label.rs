@@ -1,3 +1,5 @@
+#[cfg(feature = "accessibility")]
+use super::AccessibilityContext;
 use super::{LayoutContext, PaintContext, Widget};
 use crate::Theme;
 use crate::advanced::{Capabilities, LayoutProps, Widget as WidgetDerive};
@@ -37,6 +39,11 @@ impl Widget for Label {
     fn paint(&self, context: &mut PaintContext<'_>, rect: Rect) {
         paint_line(context, &self.text, self.style, rect);
     }
+
+    #[cfg(feature = "accessibility")]
+    fn accessibility(&self, context: &mut AccessibilityContext) {
+        context.set_label(&self.text);
+    }
 }
 
 impl Capabilities for &'static str {}
@@ -49,6 +56,11 @@ impl Widget for &'static str {
     fn paint(&self, context: &mut PaintContext<'_>, rect: Rect) {
         paint_line(context, self, None, rect);
     }
+
+    #[cfg(feature = "accessibility")]
+    fn accessibility(&self, context: &mut AccessibilityContext) {
+        context.set_label(self);
+    }
 }
 
 impl Capabilities for String {}
@@ -60,6 +72,11 @@ impl Widget for String {
 
     fn paint(&self, context: &mut PaintContext<'_>, rect: Rect) {
         paint_line(context, self, None, rect);
+    }
+
+    #[cfg(feature = "accessibility")]
+    fn accessibility(&self, context: &mut AccessibilityContext) {
+        context.set_label(self);
     }
 }
 

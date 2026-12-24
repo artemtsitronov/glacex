@@ -1,4 +1,8 @@
+#[cfg(feature = "accessibility")]
+use super::AccessibilityContext;
 use super::{LayoutContext, PaintContext, Widget};
+#[cfg(feature = "accessibility")]
+use crate::accessibility::Role;
 use crate::advanced::{Changed, State, Style, StyleMask, Widget as WidgetDerive};
 use crate::animation::{Fade, Motion};
 use crate::draw_queue::ShapeElement;
@@ -266,5 +270,14 @@ impl Widget for Checkbox {
             checkmark_color,
             body.size.width,
         );
+    }
+
+    #[cfg(feature = "accessibility")]
+    fn accessibility(&self, context: &mut AccessibilityContext) {
+        context.set_role(Role::CheckBox);
+        let checked = context
+            .state::<CheckboxState>()
+            .is_some_and(|state| state.checked());
+        context.set_checked(checked);
     }
 }
