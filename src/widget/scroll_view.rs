@@ -14,8 +14,10 @@ use crate::geometry::{
 use crate::id::Id;
 use crate::input::ScrollRoom;
 use crate::layout::{Edges, LayoutProps, Length};
-use crate::scrolling::{ScrollAnim, ScrollAxisState, compute_geometry};
+use crate::scrolling::{ScrollAnim, ScrollAxisState, compute_geometry, handle_drag};
 use crate::style::{Color, Fill, StateWeights, Stateful};
+
+const PAGE: f32 = 0.9;
 
 #[derive(State, Debug, Clone, Default)]
 pub struct ScrollViewState {
@@ -176,7 +178,8 @@ impl ScrollView {
         let content = viewport + limit;
         let track_start = axis.along(rect.origin) + inset;
         let track_length = (viewport - inset * 2.0 - scroll.end_gap).max(0.0);
-        let hovered = context.is_scroll_hovered(axis);
+        let input = context.scrollbar_input(axis);
+        let pointer = axis.along(input.pointer);
         let delta_time = context.delta_time();
 
         let scrollers = context.state_or_init(|| Scrollers {
@@ -191,8 +194,29 @@ impl ScrollView {
         position.scroll_to(scroll.start, limit);
         position.scroll_to(position.offset() - scroll.wheel, limit);
 
+        let geometry = compute_geometry(viewport, content, track_length, position.offset());
+        let thumb_start = track_start + geometry.thumb_position_along_track;
+        let thumb = thumb_start..thumb_start + geometry.thumb_size;
+        let pressed_at = input.pressed_at.map(|point| axis.along(point));
+        handle_drag(
+            position,
+            &geometry,
+            track_start,
+            pointer,
+            pressed_at.is_some(),
+            input.pressed,
+            pressed_at.is_some_and(|press| thumb.contains(&press)),
+        );
+        if let Some(press) = pressed_at
+            && !thumb.contains(&press)
+        {
+            let page = (viewport * PAGE).copysign(press - thumb_start);
+            position.scroll_to(position.offset() + page, limit);
+        }
+
         let offset = position.offset();
-        let active = position.take_activity() || hovered;
+        let dragging = position.dragging();
+        let active = position.take_activity() || dragging || input.view_hovered;
         let visibility =
             scroller
                 .visibility
@@ -212,20 +236,33 @@ impl ScrollView {
             origin: axis.point(start, far_edge - inset - thickness),
             size: axis.size(length, thickness),
         };
+        let zone = bar(track_start, track_length).inflate(inset);
+        context.hit_above_children(context.scrollbar_id(axis), zone);
         if visibility <= 0.0 {
             return offset;
         }
 
         let geometry = compute_geometry(viewport, content, track_length, offset);
         let thumb_start = track_start + geometry.thumb_position_along_track;
-        let weights = StateWeights::IDLE;
+        let on_thumb = (thumb_start..thumb_start + geometry.thumb_size).contains(&pointer);
+        let weights = |hovered: bool| {
+            StateWeights::IDLE
+                .hovered(StateWeights::when(hovered))
+                .pressed(StateWeights::when(dragging))
+        };
         let scale_factor = context.scale_factor();
         for (start, length, fill) in [
-            (track_start, track_length, style.track_fill.resolve(weights)),
+            (
+                track_start,
+                track_length,
+                style.track_fill.resolve(weights(input.bar_hovered)),
+            ),
             (
                 thumb_start,
                 geometry.thumb_size,
-                style.thumb_fill.resolve(weights),
+                style
+                    .thumb_fill
+                    .resolve(weights(input.bar_hovered && on_thumb)),
             ),
         ] {
             let path = MeasurablePath::rect(

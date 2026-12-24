@@ -96,7 +96,16 @@ struct FocusOutline {
 
 #[derive(Default)]
 pub(crate) struct AboveChildren {
+    hits: Vec<(Id, Rect)>,
     shapes: Vec<ShapeElement>,
+}
+
+pub(crate) struct ScrollbarInput {
+    pub(crate) pointer: Point,
+    pub(crate) pressed_at: Option<Point>,
+    pub(crate) pressed: bool,
+    pub(crate) bar_hovered: bool,
+    pub(crate) view_hovered: bool,
 }
 
 pub struct PaintContext<'a> {
@@ -416,22 +425,52 @@ impl<'a> PaintContext<'a> {
     }
 
     pub(crate) fn paint_above_children(&mut self, above: AboveChildren) {
+        for (id, rect) in above.hits {
+            if let Some(rect) = self.visible(rect) {
+                self.hit_map.add_entry(HitEntry {
+                    id,
+                    rect,
+                    interactive: true,
+                    owner: None,
+                    focus_target: self.ancestors.focus_target,
+                });
+            }
+        }
         for shape in above.shapes {
             self.draw_shape(shape);
         }
+    }
+
+    pub(crate) fn hit_above_children(&mut self, id: Id, rect: Rect) {
+        self.above_children.hits.push((id, rect));
     }
 
     pub(crate) fn draw_above_children(&mut self, shape: ShapeElement) {
         self.above_children.shapes.push(shape);
     }
 
-    pub(crate) fn is_scroll_hovered(&self, axis: Axis) -> bool {
+    pub(crate) fn scrollbar_id(&self, axis: Axis) -> Id {
+        self.id.child(match axis {
+            Axis::Vertical => 1,
+            Axis::Horizontal => 2,
+        })
+    }
+
+    pub(crate) fn scrollbar_input(&self, axis: Axis) -> ScrollbarInput {
+        let id = self.scrollbar_id(axis);
+        let interaction = self.pointer.interaction(id, self.mouse);
         let hovered = self.pointer.hovered_scroll();
-        Some(self.id)
-            == match axis {
-                Axis::Vertical => hovered.vertical,
-                Axis::Horizontal => hovered.horizontal,
-            }
+        ScrollbarInput {
+            pointer: self.mouse.position(),
+            pressed_at: self.pointer.pressed_at(id),
+            pressed: interaction.pressed(),
+            bar_hovered: interaction.hovered(),
+            view_hovered: Some(self.id)
+                == match axis {
+                    Axis::Vertical => hovered.vertical,
+                    Axis::Horizontal => hovered.horizontal,
+                },
+        }
     }
 
     /// Paint again next frame (ex. animations)

@@ -135,6 +135,10 @@ impl Pointer {
         self.hovered_scroll
     }
 
+    pub(crate) fn pressed_at(&self, id: Id) -> Option<Point> {
+        self.pressed_on.contains(id).then_some(self.press_origin)
+    }
+
     pub(crate) fn set_shift_held(&mut self, held: bool) {
         self.shift_held = held;
     }

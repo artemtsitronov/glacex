@@ -1727,6 +1727,45 @@ mod tests {
     }
 
     #[test]
+    fn dragging_the_thumb_scrolls_and_clicking_the_track_moves_a_page() {
+        for disabled in [false, true] {
+            let store = RefCell::new(Store::default());
+            let mut engine = Engine::default();
+            let view = list(5).disabled(disabled);
+            engine.mouse.move_to(point(44.0, 5.0));
+            frame_with(&mut engine, &store, &view);
+            engine.mouse.set_left(true, Instant::now());
+            frame_with(&mut engine, &store, &view);
+            assert_eq!(scroll_state(&store).offset(), point(0.0, 0.0));
+            assert!(
+                !store
+                    .borrow_mut()
+                    .get::<Interaction>(0.into_id())
+                    .unwrap()
+                    .pressed()
+            );
+
+            engine.mouse.move_to(point(20.0, 16.0));
+            frame_with(&mut engine, &store, &view);
+            assert_eq!(scroll_state(&store).offset(), point(0.0, 25.0));
+            engine.mouse.set_left(false, Instant::now());
+            engine.mouse.move_to(point(44.0, 5.0));
+            frame_with(&mut engine, &store, &view);
+            assert_eq!(scroll_state(&store).offset(), point(0.0, 25.0));
+
+            engine.mouse.set_left(true, Instant::now());
+            engine.mouse.set_left(false, Instant::now());
+            frame_with(&mut engine, &store, &view);
+            assert_eq!(scroll_state(&store).offset(), point(0.0, 0.0));
+            engine.mouse.move_to(point(44.0, 45.0));
+            engine.mouse.set_left(true, Instant::now());
+            frame_with(&mut engine, &store, &view);
+            frame_with(&mut engine, &store, &view);
+            assert_eq!(scroll_state(&store).offset(), point(0.0, 45.0));
+        }
+    }
+
+    #[test]
     fn a_scrollbar_shows_while_hovered_or_scrolled_and_then_fades() {
         let store = RefCell::new(Store::default());
         let mut engine = Engine::default();
