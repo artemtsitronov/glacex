@@ -165,6 +165,8 @@ fn an_app_can_name_the_focus_key_and_cursor_api() {
     let _focused: fn(&Ui) -> Option<Id> = Ui::focused;
     let _focus: fn(&mut Ui, &'static str) = |ui, id| ui.focus(id);
     let _blur: fn(&mut Ui) = Ui::blur;
+    let _clipboard: fn(&mut Ui) -> Option<String> = Ui::clipboard;
+    let _set_clipboard: fn(&mut Ui, &'static str) = Ui::set_clipboard;
     let _focus_next: fn(&mut Ui) = Ui::focus_next;
     let _focus_previous: fn(&mut Ui) = Ui::focus_previous;
     let _key_pressed: fn(&Ui, Key) -> bool = Ui::key_pressed;

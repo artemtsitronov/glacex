@@ -6,6 +6,7 @@ extern crate self as glacex;
 mod accessibility;
 pub mod advanced;
 mod animation;
+mod clipboard;
 mod draw_queue;
 mod error;
 mod geometry;

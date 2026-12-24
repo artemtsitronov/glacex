@@ -1,4 +1,5 @@
 mod app;
+mod clipboard;
 mod focus;
 mod frame;
 mod input;
@@ -10,6 +11,7 @@ pub use app::App;
 pub(crate) use output::*;
 
 use super::store::Store;
+use crate::clipboard::Clipboard;
 use crate::id::Id;
 use crate::input::{FocusRequest, InputSnapshot};
 use crate::theme::Theme;
@@ -23,6 +25,7 @@ pub struct Ui {
     pub(crate) store: RefCell<Store>,
     pub(crate) input: InputSnapshot,
     pub(crate) focus_requests: Vec<FocusRequest>,
+    pub(crate) clipboard: Box<dyn Clipboard>,
     theme: Theme,
     dummies: Store,
     reported_misses: HashSet<(Id, TypeId)>,

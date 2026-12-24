@@ -10,6 +10,7 @@ use winit::window::{Window, WindowId};
 
 use super::engine::Engine;
 use crate::advanced::take_pending_change;
+use crate::clipboard::system_clipboard;
 use crate::error::Error;
 use crate::geometry::{Point, Size};
 use crate::input::Modifiers;
@@ -45,9 +46,11 @@ pub(crate) fn run_app<A: App>(app: A) -> Result<(), Error> {
     let event_loop = EventLoop::new().map_err(|err| Error::EventLoop(Box::from(err)))?;
     event_loop.set_control_flow(ControlFlow::Wait);
 
+    let mut ui = Ui::default();
+    ui.clipboard = system_clipboard();
     let mut runner = Runner {
         app,
-        ui: Ui::default(),
+        ui,
         window: None,
         engine: Engine::default(),
         last_frame: Instant::now(),
@@ -87,6 +90,7 @@ impl<A: App> ApplicationHandler for Runner<A> {
             return;
         }
         self.app.on_start(&mut self.ui);
+        self.ui.apply_clipboard();
 
         let requests = std::mem::take(&mut self.ui.output);
         let mut attributes = Window::default_attributes();
@@ -171,7 +175,9 @@ impl<A: App> ApplicationHandler for Runner<A> {
 
         match event {
             WindowEvent::CloseRequested => {
-                if self.app.on_close(&mut self.ui) {
+                let closes = self.app.on_close(&mut self.ui);
+                self.ui.apply_clipboard();
+                if closes {
                     event_loop.exit();
                 } else {
                     window.request_redraw();
@@ -288,6 +294,7 @@ impl<A: App> ApplicationHandler for Runner<A> {
                 self.engine.begin_frame(self.ui.store.get_mut());
                 self.ui.input = self.engine.input_snapshot();
                 self.app.update(&mut self.ui);
+                self.ui.apply_clipboard();
                 self.engine
                     .request_focus(std::mem::take(&mut self.ui.focus_requests));
                 let widget_changed = take_pending_change();

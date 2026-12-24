@@ -29,13 +29,15 @@ winit = "0.30.13"
 image = "0.25.10"
 kurbo = "0.13.1"
 unicode-segmentation = "1.13"
+arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"], optional = true }
 accesskit = { version = "0.25.2", optional = true }
 accesskit_winit = { version = "0.34.2", optional = true }
 glacex-macros = { path = "glacex-macros", version = "0.3.0" }
 
 [features]
-default = ["accessibility"]
+default = ["accessibility", "clipboard"]
 accessibility = ["dep:accesskit", "dep:accesskit_winit"]
+clipboard = ["dep:arboard"]
 strict = []
 
 [dev-dependencies]
