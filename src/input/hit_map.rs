@@ -1,5 +1,7 @@
 use crate::geometry::{Point, Rect};
 use crate::id::Id;
+use crate::input::Movement;
+use crate::widget::Axis;
 use std::collections::HashSet;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -76,6 +78,7 @@ struct ScrollRegion {
     id: Id,
     rect: Rect,
     room: ScrollRoom,
+    takes_keys: bool,
     parent: Option<usize>,
 }
 
@@ -93,6 +96,7 @@ pub(crate) struct HitMap {
     entries: Vec<HitEntry>,
     clipped: Vec<Id>,
     scroll_regions: Vec<ScrollRegion>,
+    focus_regions: Vec<(Id, usize)>,
 }
 
 impl HitMap {
@@ -105,30 +109,58 @@ impl HitMap {
         id: Id,
         rect: Rect,
         room: ScrollRoom,
+        takes_keys: bool,
         parent: Option<usize>,
     ) -> usize {
         self.scroll_regions.push(ScrollRegion {
             id,
             rect,
             room,
+            takes_keys,
             parent,
         });
         self.scroll_regions.len() - 1
     }
 
+    pub(crate) fn add_focus_region(&mut self, id: Id, region: usize) {
+        self.focus_regions.push((id, region));
+    }
+
+    pub(crate) fn key_target(&self, focused: Id, axis: Axis, movement: Movement) -> Option<Id> {
+        let start = self
+            .focus_regions
+            .iter()
+            .find(|(id, _)| *id == focused)
+            .map(|(_, region)| *region);
+        let forward = movement.is_forward();
+        self.innermost_scroll(start, |region| {
+            let room = region.room;
+            region.takes_keys
+                && match (axis, forward) {
+                    (Axis::Horizontal, false) => room.left,
+                    (Axis::Horizontal, true) => room.right,
+                    (Axis::Vertical, false) => room.up,
+                    (Axis::Vertical, true) => room.down,
+                }
+        })
+    }
+
     pub(crate) fn scroll_targets(&self, point: Point, wheel: Point) -> ScrollTargets {
         let topmost = self.topmost_scroll(point);
         ScrollTargets {
-            horizontal: self.innermost_scroll(topmost, |room| room.accepts_horizontal(wheel.x)),
-            vertical: self.innermost_scroll(topmost, |room| room.accepts_vertical(wheel.y)),
+            horizontal: self
+                .innermost_scroll(topmost, |region| region.room.accepts_horizontal(wheel.x)),
+            vertical: self
+                .innermost_scroll(topmost, |region| region.room.accepts_vertical(wheel.y)),
         }
     }
 
     pub(crate) fn hovered_scroll(&self, point: Point) -> ScrollTargets {
         let topmost = self.topmost_scroll(point);
         ScrollTargets {
-            horizontal: self.innermost_scroll(topmost, |room| room.left || room.right),
-            vertical: self.innermost_scroll(topmost, |room| room.up || room.down),
+            horizontal: self
+                .innermost_scroll(topmost, |region| region.room.left || region.room.right),
+            vertical: self.innermost_scroll(topmost, |region| region.room.up || region.room.down),
         }
     }
 
@@ -141,12 +173,12 @@ impl HitMap {
     fn innermost_scroll(
         &self,
         start: Option<usize>,
-        accepts: impl Fn(&ScrollRoom) -> bool,
+        accepts: impl Fn(&ScrollRegion) -> bool,
     ) -> Option<Id> {
         std::iter::successors(start.map(|index| &self.scroll_regions[index]), |region| {
             region.parent.map(|index| &self.scroll_regions[index])
         })
-        .find(|region| accepts(&region.room))
+        .find(|region| accepts(region))
         .map(|region| region.id)
     }
 

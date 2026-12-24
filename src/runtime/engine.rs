@@ -1799,6 +1799,91 @@ mod tests {
         assert_eq!(bars(&engine), 0);
     }
 
+    const KEYS: [(NamedKey, KeyCode, f32); 6] = [
+        (NamedKey::ArrowDown, KeyCode::ArrowDown, 40.0),
+        (NamedKey::PageDown, KeyCode::PageDown, 85.0),
+        (NamedKey::ArrowUp, KeyCode::ArrowUp, 45.0),
+        (NamedKey::PageUp, KeyCode::PageUp, 0.0),
+        (NamedKey::End, KeyCode::End, 150.0),
+        (NamedKey::Home, KeyCode::Home, 0.0),
+    ];
+
+    #[test]
+    fn keys_scroll_the_view_around_the_focused_widget() {
+        let trees: [(ScrollView, &str); 2] = [
+            (list(10), "view"),
+            (
+                ScrollView::new(
+                    Column::new()
+                        .gap(0)
+                        .child(Checkbox::new().id("box"))
+                        .child(fixed(50.0, 182.0)),
+                )
+                .id("view"),
+                "box",
+            ),
+        ];
+        for (tree, name) in trees {
+            let store = RefCell::new(Store::default());
+            let mut engine = Engine::default();
+            frame_with(&mut engine, &store, &tree);
+            press_key(&mut engine, NamedKey::End, KeyCode::End, false);
+            frame_with(&mut engine, &store, &tree);
+            assert_eq!(scroll_state(&store).offset(), point(0.0, 0.0));
+
+            engine.request_focus(vec![FocusRequest::Focus(Id::new(name))]);
+            frame_with(&mut engine, &store, &tree);
+            for (key, code, expected) in KEYS {
+                press_key(&mut engine, key, code, false);
+                frame_with(&mut engine, &store, &tree);
+                assert_eq!(scroll_state(&store).offset(), point(0.0, expected));
+            }
+            engine
+                .keyboard
+                .set_modifiers(Modifiers::from_window(ModifiersState::CONTROL));
+            press_key(&mut engine, NamedKey::End, KeyCode::End, false);
+            frame_with(&mut engine, &store, &tree);
+            assert_eq!(scroll_state(&store).offset(), point(0.0, 0.0));
+        }
+    }
+
+    #[test]
+    fn keys_pass_to_the_outer_view_when_the_inner_one_is_at_its_end() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let inner = ScrollView::new(fixed(50.0, 60.0)).height(40).id("inner");
+        let tree =
+            ScrollView::new(Column::new().gap(0).child(inner).child(fixed(50.0, 90.0))).id("view");
+        frame_with(&mut engine, &store, &tree);
+        engine.request_focus(vec![FocusRequest::Focus(Id::new("inner"))]);
+        frame_with(&mut engine, &store, &tree);
+        for expected in [0.0, 40.0] {
+            press_key(&mut engine, NamedKey::ArrowDown, KeyCode::ArrowDown, false);
+            frame_with(&mut engine, &store, &tree);
+            assert_eq!(scroll_state(&store).offset(), point(0.0, expected));
+        }
+    }
+
+    #[test]
+    fn enter_and_space_never_click_a_focused_scroll_view() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let tree = list(5);
+        frame_with(&mut engine, &store, &tree);
+        engine.request_focus(vec![FocusRequest::Focus(Id::new("view"))]);
+        frame_with(&mut engine, &store, &tree);
+        for (key, code) in [
+            (NamedKey::Enter, KeyCode::Enter),
+            (NamedKey::Space, KeyCode::Space),
+        ] {
+            press_key(&mut engine, key, code, false);
+            engine.keyboard.release(PhysicalKey::Code(code));
+            frame_with(&mut engine, &store, &tree);
+            let interaction = interaction_of(&store, "view");
+            assert!(!interaction.clicked() && !interaction.pressed());
+        }
+    }
+
     #[cfg(debug_assertions)]
     #[test]
     fn a_view_that_can_never_scroll_warns_once_with_its_place() {

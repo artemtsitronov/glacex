@@ -211,7 +211,7 @@ fn present(children: &[Box<dyn Widget>]) -> Vec<&dyn Widget> {
     present
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Axis {
     Horizontal,
     Vertical,

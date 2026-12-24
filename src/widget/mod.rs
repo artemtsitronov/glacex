@@ -15,18 +15,20 @@ pub use label::Label;
 pub use row::Row;
 pub use scroll_view::{ScrollView, ScrollViewState, ScrollViewStyle};
 
+pub(crate) use axis::Axis;
 pub(crate) use placement::root_rect;
 
 use std::time::Duration;
 
-use self::axis::Axis;
 use crate::advanced::Capabilities;
 use crate::draw_queue::{DrawElement, DrawQueue, Layer, ShapeElement, TextElement};
 use crate::geometry::{Constraints, MeasurablePath, Rect, Size};
 use crate::id::Id;
 use crate::input::HitMap;
 use crate::input::Mouse;
-use crate::input::{Activation, Focus, FocusFrame, HitEntry, Interaction, Pointer, ScrollRoom};
+use crate::input::{
+    Activation, Focus, FocusFrame, HitEntry, Interaction, Movement, Pointer, ScrollRoom,
+};
 #[cfg(debug_assertions)]
 use crate::layout::{LayoutProps, Length};
 use crate::store::Store;
@@ -245,6 +247,12 @@ impl<'a> PaintContext<'a> {
             self.ancestors.pointer_owner = Some(self.id);
         }
         self.finish_cursor_icon();
+        if focusable
+            && !self.disabled
+            && let Some(region) = self.ancestors.scroll_region
+        {
+            self.hit_map.add_focus_region(self.id, region);
+        }
         let outline = self.focus_outline.take().unwrap_or(FocusOutline {
             rect,
             corner_radius: [self.theme().metrics.radius_sm; 4],
@@ -521,8 +529,18 @@ impl<'a> PaintContext<'a> {
 
     /// Wheel movement for this widget this frame
     pub fn scroll_delta(&mut self, rect: Rect) -> Point {
-        self.add_scroll_region(rect, ScrollRoom::EVERYWHERE);
+        self.add_scroll_region(rect, ScrollRoom::EVERYWHERE, false);
         self.pointer.unturned_scroll_delta(self.id)
+    }
+
+    pub(crate) fn ignore_activation(&mut self) {
+        self.focus_frame.without_activation.push(self.id);
+    }
+
+    pub(crate) fn key_movements(&self, axis: Axis) -> Vec<Movement> {
+        self.focus
+            .map(|focus| focus.scrolls(self.id, axis).collect())
+            .unwrap_or_default()
     }
 
     pub(crate) fn wheel_delta(&self) -> Point {
@@ -531,7 +549,7 @@ impl<'a> PaintContext<'a> {
 
     #[cfg(test)]
     pub(crate) fn scroll_delta_within(&mut self, rect: Rect, room: ScrollRoom) -> Point {
-        self.add_scroll_region(rect, room);
+        self.add_scroll_region(rect, room, false);
         self.wheel_delta()
     }
 
@@ -559,11 +577,13 @@ impl<'a> PaintContext<'a> {
         self.ancestors.unbounded_height |= vertical;
     }
 
-    pub(crate) fn add_scroll_region(&mut self, rect: Rect, room: ScrollRoom) {
+    pub(crate) fn add_scroll_region(&mut self, rect: Rect, room: ScrollRoom, takes_keys: bool) {
         if let Some(rect) = self.visible(rect) {
             let parent = self.ancestors.scroll_region;
-            self.ancestors.scroll_region =
-                Some(self.hit_map.add_scroll(self.id, rect, room, parent));
+            self.ancestors.scroll_region = Some(
+                self.hit_map
+                    .add_scroll(self.id, rect, room, takes_keys, parent),
+            );
         }
     }
 }

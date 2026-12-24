@@ -12,12 +12,13 @@ use crate::geometry::{
     snap_to_device_pixel,
 };
 use crate::id::Id;
-use crate::input::ScrollRoom;
+use crate::input::{Movement, ScrollRoom};
 use crate::layout::{Edges, LayoutProps, Length};
 use crate::scrolling::{ScrollAnim, ScrollAxisState, compute_geometry, handle_drag};
 use crate::style::{Color, Fill, StateWeights, Stateful};
 
 const PAGE: f32 = 0.9;
+const LINE: f32 = 40.0;
 
 #[derive(State, Debug, Clone, Default)]
 pub struct ScrollViewState {
@@ -180,6 +181,7 @@ impl ScrollView {
         let track_length = (viewport - inset * 2.0 - scroll.end_gap).max(0.0);
         let input = context.scrollbar_input(axis);
         let pointer = axis.along(input.pointer);
+        let movements = context.key_movements(axis);
         let delta_time = context.delta_time();
 
         let scrollers = context.state_or_init(|| Scrollers {
@@ -193,6 +195,15 @@ impl ScrollView {
         let position = &mut scroller.position;
         position.scroll_to(scroll.start, limit);
         position.scroll_to(position.offset() - scroll.wheel, limit);
+        for movement in movements {
+            let target = match movement {
+                Movement::Lines(count) => position.offset() + count * LINE,
+                Movement::Pages(count) => position.offset() + count * viewport * PAGE,
+                Movement::Start => 0.0,
+                Movement::End => limit,
+            };
+            position.scroll_to(target, limit);
+        }
 
         let geometry = compute_geometry(viewport, content, track_length, position.offset());
         let thumb_start = track_start + geometry.thumb_position_along_track;
@@ -327,6 +338,7 @@ impl Widget for ScrollView {
             context.request_frame();
         }
 
+        context.ignore_activation();
         context.add_scroll_region(
             rect,
             ScrollRoom {
@@ -335,6 +347,7 @@ impl Widget for ScrollView {
                 up: offset.y > 0.0,
                 down: offset.y < max_offset.y,
             },
+            !context.is_disabled(),
         );
         #[cfg(debug_assertions)]
         context.scroll_content(self.horizontal, self.vertical);

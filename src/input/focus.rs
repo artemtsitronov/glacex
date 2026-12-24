@@ -1,6 +1,7 @@
 use crate::id::Id;
 use crate::input::keyboard::{KeyEvent, KeyState};
 use crate::input::{HitMap, Key, Keyboard, KeyboardEvent, Mouse, MouseButton, MouseEvent};
+use crate::widget::Axis;
 use std::collections::HashSet;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -17,10 +18,46 @@ pub(crate) struct Activation {
     pub(crate) clicked: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Movement {
+    Lines(f32),
+    Pages(f32),
+    Start,
+    End,
+}
+
+impl Movement {
+    pub(crate) fn is_forward(self) -> bool {
+        match self {
+            Movement::Lines(count) | Movement::Pages(count) => count > 0.0,
+            Movement::Start => false,
+            Movement::End => true,
+        }
+    }
+
+    fn of_key(key: Key) -> Option<(&'static [Axis], Movement)> {
+        const VERTICAL: &[Axis] = &[Axis::Vertical];
+        const HORIZONTAL: &[Axis] = &[Axis::Horizontal];
+        const EITHER: &[Axis] = &[Axis::Vertical, Axis::Horizontal];
+        Some(match key {
+            Key::ArrowUp => (VERTICAL, Movement::Lines(-1.0)),
+            Key::ArrowDown => (VERTICAL, Movement::Lines(1.0)),
+            Key::ArrowLeft => (HORIZONTAL, Movement::Lines(-1.0)),
+            Key::ArrowRight => (HORIZONTAL, Movement::Lines(1.0)),
+            Key::PageUp => (EITHER, Movement::Pages(-1.0)),
+            Key::PageDown => (EITHER, Movement::Pages(1.0)),
+            Key::Home => (EITHER, Movement::Start),
+            Key::End => (EITHER, Movement::End),
+            _ => return None,
+        })
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct FocusFrame {
     pub(crate) order: Vec<Id>,
     pub(crate) first_default: Option<Id>,
+    pub(crate) without_activation: Vec<Id>,
 }
 
 #[derive(Default)]
@@ -32,6 +69,8 @@ pub(crate) struct Focus {
     space_held: Option<Id>,
     pressed: Vec<Id>,
     clicked: Vec<Id>,
+    without_activation: Vec<Id>,
+    scrolls: Vec<(Id, Axis, Movement)>,
 }
 
 impl Focus {
@@ -54,11 +93,38 @@ impl Focus {
     pub(crate) fn begin_frame(&mut self) {
         self.pressed.clear();
         self.clicked.clear();
+        self.scrolls.clear();
     }
 
     #[cfg(feature = "accessibility")]
     pub(crate) fn click(&mut self, id: Id) {
-        self.clicked.push(id);
+        if !self.without_activation.contains(&id) {
+            self.clicked.push(id);
+        }
+    }
+
+    pub(crate) fn scrolls(&self, id: Id, axis: Axis) -> impl Iterator<Item = Movement> {
+        self.scrolls
+            .iter()
+            .filter(move |(target, along, _)| *target == id && *along == axis)
+            .map(|(_, _, movement)| *movement)
+    }
+
+    fn activated(&self) -> Option<Id> {
+        self.focused
+            .filter(|id| !self.without_activation.contains(id))
+    }
+
+    fn scroll_with(&mut self, key: Key, hits: &HitMap) {
+        let Some((id, (axes, movement))) = self.focused.zip(Movement::of_key(key)) else {
+            return;
+        };
+        let target = axes
+            .iter()
+            .find_map(|axis| Some((hits.key_target(id, *axis, movement)?, *axis)));
+        if let Some((target, axis)) = target {
+            self.scrolls.push((target, axis, movement));
+        }
     }
 
     pub(crate) fn update(&mut self, mouse: &Mouse, hits: &HitMap, keyboard: &Keyboard) {
@@ -78,13 +144,13 @@ impl Focus {
         }
         for event in keyboard.events() {
             match event {
-                KeyboardEvent::Key(event) => self.handle_key(event),
+                KeyboardEvent::Key(event) => self.handle_key(event, hits),
                 KeyboardEvent::Cancelled => self.space_held = None,
             }
         }
     }
 
-    fn handle_key(&mut self, event: &KeyEvent) {
+    fn handle_key(&mut self, event: &KeyEvent, hits: &HitMap) {
         match (event.logical_key, event.state) {
             (Some(Key::Tab), KeyState::Pressed) if event.modifiers.only_shift_or_none() => {
                 self.advance(event.modifiers.shift());
@@ -92,7 +158,7 @@ impl Focus {
             (Some(Key::Enter), KeyState::Pressed)
                 if event.modifiers.only_shift_or_none() && !event.repeat =>
             {
-                if let Some(id) = self.focused {
+                if let Some(id) = self.activated() {
                     self.pressed.push(id);
                     self.clicked.push(id);
                 }
@@ -100,7 +166,7 @@ impl Focus {
             (Some(Key::Space), KeyState::Pressed)
                 if event.modifiers.only_shift_or_none() && !event.repeat =>
             {
-                if let Some(id) = self.focused {
+                if let Some(id) = self.activated() {
                     self.pressed.push(id);
                     self.space_held = Some(id);
                 }
@@ -109,6 +175,9 @@ impl Focus {
                 if let Some(id) = self.space_held.take() {
                     self.clicked.push(id);
                 }
+            }
+            (Some(key), KeyState::Pressed) if event.modifiers.only_shift_or_none() => {
+                self.scroll_with(key, hits);
             }
             _ => {}
         }
@@ -130,6 +199,7 @@ impl Focus {
     }
 
     pub(crate) fn end_frame(&mut self, frame: FocusFrame) {
+        self.without_activation = frame.without_activation;
         let mut seen = HashSet::new();
         let order = frame.order.into_iter().filter(|id| seen.insert(*id));
         let previous = std::mem::replace(&mut self.order, order.collect());
