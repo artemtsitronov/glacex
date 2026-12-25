@@ -281,6 +281,7 @@ impl Widget for TextInput {
             scale_factor: context.scale_factor(),
         };
         let selection_color = style.selection_color.resolve(weights);
+        let text_color = look.text_style.color.unwrap_or(theme.text_primary);
         let caret_color = style.caret_color.resolve(weights);
         context.paint_with_fonts(move |context, font_system| {
             let state = context.state_or_init(TextInputState::default);
@@ -289,6 +290,7 @@ impl Widget for TextInput {
                 .selection
                 .into_iter()
                 .map(|rect| (rect, selection_color))
+                .chain(view.underlines.into_iter().map(|rect| (rect, text_color)))
                 .chain(view.caret.map(|rect| (rect, caret_color)))
             {
                 let path = MeasurablePath::rect(rect, [0.0; 4]);

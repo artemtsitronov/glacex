@@ -223,8 +223,9 @@ impl<A: App> ApplicationHandler for Runner<A> {
                 window.request_redraw();
             }
             WindowEvent::Ime(event) => {
-                let event = InputMethodEvent::from_window(event);
-                self.engine.keyboard_mut().push_input_method(event);
+                for event in InputMethodEvent::from_window(event) {
+                    self.engine.keyboard_mut().push_input_method(event);
+                }
                 window.request_redraw();
             }
             WindowEvent::MouseInput { state, button, .. } => {

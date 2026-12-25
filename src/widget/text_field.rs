@@ -24,6 +24,8 @@ const CARET_WIDTH: f32 = 2.0;
 const CARET_MARGIN: f32 = 1.5;
 const DRAG_SCROLL_RATE: f32 = 15.0;
 const LONGEST_DRAG_STEP: f32 = 0.05;
+const UNDERLINE_OFFSET: f32 = 0.12;
+const UNDERLINE_THICKNESS: f32 = 0.07;
 const BLINK_INTERVAL: Duration = Duration::from_millis(500);
 
 pub(crate) struct EditContext<'a> {
@@ -58,6 +60,7 @@ pub(crate) struct FieldLook {
 pub(crate) struct FieldView {
     pub(crate) text: TextElement,
     pub(crate) selection: Vec<Rect>,
+    pub(crate) underlines: Vec<Rect>,
     pub(crate) caret: Option<Rect>,
     pub(crate) wake_after: Option<Duration>,
     pub(crate) scrolls: bool,
@@ -75,6 +78,7 @@ struct Revealed {
     ends: (usize, usize),
     side: CaretSide,
     revision: u64,
+    composition: u64,
     focused: bool,
     widths: (f32, f32),
 }
@@ -91,11 +95,14 @@ struct ShownCaret {
     position: usize,
     side: CaretSide,
     revision: u64,
+    composition: u64,
 }
 
 pub(crate) struct TextField {
     edit: TextEdit,
     preedit: String,
+    preedit_range: Option<Range<usize>>,
+    composition: u64,
     layout: TextLayout,
     scroll: f32,
     scroll_target: f32,
@@ -116,6 +123,8 @@ impl Default for TextField {
         TextField {
             edit: TextEdit::default(),
             preedit: String::new(),
+            preedit_range: None,
+            composition: 0,
             layout: TextLayout::new(&TextStyle::new()),
             scroll: 0.0,
             scroll_target: 0.0,
@@ -177,12 +186,13 @@ impl TextField {
             self.preedit.clear();
         }
         self.edit.set_max_length(look.max_length);
-        let is_empty = self.edit.text().is_empty();
+        let (text, preedit) = self.shown_text();
+        let is_empty = text.is_empty();
         let (text, text_style) = if is_empty {
             let placeholder = cleaned(&look.placeholder, true);
             (placeholder, look.text_style.color(look.placeholder_color))
         } else {
-            (self.edit.text().to_owned(), look.text_style)
+            (text, look.text_style)
         };
         self.layout.set_masked(look.password && !is_empty);
         self.layout.update(font_system, &text, &text_style, None);
@@ -196,14 +206,13 @@ impl TextField {
         let text_width = self.layout.size().width + CARET_WIDTH;
         let right_to_left = self.layout.is_right_to_left(0);
         let max_scroll = (text_width - area.size.width).max(0.0);
-        let caret = self
-            .layout
-            .horizontal_offset(0, self.edit.caret(), self.edit.side());
+        let (caret, caret_end) = self.shown_caret_span(preedit.start);
         let drag_scrolls = std::mem::take(&mut self.drag_scrolls);
         let revealed = Revealed {
             ends: (self.edit.anchor(), self.edit.caret()),
             side: self.edit.side(),
             revision: self.edit.revision(),
+            composition: self.composition,
             focused: look.focused,
             widths: (area.size.width, text_width),
         };
@@ -213,7 +222,7 @@ impl TextField {
             self.jump_to(if right_to_left { max_scroll } else { 0.0 });
             self.revealed = None;
         } else if self.revealed.as_ref() != Some(&revealed) {
-            let end = caret + CARET_WIDTH;
+            let end = caret_end + CARET_WIDTH;
             let width = area.size.width;
             let margin = if std::mem::take(&mut self.placed_by_pointer) {
                 0.0
@@ -264,8 +273,13 @@ impl TextField {
             origin,
             max_scroll,
         });
-        let selection = self.edit.selection();
-        let caret_active = look.focused && look.window_active && selection.is_empty();
+        let selection = if preedit.is_empty() {
+            Some(self.edit.selection())
+        } else {
+            self.preedit_part(preedit.start)
+        };
+        let selection_is_empty = selection.as_ref().is_some_and(Range::is_empty);
+        let caret_active = look.focused && look.window_active && selection_is_empty;
         let (shows_caret, wake_after) = if look.read_only {
             (caret_active, None)
         } else {
@@ -277,10 +291,10 @@ impl TextField {
             CARET_WIDTH,
             line_height,
         );
-        let selection = if look.focused && !is_empty {
-            self.layout.selection_rects(selection)
-        } else {
-            Vec::new()
+        let underlines = self.underlines(&preedit, look.scale_factor);
+        let selection = match selection {
+            Some(selection) if look.focused && !is_empty => self.layout.selection_rects(selection),
+            _ => Vec::new(),
         };
         FieldView {
             text: TextElement {
@@ -293,11 +307,74 @@ impl TextField {
                 .into_iter()
                 .map(|rect| rect.translate(origin))
                 .collect(),
+            underlines: underlines
+                .into_iter()
+                .map(|rect| rect.translate(origin))
+                .collect(),
             caret: shows_caret.then_some(caret),
             wake_after,
             scrolls: drag_scrolls || glides,
             room,
         }
+    }
+
+    fn shown_text(&self) -> (String, Range<usize>) {
+        let mut text = self.edit.text().to_owned();
+        let replaced = self.edit.selection();
+        let start = replaced.start;
+        if !self.preedit.is_empty() {
+            text.replace_range(replaced, &self.preedit);
+        }
+        (text, start..start + self.preedit.len())
+    }
+
+    fn preedit_part(&self, start: usize) -> Option<Range<usize>> {
+        let part = self.preedit_range.as_ref()?;
+        Some(start + part.start..start + part.end)
+    }
+
+    fn shown_caret_span(&self, start: usize) -> (f32, f32) {
+        let offset = |position, side| self.layout.horizontal_offset(0, position, side);
+        if self.preedit.is_empty() {
+            let caret = offset(self.edit.caret(), self.edit.side());
+            return (caret, caret);
+        }
+        let end = start + self.preedit.len();
+        let part = self.preedit_part(start).unwrap_or(end..end);
+        let last = offset(part.end, CaretSide::Previous);
+        let first = if part.is_empty() && part.start > start {
+            last
+        } else {
+            offset(part.start, CaretSide::Next)
+        };
+        if part.is_empty() {
+            (first, first)
+        } else {
+            (first.min(last), first.max(last))
+        }
+    }
+
+    fn underlines(&self, preedit: &Range<usize>, scale_factor: f32) -> Vec<Rect> {
+        let font_size = self.layout.font_size();
+        let pixels = |length: f32| (length * scale_factor).round().max(1.0) / scale_factor;
+        let thin = pixels(font_size * UNDERLINE_THICKNESS);
+        let top = pixels(self.layout.baseline() + font_size * UNDERLINE_OFFSET);
+        let part = self
+            .preedit_part(preedit.start)
+            .unwrap_or(preedit.end..preedit.end);
+        let pieces = [
+            (preedit.start..part.start, thin),
+            (part.clone(), 2.0 * thin),
+            (part.end..preedit.end, thin),
+        ];
+        let mut underlines = Vec::new();
+        for (piece, thickness) in pieces.into_iter().filter(|(piece, _)| !piece.is_empty()) {
+            for rect in self.layout.selection_rects(piece) {
+                let y = rect.y() + top;
+                underlines.push(Rect::new(rect.x(), y, rect.size.width, thickness));
+            }
+        }
+        underlines
     }
 
     fn jump_to(&mut self, scroll: f32) {
@@ -331,6 +408,7 @@ impl TextField {
             position: self.edit.caret(),
             side: self.edit.side(),
             revision: self.edit.revision(),
+            composition: self.composition,
         });
         if self.shown_caret != shown {
             self.shown_caret = shown;
@@ -393,8 +471,19 @@ impl TextField {
 
     pub(crate) fn compose(&mut self, event: &CompositionEvent) {
         self.placed_by_pointer = false;
+        self.composition += 1;
         match event {
-            CompositionEvent::Preedit(text) => self.preedit.clone_from(text),
+            CompositionEvent::Preedit(text) => {
+                self.preedit = cleaned(text, self.edit.is_single_line());
+                self.preedit_range = Some(self.preedit.len()..self.preedit.len());
+            }
+            CompositionEvent::PreeditRange(range) => {
+                let length = self.preedit.len();
+                self.preedit_range = range.as_ref().map(|range| {
+                    let end = range.end.min(length);
+                    range.start.min(end)..end
+                });
+            }
             CompositionEvent::Committed(text) => {
                 self.preedit.clear();
                 self.commit(text);
@@ -1273,5 +1362,97 @@ mod tests {
         let narrow = |viewport| offset_showing_with_margin(50.0, 52.0, 0.0, viewport, 400.0, 21.0);
         assert_eq!(narrow(40.0), 22.0);
         assert_eq!(narrow(2.0), 50.0);
+    }
+
+    fn preedit(field: &mut TextField, text: &str, range: Option<Range<usize>>) {
+        field.compose(&CompositionEvent::Preedit(text.to_string()));
+        field.compose(&CompositionEvent::PreeditRange(range));
+    }
+
+    #[test]
+    fn a_preedit_is_drawn_in_place_of_the_selection_and_cancelling_shows_it_again() {
+        let mut fonts = FakeText::new();
+        let mut field = TextField::new("old", true);
+        field.select(0..2);
+        preedit(&mut field, "kana", Some(4..4));
+        let view = field.view(fonts.font_system(), &look(true));
+        assert_eq!((view.text.text.as_str(), field.text()), ("kanad", "old"));
+        assert!(view.selection.is_empty());
+        let [whole] = view.underlines[..] else {
+            panic!("one underline below the whole preedit");
+        };
+        assert_eq!(whole.x(), 10.0);
+        assert!((view.caret.unwrap().x() - whole.right()).abs() <= 0.5);
+        assert!(whole.y() > view.text.position.y + 10.0 && whole.bottom() <= 26.0);
+
+        preedit(&mut field, "kana", Some(0..2));
+        let view = field.view(fonts.font_system(), &look(true));
+        let [converted, rest] = view.underlines[..] else {
+            panic!("the converted part has its own underline");
+        };
+        assert_eq!(converted.size.height, 2.0 * rest.size.height);
+        assert_eq!((converted.x(), converted.right()), (whole.x(), rest.x()));
+        assert_eq!(rest.right(), whole.right());
+        let [highlight] = view.selection[..] else {
+            panic!("the converted part is highlighted");
+        };
+        assert_eq!(highlight.size.width, converted.size.width);
+        assert!(view.caret.is_none());
+
+        preedit(&mut field, "ka", None);
+        let view = field.view(fonts.font_system(), &look(true));
+        assert!(view.caret.is_none() && view.selection.is_empty());
+
+        preedit(&mut field, "", None);
+        let view = field.view(fonts.font_system(), &look(true));
+        assert_eq!(view.text.text, "old");
+        assert!(view.underlines.is_empty() && view.selection.len() == 1);
+    }
+
+    #[test]
+    fn a_long_preedit_scrolls_to_its_caret_or_its_converted_part() {
+        let mut fonts = FakeText::new();
+        let mut field = TextField::new("", true);
+        let text = "a preedit much longer than its field";
+        let look = look(true);
+        for (range, at_start) in [(36..36, false), (0..0, true), (0..1, true), (30..36, false)] {
+            preedit(&mut field, text, Some(range.clone()));
+            let view = field.view(fonts.font_system(), &look);
+            assert_eq!(view.text.position.x == 10.0, at_start, "{range:?}");
+            let shown = view.caret.unwrap_or_else(|| view.selection[0]);
+            assert!(shown.x() >= 9.5 && shown.right() <= 110.5, "{range:?}");
+        }
+        preedit(&mut field, "ka", Some(5..90));
+        let view = field.view(fonts.font_system(), &look);
+        assert_eq!(view.text.position.x, 10.0);
+        assert!(view.caret.is_some());
+    }
+
+    #[test]
+    fn a_preedit_in_a_password_field_is_drawn_as_bullets() {
+        let mut fonts = FakeText::new();
+        let mut field = TextField::new("", true);
+        let look = FieldLook {
+            password: true,
+            ..look(true)
+        };
+        field.set_text("y");
+        for (text, bullets) in [("e\u{301}\u{304b}", 3), ("", 1)] {
+            preedit(&mut field, text, Some(text.len()..text.len()));
+            let view = field.view(fonts.font_system(), &look);
+            assert_eq!(view.text.text, "\u{2022}".repeat(bullets));
+            assert_eq!(view.underlines.len(), usize::from(!text.is_empty()));
+        }
+    }
+
+    #[test]
+    fn a_right_to_left_preedit_keeps_its_caret_at_its_left_end() {
+        let mut fonts = FakeText::new();
+        let mut field = TextField::new("", true);
+        preedit(&mut field, "\u{5d0}\u{5d1}\u{5d2}", Some(6..6));
+        let view = field.view(fonts.font_system(), &look(true));
+        let caret = view.caret.unwrap();
+        assert!((caret.x() - view.underlines[0].x()).abs() <= 0.5);
+        assert!(view.underlines[0].right() <= 110.0);
     }
 }

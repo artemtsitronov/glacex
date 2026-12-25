@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use super::key_bindings::Platform;
 use winit::event::Ime;
 use winit::keyboard::{Key as WindowKey, KeyCode, ModifiersState, NamedKey, PhysicalKey};
@@ -197,18 +199,22 @@ impl KeyPress {
 pub(crate) enum InputMethodEvent {
     Enabled,
     Preedit(String),
+    PreeditRange(Option<Range<usize>>),
     Commit(String),
     Disabled,
     WindowDeactivated,
 }
 
 impl InputMethodEvent {
-    pub(crate) fn from_window(event: Ime) -> InputMethodEvent {
+    pub(crate) fn from_window(event: Ime) -> Vec<InputMethodEvent> {
         match event {
-            Ime::Enabled => InputMethodEvent::Enabled,
-            Ime::Preedit(text, _) => InputMethodEvent::Preedit(text),
-            Ime::Commit(text) => InputMethodEvent::Commit(text),
-            Ime::Disabled => InputMethodEvent::Disabled,
+            Ime::Enabled => vec![InputMethodEvent::Enabled],
+            Ime::Preedit(text, range) => vec![
+                InputMethodEvent::Preedit(text),
+                InputMethodEvent::PreeditRange(range.map(|(start, end)| start..end)),
+            ],
+            Ime::Commit(text) => vec![InputMethodEvent::Commit(text)],
+            Ime::Disabled => vec![InputMethodEvent::Disabled],
         }
     }
 }

@@ -7,6 +7,7 @@ use crate::input::{
 };
 use crate::widget::Axis;
 use std::collections::HashSet;
+use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum FocusRequest {
@@ -71,6 +72,7 @@ pub(crate) enum FieldEvent {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum CompositionEvent {
     Preedit(String),
+    PreeditRange(Option<Range<usize>>),
     Committed(String),
     Finished,
 }
@@ -355,6 +357,11 @@ impl Focus {
                 if let Some(id) = field {
                     self.preedit = Some(text.clone());
                     self.compose(id, CompositionEvent::Preedit(text.clone()));
+                }
+            }
+            InputMethodEvent::PreeditRange(range) => {
+                if let Some(id) = field.filter(|_| self.is_composing()) {
+                    self.compose(id, CompositionEvent::PreeditRange(range.clone()));
                 }
             }
             InputMethodEvent::Commit(text) => {

@@ -261,6 +261,15 @@ impl TextLayout {
         }
     }
 
+    pub(crate) fn font_size(&self) -> f32 {
+        self.style.font_size
+    }
+
+    pub(crate) fn baseline(&self) -> f32 {
+        let line = self.buffer.layout_runs().next();
+        line.map_or(self.style.line_height, |line| line.line_y)
+    }
+
     pub(crate) fn hit(&self, point: Point) -> (usize, CaretSide) {
         let last = self.count().saturating_sub(1);
         let line = ((point.y / self.style.line_height).max(0.0) as usize).min(last);

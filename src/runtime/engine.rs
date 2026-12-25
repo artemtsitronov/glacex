@@ -401,6 +401,7 @@ mod tests {
         ButtonStyle, CheckboxStyle, Label, Row, ScrollView, ScrollViewState, TextField, TextInput,
         TextInputState,
     };
+    use winit::event::Ime;
     use winit::keyboard::{Key as WindowKey, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 
     type Seen = Rc<RefCell<Vec<Interaction>>>;
@@ -2725,6 +2726,29 @@ mod tests {
         type_letter(&mut engine, "x");
         edit(&mut engine, &mut ui);
         assert_eq!(ui.expect::<TextInputState>("a").text(), "kadx");
+    }
+
+    #[test]
+    fn the_preedit_and_its_range_travel_from_the_window_to_the_screen() {
+        let shapes = |range| {
+            let (mut ui, mut engine) = composing_in_a();
+            let preedit = Ime::Preedit("kana".to_string(), range);
+            compose(&mut engine, &InputMethodEvent::from_window(preedit));
+            edit(&mut engine, &mut ui);
+            finish_frame(&mut engine, &mut ui, &two_inputs());
+            let is_preedit = |(_, element): &(_, DrawElement)| match element {
+                DrawElement::Text(text) => text.text == "kanad",
+                DrawElement::Shape(_) => false,
+            };
+            assert_eq!(
+                engine.draw_queue.iter().filter(|at| is_preedit(at)).count(),
+                1
+            );
+            engine.draw_queue.iter().count()
+        };
+        let hidden_caret = shapes(None);
+        assert_eq!(shapes(Some((4, 4))), hidden_caret + 1);
+        assert_eq!(shapes(Some((0, 2))), hidden_caret + 2);
     }
 
     #[test]
