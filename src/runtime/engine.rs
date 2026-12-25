@@ -2865,7 +2865,7 @@ mod tests {
                     nothing,
                     "oldkika",
                 ),
-                (vec![Enabled, commit()], nothing, "oldka"),
+                (vec![Enabled, commit()], nothing, "old"),
                 (
                     vec![Preedit("k".to_string()), empty(), commit()],
                     nothing,
@@ -2930,6 +2930,49 @@ mod tests {
                     assert_eq!(state.selection(), 0..2);
                 }
             }
+        }
+    }
+
+    fn moved_to_b_while_composing() -> (Ui, Engine) {
+        use InputMethodEvent::*;
+        let (mut ui, mut engine) = composing_in_a();
+        compose(&mut engine, &[Preedit("ka".to_string())]);
+        edit(&mut engine, &mut ui);
+        engine.request_focus(vec![FocusRequest::Focus(Id::new("b"))]);
+        finish_frame(&mut engine, &mut ui, &two_inputs());
+        compose(&mut engine, &[Disabled, Enabled, Preedit(String::new())]);
+        edit(&mut engine, &mut ui);
+        finish_frame(&mut engine, &mut ui, &two_inputs());
+        assert_eq!(ui.expect::<TextInputState>("a").text(), "kad");
+        ui.expect::<TextInputState>("b").set_caret(3);
+        (ui, engine)
+    }
+
+    #[test]
+    fn a_late_commit_after_a_field_change_is_ignored_once() {
+        let (mut ui, mut engine) = moved_to_b_while_composing();
+        for expected in ["old", "oldka", "oldkaka"] {
+            compose(&mut engine, &[InputMethodEvent::Commit("ka".to_string())]);
+            edit(&mut engine, &mut ui);
+            assert_eq!(ui.expect::<TextInputState>("b").text(), expected);
+            finish_frame(&mut engine, &mut ui, &two_inputs());
+        }
+    }
+
+    #[test]
+    fn a_key_a_click_or_a_preedit_after_a_field_change_makes_the_same_commit_count() {
+        let key = |engine: &mut Engine| type_letter(engine, "x");
+        let click = |engine: &mut Engine| click_at(engine, point(45.0, 30.0));
+        let preedit = |engine: &mut Engine| {
+            compose(engine, &[InputMethodEvent::Preedit("k".to_string())]);
+        };
+        let inputs: [fn(&mut Engine); 3] = [key, click, preedit];
+        for (input, expected) in inputs.into_iter().zip(["oldxka", "oldka", "oldka"]) {
+            let (mut ui, mut engine) = moved_to_b_while_composing();
+            input(&mut engine);
+            compose(&mut engine, &[InputMethodEvent::Commit("ka".to_string())]);
+            edit(&mut engine, &mut ui);
+            assert_eq!(ui.expect::<TextInputState>("b").text(), expected);
         }
     }
 

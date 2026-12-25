@@ -345,7 +345,7 @@ impl Focus {
     fn handle_input_method(&mut self, event: &InputMethodEvent) {
         let field = self.focused.filter(|id| self.composing_fields.contains(id));
         match event {
-            InputMethodEvent::Enabled => self.committed_by_focus_loss = None,
+            InputMethodEvent::Enabled => {}
             InputMethodEvent::Disabled => {
                 self.finish_composition();
             }
