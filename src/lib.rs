@@ -19,7 +19,6 @@ mod scrolling;
 mod store;
 mod style;
 mod text;
-#[cfg_attr(not(test), expect(dead_code, reason = "text inputs not written yet"))]
 mod text_edit;
 mod theme;
 mod ui;
@@ -42,5 +41,5 @@ pub use theme::{Metrics, Theme, Typography};
 pub use ui::{App, Ui};
 pub use widget::{
     Button, ButtonStyle, Checkbox, CheckboxState, CheckboxStyle, Column, Label, Row, ScrollView,
-    ScrollViewState, ScrollViewStyle, Widget,
+    ScrollViewState, ScrollViewStyle, TextInput, TextInputState, TextInputStyle, Widget,
 };

@@ -73,6 +73,7 @@ pub(crate) struct TextEdit {
 }
 
 impl TextEdit {
+    #[cfg(test)]
     pub(crate) fn new(text: &str) -> TextEdit {
         let mut edit = TextEdit::default();
         edit.set_text(text);
@@ -89,6 +90,7 @@ impl TextEdit {
         self.select(self.text.len(), self.text.len());
     }
 
+    #[cfg_attr(not(test), expect(dead_code, reason = "text inputs not written yet"))]
     pub(crate) fn set_masked(&mut self, masked: bool) {
         self.masked = masked;
     }

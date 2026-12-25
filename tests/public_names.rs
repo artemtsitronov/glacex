@@ -8,7 +8,8 @@ use glacex::{
     Column, CursorIcon, Edges, Error, Fill, FontFamily, FontWeight, Gradient, GradientKind,
     GradientStop, Id, ImageHandle, Interaction, IntoEdges, IntoId, IntoPixels, Justify, Key, Label,
     Length, Metrics, Modifiers, Point, Row, ScrollView, ScrollViewState, ScrollViewStyle,
-    ShadowStyle, Stateful, TextStyle, Theme, Typography, Ui, Widget,
+    ShadowStyle, Stateful, TextInput, TextInputState, TextInputStyle, TextStyle, Theme, Typography,
+    Ui, Widget,
 };
 
 #[derive(Style, Clone, Debug)]
@@ -256,4 +257,31 @@ fn a_widget_author_can_name_the_scrolling_methods() {
         |context, rect| context.scroll_delta(rect);
     let _reveal_delta: fn(&mut PaintContext<'_>, Rect) -> Point =
         |context, rect| context.reveal_delta(rect);
+}
+
+#[test]
+fn an_app_can_name_the_text_input_api() {
+    let _input = TextInput::new()
+        .id("name")
+        .default_text("Ada")
+        .placeholder("Name")
+        .style(
+            TextInputStyle::new()
+                .fill(Fill::Solid(Color::WHITE))
+                .border(Border::new(1.0, Color::BLACK))
+                .text_style(TextStyle::new())
+                .placeholder_color(Color::BLACK)
+                .selection_color(Color::BLUE)
+                .caret_color(Color::BLACK)
+                .cursor(CursorIcon::Text),
+        );
+    let _from_theme: fn(Theme) -> TextInputStyle = TextInputStyle::from_theme;
+
+    let mut state = TextInputState::default();
+    state.set_text("Ada");
+    state.set_caret(1);
+    state.set_selection(0..2);
+    assert_eq!((state.text(), state.selection()), ("Ada", 0..2));
+    assert_eq!(state.caret(), 2);
+    assert!(!state.changed() && !state.submitted() && !state.cancelled());
 }

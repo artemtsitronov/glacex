@@ -360,7 +360,8 @@ mod tests {
     use crate::layout::{Align, Justify, LayoutProps};
     use crate::style::Stateful;
     use crate::widget::{
-        ButtonStyle, CheckboxStyle, Label, Row, ScrollView, ScrollViewState, TextField,
+        ButtonStyle, CheckboxStyle, Label, Row, ScrollView, ScrollViewState, TextField, TextInput,
+        TextInputState,
     };
     use winit::keyboard::{Key as WindowKey, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 
@@ -2370,6 +2371,37 @@ mod tests {
         assert_eq!(engine.input_snapshot().pressed, [Key::Escape]);
         frame_with(&mut engine, &store, &field(true));
         assert_eq!(events(&mut engine), (false, false));
+    }
+
+    #[test]
+    fn a_clicked_text_input_shows_its_ring_and_draws_what_is_typed() {
+        let mut ui = Ui::default();
+        let mut engine = Engine::default();
+        let input = TextInput::new().id("name").default_text("Ad").width(200);
+        frame_with(&mut engine, &ui.store, &input);
+        engine.mouse.move_to(point(5.0, 5.0));
+        engine.mouse.set_left(true, Instant::now());
+        frame_with(&mut engine, &ui.store, &input);
+        assert!(focus_ring(&engine).is_some());
+
+        type_letter(&mut engine, "a");
+        engine.begin_frame(ui.store.get_mut());
+        engine.edit_text(
+            ui.store.get_mut(),
+            ui.clipboard.as_mut(),
+            &mut FakeText::new(),
+            Instant::now(),
+        );
+        let state = ui.expect::<TextInputState>("name");
+        assert!(state.changed());
+        assert_eq!(state.text(), "Ada");
+        frame_with(&mut engine, &ui.store, &input);
+        let drawn = |(_, element): &(_, DrawElement)| match element {
+            DrawElement::Text(text) => Some(text.text.clone()),
+            DrawElement::Shape(_) => None,
+        };
+        let texts: Vec<String> = engine.draw_queue.iter().filter_map(drawn).collect();
+        assert_eq!(texts, ["Ada"]);
     }
 
     type Taken = Rc<RefCell<Vec<(&'static str, KeyPress)>>>;

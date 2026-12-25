@@ -7,9 +7,7 @@ mod optional;
 mod placement;
 mod row;
 mod scroll_view;
-#[cfg_attr(not(test), expect(dead_code, reason = "text inputs not written yet"))]
 mod text_field;
-#[cfg_attr(not(test), expect(dead_code, reason = "text inputs not written yet"))]
 mod text_input;
 
 pub use button::{Button, ButtonStyle};
@@ -18,12 +16,15 @@ pub use column::Column;
 pub use label::Label;
 pub use row::Row;
 pub use scroll_view::{ScrollView, ScrollViewState, ScrollViewStyle};
+pub use text_input::{TextInput, TextInputState, TextInputStyle};
 
 pub(crate) use axis::Axis;
 pub(crate) use placement::root_rect;
 pub(crate) use text_field::{EditContext, TextField};
 
 use std::time::Duration;
+
+use glyphon::FontSystem;
 
 use crate::advanced::Capabilities;
 use crate::draw_queue::{DrawElement, DrawQueue, Layer, ShapeElement, TextElement};
@@ -83,6 +84,7 @@ pub(crate) struct FrameInfo {
 }
 
 pub(crate) type ClickAction = fn(&mut Store, Id);
+type FontPaint = Box<dyn FnOnce(&mut PaintContext<'_>, &mut FontSystem)>;
 pub(crate) type FindTextField = fn(&mut Store, Id) -> Option<&mut TextField>;
 
 struct Appeared;
@@ -163,6 +165,8 @@ pub struct PaintContext<'a> {
     pub(crate) unscrollable_views: Vec<(Id, String)>,
     focus_outline: Option<FocusOutline>,
     focus_ring: Option<FocusOutline>,
+    always_shows_ring: bool,
+    font_paint: Option<FontPaint>,
     scroll_frames: Vec<ScrollFrame>,
     #[cfg(feature = "accessibility")]
     pub(crate) accessibility: Option<crate::accessibility::NodeList>,
@@ -212,6 +216,8 @@ impl<'a> PaintContext<'a> {
             unscrollable_views: Vec::new(),
             focus_outline: None,
             focus_ring: None,
+            always_shows_ring: false,
+            font_paint: None,
             scroll_frames: Vec::new(),
             #[cfg(feature = "accessibility")]
             accessibility: None,
@@ -246,6 +252,7 @@ impl<'a> PaintContext<'a> {
         self.is_hit_testable = false;
         self.cursor_icon = None;
         self.focus_outline = None;
+        self.always_shows_ring = false;
     }
 
     pub(crate) fn declare_focusable(&mut self, default_focused: bool) {
@@ -285,7 +292,8 @@ impl<'a> PaintContext<'a> {
         if self.focus.is_some_and(|focus| focus.reveals(self.id)) {
             self.scroll_into_view(outer);
         }
-        let shows_ring = self.focus.is_some_and(|focus| focus.shows_ring(self.id));
+        let shows_ring = self.focus.is_some_and(|focus| focus.shows_ring(self.id))
+            || (self.always_shows_ring && self.is_focused());
         if focusable && !self.disabled && shows_ring && self.visible(rect).is_some() {
             self.focus_ring = self.visible(outer).map(|rect| FocusOutline {
                 rect,
@@ -357,7 +365,23 @@ impl<'a> PaintContext<'a> {
         }
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "text inputs not written yet"))]
+    pub(crate) fn always_show_focus_ring(&mut self) {
+        self.always_shows_ring = true;
+    }
+
+    pub(crate) fn paint_with_fonts(
+        &mut self,
+        paint: impl FnOnce(&mut PaintContext<'_>, &mut FontSystem) + 'static,
+    ) {
+        self.font_paint = Some(Box::new(paint));
+    }
+
+    pub(crate) fn finish_font_paint(&mut self, context: &mut LayoutContext) {
+        if let Some(paint) = self.font_paint.take() {
+            paint(self, context.text.font_system());
+        }
+    }
+
     pub(crate) fn add_text_field(&mut self, find: FindTextField, single_line: bool) {
         self.text_fields.push((self.id, find));
         self.take_keys(move |press| text_field::takes(press, Platform::CURRENT, single_line));

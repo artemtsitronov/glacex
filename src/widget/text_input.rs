@@ -1,7 +1,20 @@
 use std::ops::Range;
 
-use super::text_field::TextField;
+use super::text_field::{FieldLook, TextField};
+use super::{LayoutContext, PaintContext, Widget};
+use crate::Theme;
 use crate::advanced::derive_support::mark_changed;
+use crate::advanced::{LayoutProps, Style, StyleMask, Widget as WidgetDerive};
+use crate::animation::{Fade, Motion};
+use crate::draw_queue::ShapeElement;
+use crate::geometry::{Constraints, MeasurablePath, Rect, Size};
+use crate::id::Id;
+use crate::layout::Edges;
+use crate::store::Store;
+use crate::style::{Border, Color, CursorIcon, Fill, StateWeights, Stateful};
+use crate::text::TextStyle;
+
+const NATURAL_WIDTH: f32 = 200.0;
 
 pub struct TextInputState {
     field: TextField,
@@ -58,6 +71,201 @@ impl TextInputState {
 
     pub fn cancelled(&self) -> bool {
         self.field.cancelled()
+    }
+}
+
+#[derive(Default)]
+struct TextInputMotion {
+    hover: Fade,
+    focus: Fade,
+}
+
+#[derive(Style, Debug, Clone)]
+pub struct TextInputStyle {
+    fill: Stateful<Fill>,
+    border: Stateful<Border>,
+    text_style: Stateful<TextStyle>,
+    placeholder_color: Stateful<Color>,
+    selection_color: Stateful<Color>,
+    caret_color: Stateful<Color>,
+    cursor: Stateful<CursorIcon>,
+    set: StyleMask,
+}
+
+impl TextInputStyle {
+    pub fn from_theme(theme: Theme) -> Self {
+        let border_width = theme.metrics.border_width;
+        let text_style = theme.typography.body;
+
+        TextInputStyle {
+            fill: Stateful::new(Fill::Solid(theme.surface))
+                .disabled(Fill::Solid(theme.disabled_bg)),
+            border: Stateful::new(Border::new(border_width, theme.border))
+                .hovered(Border::new(border_width, theme.border_strong))
+                .focused(Border::new(border_width, theme.border_strong))
+                .disabled(Border::new(border_width, theme.disabled_border)),
+            text_style: Stateful::new(text_style.color(theme.text_primary))
+                .disabled(text_style.color(theme.disabled_text)),
+            placeholder_color: Stateful::new(theme.text_muted).disabled(theme.disabled_text),
+            selection_color: Stateful::new(theme.selection),
+            caret_color: Stateful::new(theme.text_primary),
+            cursor: Stateful::new(CursorIcon::Text).disabled(CursorIcon::Default),
+            set: StyleMask::NONE,
+        }
+    }
+}
+
+#[derive(WidgetDerive)]
+pub struct TextInput {
+    id: Option<Id>,
+    disabled: bool,
+    focusable: bool,
+    default_focused: bool,
+    layout: LayoutProps,
+    style: TextInputStyle,
+    default_text: String,
+    placeholder: String,
+}
+
+impl TextInput {
+    pub fn new() -> Self {
+        TextInput {
+            id: None,
+            disabled: false,
+            focusable: true,
+            default_focused: false,
+            layout: LayoutProps::default(),
+            style: TextInputStyle::new(),
+            default_text: String::new(),
+            placeholder: String::new(),
+        }
+    }
+
+    pub fn default_text(mut self, default_text: impl Into<String>) -> Self {
+        self.default_text = default_text.into();
+        self
+    }
+
+    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
+        self.placeholder = placeholder.into();
+        self
+    }
+
+    fn resolved_style(&self, theme: Theme) -> TextInputStyle {
+        self.style
+            .clone()
+            .merge_onto(TextInputStyle::from_theme(theme))
+    }
+}
+
+impl Default for TextInput {
+    fn default() -> Self {
+        TextInput::new()
+    }
+}
+
+fn field_of(store: &mut Store, id: Id) -> Option<&mut TextField> {
+    store
+        .get::<TextInputState>(id)
+        .map(|state| &mut state.field)
+}
+
+fn padding(theme: Theme) -> Edges {
+    Edges {
+        top: theme.metrics.control_pad_y,
+        right: theme.metrics.field_pad_x,
+        bottom: theme.metrics.control_pad_y,
+        left: theme.metrics.field_pad_x,
+    }
+}
+
+impl Widget for TextInput {
+    fn measure(&self, context: &mut LayoutContext, constraints: Constraints) -> Size {
+        let theme = context.theme();
+        let padding = padding(theme);
+        let text_style = self
+            .resolved_style(theme)
+            .text_style
+            .resolve(StateWeights::IDLE);
+        constraints.constrain(Size {
+            width: NATURAL_WIDTH,
+            height: text_style.line_height + padding.top + padding.bottom,
+        })
+    }
+
+    fn paint(&self, context: &mut PaintContext<'_>, rect: Rect) {
+        let theme = context.theme();
+        let style = self.resolved_style(theme);
+        let interaction = context.interaction(rect);
+        let disabled = context.is_disabled();
+        let focused = context.is_focused();
+        let delta_time = context.delta_time();
+
+        context.state_or_init(|| TextInputState::new(&self.default_text));
+        let motion = context.state_or_init(TextInputMotion::default);
+        let hover = motion
+            .hover
+            .update(interaction.hovered(), delta_time, Motion::SNAPPY);
+        let focus = motion.focus.update(focused, delta_time, Motion::SNAPPY);
+        if !(motion.hover.is_settled() && motion.focus.is_settled()) {
+            context.request_frame();
+        }
+        let weights = StateWeights::IDLE
+            .hovered(hover)
+            .focused(focus)
+            .disabled(StateWeights::when(disabled));
+
+        context.set_cursor_icon(style.cursor.resolve(weights));
+        context.ignore_activation();
+        context.always_show_focus_ring();
+        context.add_text_field(field_of, true);
+
+        let border = style.border.resolve(weights);
+        let radius = [theme.metrics.radius_sm; 4];
+        context.outline_focus(
+            rect.inflate(border.width),
+            radius.map(|radius| radius + border.width),
+        );
+        let path = MeasurablePath::rect(rect, radius);
+        let mut shape = ShapeElement::new(path, style.fill.resolve(weights));
+        shape.border = border;
+        context.draw_shape(shape);
+
+        let idle = style.text_style.resolve(StateWeights::IDLE);
+        let text_style = style.text_style.resolve(weights);
+        let look = FieldLook {
+            area: rect.inset(Edges {
+                top: 0.0,
+                bottom: 0.0,
+                ..padding(theme)
+            }),
+            text_style: text_style
+                .or_color(theme.text_primary)
+                .font_size(idle.font_size)
+                .line_height(idle.line_height),
+            placeholder: self.placeholder.clone(),
+            placeholder_color: style.placeholder_color.resolve(weights),
+            focused,
+            scale_factor: context.scale_factor(),
+        };
+        let selection_color = style.selection_color.resolve(weights);
+        let caret_color = style.caret_color.resolve(weights);
+        context.paint_with_fonts(move |context, font_system| {
+            let state = context.state_or_init(TextInputState::default);
+            let view = state.field.view(font_system, &look);
+            for (rect, color) in view
+                .selection
+                .into_iter()
+                .map(|rect| (rect, selection_color))
+                .chain(view.caret.map(|rect| (rect, caret_color)))
+            {
+                let path = MeasurablePath::rect(rect, [0.0; 4]);
+                let mut shape = ShapeElement::new(path, Fill::Solid(color));
+                shape.clip = Some(look.area);
+                context.draw_shape(shape);
+            }
+            context.draw_text(view.text);
+        });
     }
 }
 

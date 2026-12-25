@@ -44,6 +44,7 @@ pub(crate) fn paint_tree(
         paint_context.register_hit(rect);
     }
     widget.paint(paint_context, rect);
+    paint_context.finish_font_paint(layout_context);
     paint_context.finish_widget(rect, focusable);
     #[cfg(feature = "accessibility")]
     let accessibility_parent = paint_context.open_node(widget, rect);
