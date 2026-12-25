@@ -165,7 +165,6 @@ pub struct PaintContext<'a> {
     pub(crate) unscrollable_views: Vec<(Id, String)>,
     focus_outline: Option<FocusOutline>,
     focus_ring: Option<FocusOutline>,
-    always_shows_ring: bool,
     font_paint: Option<FontPaint>,
     scroll_frames: Vec<ScrollFrame>,
     #[cfg(feature = "accessibility")]
@@ -216,7 +215,6 @@ impl<'a> PaintContext<'a> {
             unscrollable_views: Vec::new(),
             focus_outline: None,
             focus_ring: None,
-            always_shows_ring: false,
             font_paint: None,
             scroll_frames: Vec::new(),
             #[cfg(feature = "accessibility")]
@@ -252,7 +250,6 @@ impl<'a> PaintContext<'a> {
         self.is_hit_testable = false;
         self.cursor_icon = None;
         self.focus_outline = None;
-        self.always_shows_ring = false;
     }
 
     pub(crate) fn declare_focusable(&mut self, default_focused: bool) {
@@ -292,8 +289,7 @@ impl<'a> PaintContext<'a> {
         if self.focus.is_some_and(|focus| focus.reveals(self.id)) {
             self.scroll_into_view(outer);
         }
-        let shows_ring = self.focus.is_some_and(|focus| focus.shows_ring(self.id))
-            || (self.always_shows_ring && self.is_focused());
+        let shows_ring = self.focus.is_some_and(|focus| focus.shows_ring(self.id));
         if focusable && !self.disabled && shows_ring && self.visible(rect).is_some() {
             self.focus_ring = self.visible(outer).map(|rect| FocusOutline {
                 rect,
@@ -363,10 +359,6 @@ impl<'a> PaintContext<'a> {
         if !self.click_actions.iter().any(|(id, _)| *id == self.id) {
             self.click_actions.push((self.id, action));
         }
-    }
-
-    pub(crate) fn always_show_focus_ring(&mut self) {
-        self.always_shows_ring = true;
     }
 
     pub(crate) fn paint_with_fonts(

@@ -2374,7 +2374,7 @@ mod tests {
     }
 
     #[test]
-    fn a_clicked_text_input_shows_its_ring_and_draws_what_is_typed() {
+    fn a_clicked_text_input_draws_what_is_typed_and_shows_a_ring_only_after_tab() {
         let mut ui = Ui::default();
         let mut engine = Engine::default();
         let input = TextInput::new().id("name").default_text("Ad").width(200);
@@ -2382,7 +2382,8 @@ mod tests {
         engine.mouse.move_to(point(5.0, 5.0));
         engine.mouse.set_left(true, Instant::now());
         frame_with(&mut engine, &ui.store, &input);
-        assert!(focus_ring(&engine).is_some());
+        assert_eq!(focused(&engine), Some(Id::new("name")));
+        assert!(focus_ring(&engine).is_none());
 
         type_letter(&mut engine, "a");
         engine.begin_frame(ui.store.get_mut());
@@ -2402,6 +2403,11 @@ mod tests {
         };
         let texts: Vec<String> = engine.draw_queue.iter().filter_map(drawn).collect();
         assert_eq!(texts, ["Ada"]);
+        assert!(focus_ring(&engine).is_none());
+
+        tab(&mut engine);
+        frame_with(&mut engine, &ui.store, &input);
+        assert!(focus_ring(&engine).is_some());
     }
 
     type Taken = Rc<RefCell<Vec<(&'static str, KeyPress)>>>;

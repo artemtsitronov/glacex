@@ -1,5 +1,6 @@
 use glacex::{
-    Align, App, Button, Checkbox, Column, Interaction, Justify, Row, ScrollView, Theme, Ui, Widget,
+    Align, App, Button, Checkbox, Column, Interaction, Justify, Row, ScrollView, TextInput, Theme,
+    Ui, Widget,
 };
 
 struct Demo {
@@ -47,6 +48,7 @@ impl App for Demo {
                     .height(100)
                     .width(200),
             )
+            .child(TextInput::new().id("name").placeholder("Your name hereee"))
             .child(
                 Button::new(
                     Column::new()

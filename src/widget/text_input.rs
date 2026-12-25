@@ -217,7 +217,6 @@ impl Widget for TextInput {
 
         context.set_cursor_icon(style.cursor.resolve(weights));
         context.ignore_activation();
-        context.always_show_focus_ring();
         context.add_text_field(field_of, true);
 
         let border = style.border.resolve(weights);
