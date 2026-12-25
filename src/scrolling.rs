@@ -62,6 +62,19 @@ pub(crate) fn offset_showing(
     nearest_offset_showing(start, end, offset, viewport).clamp(0.0, max_scroll)
 }
 
+pub(crate) fn offset_showing_with_margin(
+    start: f32,
+    end: f32,
+    offset: f32,
+    viewport: f32,
+    max_scroll: f32,
+    margin: f32,
+) -> f32 {
+    let free = (viewport - (end - start)) / 2.0;
+    let margin = margin.min(viewport / 4.0).min(free).max(0.0);
+    offset_showing(start - margin, end + margin, offset, viewport, max_scroll)
+}
+
 pub(crate) fn nearest_offset_showing(start: f32, end: f32, offset: f32, viewport: f32) -> f32 {
     let viewport_end = offset + viewport;
     let fits_inside = start >= offset && end <= viewport_end;

@@ -12,7 +12,7 @@ use crate::input::{
     EditCommand, FieldEvent, Key, KeyCommand, Platform, ScrollRoom, arrow_command, key_command,
 };
 use crate::render::{TextLayout, masked};
-use crate::scrolling::offset_showing;
+use crate::scrolling::offset_showing_with_margin;
 use crate::style::Color;
 use crate::text::TextStyle;
 use crate::text_edit::{
@@ -20,6 +20,7 @@ use crate::text_edit::{
 };
 
 const CARET_WIDTH: f32 = 2.0;
+const CARET_MARGIN: f32 = 1.5;
 const DRAG_SCROLL_RATE: f32 = 15.0;
 const LONGEST_DRAG_STEP: f32 = 0.05;
 const BLINK_INTERVAL: Duration = Duration::from_millis(500);
@@ -97,6 +98,7 @@ pub(crate) struct TextField {
     scroll: f32,
     scroll_target: f32,
     revealed: Option<Revealed>,
+    placed_by_pointer: bool,
     painted: Option<Painted>,
     drag: Option<Drag>,
     drag_scrolls: bool,
@@ -115,6 +117,7 @@ impl Default for TextField {
             scroll: 0.0,
             scroll_target: 0.0,
             revealed: None,
+            placed_by_pointer: false,
             painted: None,
             drag: None,
             drag_scrolls: false,
@@ -140,6 +143,7 @@ impl TextField {
     }
 
     pub(crate) fn set_text(&mut self, text: &str) -> bool {
+        self.placed_by_pointer = false;
         let text = cleaned(text, self.edit.is_single_line());
         let differs = text != self.edit.text();
         if differs {
@@ -157,6 +161,7 @@ impl TextField {
     }
 
     pub(crate) fn select(&mut self, selection: Range<usize>) -> bool {
+        self.placed_by_pointer = false;
         let before = (self.edit.anchor(), self.edit.caret());
         self.edit.select(selection.start, selection.end);
         before != (self.edit.anchor(), self.edit.caret())
@@ -204,7 +209,19 @@ impl TextField {
         } else if self.revealed.as_ref() != Some(&revealed) {
             let end = caret + CARET_WIDTH;
             let width = area.size.width;
-            self.jump_to(offset_showing(caret, end, self.scroll, width, max_scroll));
+            let margin = if std::mem::take(&mut self.placed_by_pointer) {
+                0.0
+            } else {
+                CARET_MARGIN * text_style.font_size
+            };
+            self.jump_to(offset_showing_with_margin(
+                caret,
+                end,
+                self.scroll,
+                width,
+                max_scroll,
+                margin,
+            ));
             self.revealed = Some(revealed);
         } else {
             self.turn_wheel(look, max_scroll, right_to_left);
@@ -330,6 +347,7 @@ impl TextField {
         font_system: &mut FontSystem,
         now: Instant,
     ) {
+        self.placed_by_pointer = event != FieldEvent::TabbedInto;
         match event {
             FieldEvent::TabbedInto => {
                 if self.edit.is_single_line() {
@@ -433,6 +451,7 @@ impl TextField {
     }
 
     pub(crate) fn press(&mut self, press: &KeyPress, context: &mut EditContext<'_>) {
+        self.placed_by_pointer = false;
         let revision = self.edit.revision();
         if let Some(key) = press.key()
             && let Some(command) = self.command(key, press, context)
@@ -1170,5 +1189,62 @@ mod tests {
         }
         assert_eq!(field.scroll, 40.0);
         assert!(!field.view(fonts.font_system(), &look(true)).scrolls);
+    }
+
+    #[test]
+    fn keys_keep_room_beside_the_caret_but_the_mouse_does_not_move_the_text() {
+        let mut fonts = FakeText::new();
+        let mut clipboard: Box<dyn Clipboard> = Box::default();
+        let hebrew = "\u{5d0}\u{5d1} ".repeat(20);
+        let latin = "ab ".repeat(20);
+        for (text, letter) in [(&latin, 'c'), (&hebrew, '\u{5d2}')] {
+            let mut field = TextField::new(text, true);
+            field.view(fonts.font_system(), &look(true));
+            field.select(30..30);
+            let max_scroll = field.painted.as_ref().unwrap().max_scroll;
+            for press in [
+                pressed(Key::ArrowLeft, ModifiersState::empty()),
+                pressed(Key::ArrowRight, ModifiersState::empty()),
+                typed(letter),
+            ] {
+                for scrolled_to in [0.0, max_scroll] {
+                    field.jump_to(scrolled_to);
+                    press_all(&mut field, clipboard.as_mut(), std::slice::from_ref(&press));
+                    let caret = field.view(fonts.font_system(), &look(true)).caret.unwrap();
+                    let room = if scrolled_to == 0.0 {
+                        110.0 - caret.right()
+                    } else {
+                        caret.x() - 10.0
+                    };
+                    assert!((room - 21.0).abs() <= 1.0, "{press:?} {room}");
+                }
+            }
+
+            field.view(fonts.font_system(), &look(true));
+            let before = field.scroll;
+            for x in [12.0, 107.0] {
+                mouse(
+                    &mut field,
+                    &mut fonts,
+                    Instant::now(),
+                    &[(0, click(x, 1, false))],
+                );
+                field.view(fonts.font_system(), &look(true));
+                assert!((field.scroll - before).abs() <= 3.0);
+            }
+            let start = Instant::now();
+            let events = [(0, click(60.0, 1, false)), (16, drag(130.0))];
+            let before = field.scroll;
+            mouse(&mut field, &mut fonts, start, &events);
+            field.view(fonts.font_system(), &look(true));
+            assert!((field.scroll - before - 20.0 * DRAG_SCROLL_RATE * 0.016).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn a_field_narrower_than_its_margins_keeps_a_quarter_on_each_side() {
+        let narrow = |viewport| offset_showing_with_margin(50.0, 52.0, 0.0, viewport, 400.0, 21.0);
+        assert_eq!(narrow(40.0), 22.0);
+        assert_eq!(narrow(2.0), 50.0);
     }
 }
