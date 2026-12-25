@@ -1,7 +1,8 @@
 use std::ops::Range;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use glyphon::FontSystem;
+use glyphon::{Buffer, FontSystem};
 
 use crate::advanced::KeyPress;
 use crate::animation::{Motion, animate_towards};
@@ -59,6 +60,7 @@ pub(crate) struct FieldLook {
 
 pub(crate) struct FieldView {
     pub(crate) text: TextElement,
+    pub(crate) laid_out: Arc<Buffer>,
     pub(crate) selection: Vec<Rect>,
     pub(crate) underlines: Vec<Rect>,
     pub(crate) caret: Option<Rect>,
@@ -316,6 +318,7 @@ impl TextField {
                 position: origin,
                 bounds: area,
             },
+            laid_out: self.layout.buffer(),
             selection: selection
                 .into_iter()
                 .map(|rect| rect.translate(origin))

@@ -219,7 +219,11 @@ impl Painter {
                 DrawElement::Text(text) => {
                     let position = [text.position.x, text.position.y];
                     let bounds = rect_edges(text.bounds);
-                    if overlay {
+                    if let Some(buffer) = &text.laid_out {
+                        let color = text.style.color;
+                        self.text
+                            .draw_laid_out(buffer.clone(), color, position, bounds, overlay);
+                    } else if overlay {
                         self.draw_overlay_text(&text.text, &text.style, position, bounds);
                     } else {
                         self.draw_text(&text.text, &text.style, position, bounds);

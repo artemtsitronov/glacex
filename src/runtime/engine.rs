@@ -50,6 +50,7 @@ pub(crate) struct Engine {
     edited_fields: Vec<(Id, FindTextField)>,
     cursor_icon: CursorIcon,
     window_inactive: bool,
+    lost_window_focus: bool,
     composition_area: Option<(Id, Rect)>,
     #[cfg(feature = "accessibility")]
     accessibility: crate::accessibility::Accessibility,
@@ -288,6 +289,9 @@ impl Engine {
                 field.clear_events();
             }
         }
+        if std::mem::replace(&mut self.lost_window_focus, self.window_inactive) {
+            clipboard.forget_primary();
+        }
         let is_dragging = self.mouse.is_held(MouseButton::Left);
         for (id, find) in &self.text_fields {
             let presses = self.focus.taken_presses(*id, 0);
@@ -373,6 +377,7 @@ impl Engine {
     pub(crate) fn set_window_active(&mut self, active: bool) {
         self.window_inactive = !active;
         if !active {
+            self.lost_window_focus = true;
             self.cancel_input();
             self.keyboard_mut()
                 .push_input_method(InputMethodEvent::WindowDeactivated);
@@ -400,6 +405,10 @@ impl Engine {
 
     pub(crate) fn draw_queue(&self) -> &DrawQueue {
         &self.draw_queue
+    }
+
+    pub(crate) fn clear_draw_queue(&mut self) {
+        self.draw_queue.clear();
     }
 }
 
@@ -2515,6 +2524,33 @@ mod tests {
     }
 
     #[test]
+    fn typing_does_not_copy_the_layout_that_was_drawn_before() {
+        let (mut ui, mut engine) = (Ui::default(), Engine::default());
+        let input = TextInput::new().id("a").default_text("old");
+        frame_with(&mut engine, &ui.store, &input);
+        engine.request_focus(vec![FocusRequest::Focus(Id::new("a"))]);
+        frame_with(&mut engine, &ui.store, &input);
+        let drawn = |engine: &Engine| {
+            let mut texts = engine.draw_queue.iter().filter_map(|(_, element)| {
+                let DrawElement::Text(text) = element else {
+                    return None;
+                };
+                text.laid_out.as_ref().map(std::sync::Arc::as_ptr)
+            });
+            texts.next().expect("the field draws its own layout")
+        };
+        let before = drawn(&engine);
+        engine.clear_draw_queue();
+        type_letter(&mut engine, "a");
+        press_key(&mut engine, NamedKey::ArrowLeft, KeyCode::ArrowLeft, false);
+        type_letter(&mut engine, "a");
+        edit(&mut engine, &mut ui);
+        frame_with(&mut engine, &ui.store, &input);
+        assert_eq!(ui.expect::<TextInputState>("a").text().len(), 5);
+        assert_eq!(drawn(&engine), before);
+    }
+
+    #[test]
     fn a_clicked_text_input_draws_what_is_typed_and_shows_a_ring_only_after_tab() {
         let mut ui = Ui::default();
         let mut engine = Engine::default();
@@ -2961,6 +2997,61 @@ mod tests {
                 &[&press, &release, &select_and_paste, &pasted_at_once],
             );
             assert_eq!(once, ["old"]);
+        }
+
+        #[cfg(feature = "clipboard")]
+        #[test]
+        fn our_own_selection_is_pasted_while_the_system_has_none_until_the_window_loses_focus() {
+            use crate::clipboard::{FallbackClipboard, SharedClipboard};
+
+            struct DropsPrimary;
+
+            impl SharedClipboard for DropsPrimary {
+                fn read(&mut self) -> Result<Option<String>, String> {
+                    Ok(None)
+                }
+                fn write(&mut self, _text: &str) -> Result<(), String> {
+                    Ok(())
+                }
+                fn write_primary(&mut self, _text: &str) -> Result<(), String> {
+                    Ok(())
+                }
+            }
+
+            let select_then_paste = |is_password: bool, between: Step<'_>| {
+                let (mut ui, mut engine) = (Ui::default(), Engine::default());
+                ui.clipboard = Box::new(FallbackClipboard::new(DropsPrimary));
+                let input = TextInput::new().id("a").default_text("old").height(20);
+                let root = Column::new().child(input.password(is_password));
+                let mut frame = |step: Step<'_>| {
+                    step(&mut engine, &mut ui);
+                    edit(&mut engine, &mut ui);
+                    finish_frame(&mut engine, &mut ui, &root);
+                    ui.expect::<TextInputState>("a").text().to_string()
+                };
+                frame(&|_, _| {});
+                frame(&|engine, _| {
+                    engine.mouse_mut().move_to(point(45.0, 10.0));
+                    engine.mouse_mut().set_left(true, Instant::now());
+                });
+                frame(&|engine, _| engine.mouse_mut().move_to(point(5.0, 10.0)));
+                frame(between);
+                frame(&|engine, _| engine.mouse_mut().set_left(false, Instant::now()));
+                frame(&|engine, _| engine.set_window_active(true));
+                frame(&|engine, _| middle_click(engine, point(45.0, 10.0)))
+            };
+            let release: Step<'_> = &|engine, _| engine.mouse_mut().set_left(false, Instant::now());
+            let lose_focus: Step<'_> = &|engine, _| engine.set_window_active(false);
+            let release_and_lose_focus: Step<'_> = &|engine, ui| {
+                release(engine, ui);
+                edit(engine, ui);
+                engine.set_window_active(false);
+                engine.set_window_active(true);
+            };
+            assert_eq!(select_then_paste(false, release), "oldold");
+            assert_eq!(select_then_paste(false, lose_focus), "old");
+            assert_eq!(select_then_paste(false, release_and_lose_focus), "old");
+            assert_eq!(select_then_paste(true, release), "old");
         }
     }
 

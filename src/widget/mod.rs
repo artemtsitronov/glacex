@@ -22,12 +22,13 @@ pub(crate) use axis::Axis;
 pub(crate) use placement::root_rect;
 pub(crate) use text_field::{EditContext, FieldWheel, TextField};
 
+use std::sync::Arc;
 use std::time::Duration;
 
-use glyphon::FontSystem;
+use glyphon::{Buffer, FontSystem};
 
 use crate::advanced::Capabilities;
-use crate::draw_queue::{DrawElement, DrawQueue, Layer, ShapeElement, TextElement};
+use crate::draw_queue::{DrawElement, DrawQueue, Layer, QueuedText, ShapeElement, TextElement};
 use crate::geometry::{Constraints, MeasurablePath, Rect, Size};
 use crate::id::Id;
 use crate::input::HitMap;
@@ -579,13 +580,26 @@ impl<'a> PaintContext<'a> {
         });
     }
 
-    pub fn draw_text(&mut self, mut element: TextElement) {
+    pub fn draw_text(&mut self, element: TextElement) {
+        self.queue_text(element, None);
+    }
+
+    pub(crate) fn draw_laid_out_text(&mut self, element: TextElement, laid_out: Arc<Buffer>) {
+        self.queue_text(element, Some(laid_out));
+    }
+
+    fn queue_text(&mut self, element: TextElement, laid_out: Option<Arc<Buffer>>) {
         let Some(bounds) = clipped(self.clip, element.bounds) else {
             return;
         };
-        element.bounds = bounds;
-        self.draw_queue
-            .push(Layer::BASE, DrawElement::Text(element));
+        let text = QueuedText {
+            text: element.text,
+            style: element.style,
+            position: element.position,
+            bounds,
+            laid_out,
+        };
+        self.draw_queue.push(Layer::BASE, DrawElement::Text(text));
     }
 
     pub fn draw_shape(&mut self, mut element: ShapeElement) {

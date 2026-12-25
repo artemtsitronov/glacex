@@ -359,6 +359,7 @@ impl<A: App> ApplicationHandler for Runner<A> {
                 let wants_frame = request.wants_frame || widget_changed;
                 self.continuing = wants_frame;
                 painter.draw(self.engine.draw_queue());
+                self.engine.clear_draw_queue();
                 painter.present();
                 let cursor_icon = self.engine.cursor_icon();
                 if cursor_icon != self.cursor_icon {

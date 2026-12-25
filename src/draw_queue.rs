@@ -1,3 +1,7 @@
+use std::sync::Arc;
+
+use glyphon::Buffer;
+
 use crate::geometry::{Angle, MeasurablePath, Point, Rect, Size};
 use crate::style::{Border, Fill};
 use crate::text::TextStyle;
@@ -93,9 +97,18 @@ pub struct TextElement {
 }
 
 #[derive(Debug, Clone)]
+pub(crate) struct QueuedText {
+    pub(crate) text: String,
+    pub(crate) style: TextStyle,
+    pub(crate) position: Point,
+    pub(crate) bounds: Rect,
+    pub(crate) laid_out: Option<Arc<Buffer>>,
+}
+
+#[derive(Debug, Clone)]
 pub(crate) enum DrawElement {
     Shape(ShapeElement),
-    Text(TextElement),
+    Text(QueuedText),
 }
 
 #[derive(Debug, Default)]

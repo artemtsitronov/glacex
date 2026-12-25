@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 
 use glyphon::cosmic_text::{Fallback, PlatformFallback};
 use glyphon::{
@@ -29,7 +30,12 @@ pub struct CachedText {
     last_used_frame: u64,
 }
 
-type Label = (u64, [f32; 2], [f32; 4], Color);
+enum LabelText {
+    Cached(u64),
+    LaidOut(Arc<glyphon::Buffer>),
+}
+
+type Label = (LabelText, [f32; 2], [f32; 4], Color);
 
 pub fn hash_text_key(
     text: &str,
@@ -47,10 +53,17 @@ pub fn hash_text_key(
     hasher.finish()
 }
 
-fn text_area<'a>(cache: &'a HashMap<u64, CachedText>, label: &Label, scale: f32) -> TextArea<'a> {
-    let (key, position, bounds, color) = label;
+fn text_area<'a>(
+    cache: &'a HashMap<u64, CachedText>,
+    label: &'a Label,
+    scale: f32,
+) -> TextArea<'a> {
+    let (text, position, bounds, color) = label;
     TextArea {
-        buffer: &cache[key].buffer,
+        buffer: match text {
+            LabelText::Cached(key) => &cache[key].buffer,
+            LabelText::LaidOut(buffer) => buffer,
+        },
         left: position[0] * scale,
         top: position[1] * scale,
         scale,
@@ -247,7 +260,25 @@ impl TextLayer {
     ) {
         let key = self.shaper.shape(text, style);
         let color = style.color.unwrap_or(Color::WHITE);
-        self.labels.push((key, position, bounds, color));
+        self.labels
+            .push((LabelText::Cached(key), position, bounds, color));
+    }
+
+    pub(super) fn draw_laid_out(
+        &mut self,
+        buffer: Arc<glyphon::Buffer>,
+        color: Option<Color>,
+        position: [f32; 2],
+        bounds: [f32; 4],
+        overlay: bool,
+    ) {
+        let color = color.unwrap_or(Color::WHITE);
+        let labels = if overlay {
+            &mut self.overlay_labels
+        } else {
+            &mut self.labels
+        };
+        labels.push((LabelText::LaidOut(buffer), position, bounds, color));
     }
 
     pub(super) fn draw_overlay(
@@ -259,7 +290,8 @@ impl TextLayer {
     ) {
         let key = self.shaper.shape(text, style);
         let color = style.color.unwrap_or(Color::WHITE);
-        self.overlay_labels.push((key, position, bounds, color));
+        self.overlay_labels
+            .push((LabelText::Cached(key), position, bounds, color));
     }
 
     /// Upload frame glyphs (call before render pass)
@@ -326,6 +358,7 @@ impl TextLayer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render::TextLayout;
 
     fn lines(shaper: &mut TextShaper, text: &str) -> Vec<(f32, f32)> {
         let key = shaper.shape(text, &TextStyle::new());
@@ -373,6 +406,35 @@ mod tests {
         let style = TextStyle::new().font_family(FontFamily::Custom("Not Installed"));
 
         assert_eq!(families(&mut shaper, "10", &style), ["Geist", "Geist"]);
+    }
+
+    #[test]
+    fn a_text_layout_has_the_glyphs_that_the_painter_would_shape() {
+        let mut shaper = TextShaper::new();
+        let glyphs = |buffer: &glyphon::Buffer| {
+            let runs = buffer.layout_runs();
+            runs.flat_map(|run| {
+                let top = run.line_y;
+                let glyphs = run.glyphs.iter();
+                glyphs.map(move |glyph| (glyph.physical((0.0, top), 1.25).cache_key, glyph.x, top))
+            })
+            .collect::<Vec<_>>()
+        };
+        let mono = TextStyle::new().font_family(FontFamily::Mono);
+        for style in [TextStyle::new(), TextStyle::new().font_size(21.0), mono] {
+            let mut layout = TextLayout::new(&style);
+            for text in [
+                "caf\u{e9} AV",
+                "ab \u{5d0}\u{5d1}\u{5d2} cd",
+                "\u{5d0} a\tb ",
+            ] {
+                layout.update(&mut shaper.font_system, text, &style, None);
+                let key = shaper.shape(text, &style);
+                let painted = glyphs(&shaper.cache[&key].buffer);
+                assert!(!painted.is_empty());
+                assert_eq!(glyphs(&layout.buffer()), painted);
+            }
+        }
     }
 
     #[test]

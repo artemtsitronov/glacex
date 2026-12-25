@@ -1,4 +1,5 @@
-use std::ops::Range;
+use std::ops::{Deref, DerefMut, Range};
+use std::sync::Arc;
 
 use glyphon::cosmic_text::LineEnding;
 use glyphon::{AttrsList, Buffer, BufferLine, FontSystem, LayoutGlyph, LayoutLine, Shaping, Wrap};
@@ -97,8 +98,24 @@ struct Paragraph {
     lines: Vec<Line>,
 }
 
+struct SharedBuffer(Arc<Buffer>);
+
+impl Deref for SharedBuffer {
+    type Target = Buffer;
+
+    fn deref(&self) -> &Buffer {
+        &self.0
+    }
+}
+
+impl DerefMut for SharedBuffer {
+    fn deref_mut(&mut self) -> &mut Buffer {
+        Arc::make_mut(&mut self.0)
+    }
+}
+
 pub(crate) struct TextLayout {
-    buffer: Buffer,
+    buffer: SharedBuffer,
     style: TextStyle,
     paragraphs: Vec<Paragraph>,
     page_height: f32,
@@ -108,7 +125,7 @@ pub(crate) struct TextLayout {
 impl TextLayout {
     pub(crate) fn new(style: &TextStyle) -> TextLayout {
         TextLayout {
-            buffer: Buffer::new_empty(style.to_metrics()),
+            buffer: SharedBuffer(Arc::new(Buffer::new_empty(style.to_metrics()))),
             style: *style,
             paragraphs: Vec::new(),
             page_height: 0.0,
@@ -259,6 +276,10 @@ impl TextLayout {
             width: lines.map(|line| line.width).fold(0.0, f32::max),
             height: self.count() as f32 * self.style.line_height,
         }
+    }
+
+    pub(crate) fn buffer(&self) -> Arc<Buffer> {
+        self.buffer.0.clone()
     }
 
     pub(crate) fn font_size(&self) -> f32 {

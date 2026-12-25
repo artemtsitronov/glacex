@@ -304,7 +304,7 @@ impl Widget for TextInput {
             if let Some(room) = view.room {
                 context.add_scroll_region(rect, room, false);
             }
-            context.draw_text(view.text);
+            context.draw_laid_out_text(view.text, view.laid_out);
             if takes_compositions {
                 context.set_composition_area(view.composition_area);
             }
