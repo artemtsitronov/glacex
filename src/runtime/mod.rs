@@ -1,6 +1,7 @@
 mod engine;
 #[cfg(debug_assertions)]
 mod explicit_ids;
+mod input_method;
 mod runner;
 mod tree;
 

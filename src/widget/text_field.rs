@@ -62,6 +62,7 @@ pub(crate) struct FieldView {
     pub(crate) selection: Vec<Rect>,
     pub(crate) underlines: Vec<Rect>,
     pub(crate) caret: Option<Rect>,
+    pub(crate) composition_area: Rect,
     pub(crate) wake_after: Option<Duration>,
     pub(crate) scrolls: bool,
     pub(crate) room: Option<ScrollRoom>,
@@ -285,6 +286,12 @@ impl TextField {
         } else {
             self.blink(caret_active, look.now)
         };
+        let clamped = |offset: f32| {
+            let right = (area.right() - CARET_WIDTH).max(area.x());
+            snapped(origin.x + offset).clamp(area.x(), right)
+        };
+        let (left, right) = (clamped(caret), clamped(caret_end));
+        let composition_area = Rect::new(left, origin.y, right - left + CARET_WIDTH, line_height);
         let caret = Rect::new(
             snapped(origin.x + caret),
             origin.y,
@@ -312,6 +319,7 @@ impl TextField {
                 .map(|rect| rect.translate(origin))
                 .collect(),
             caret: shows_caret.then_some(caret),
+            composition_area,
             wake_after,
             scrolls: drag_scrolls || glides,
             room,
@@ -1454,5 +1462,27 @@ mod tests {
         let caret = view.caret.unwrap();
         assert!((caret.x() - view.underlines[0].x()).abs() <= 0.5);
         assert!(view.underlines[0].right() <= 110.0);
+    }
+
+    #[test]
+    fn the_candidate_window_follows_the_caret_or_the_converted_part_inside_the_field() {
+        let mut fonts = FakeText::new();
+        let mut field = TextField::new("", true);
+        preedit(&mut field, "kana", Some(4..4));
+        let view = field.view(fonts.font_system(), &look(true));
+        assert_eq!(Some(view.composition_area), view.caret);
+
+        preedit(&mut field, "kana", Some(2..4));
+        let view = field.view(fonts.font_system(), &look(true));
+        let (area, part) = (view.composition_area, view.selection[0]);
+        assert!((area.x() - part.x()).abs() <= 0.5 && area.x() > 10.0);
+        assert!((area.right() - CARET_WIDTH - part.right()).abs() <= 0.5);
+
+        let long = "kana ".repeat(20);
+        preedit(&mut field, &long, Some(0..long.len()));
+        let area = field
+            .view(fonts.font_system(), &look(true))
+            .composition_area;
+        assert_eq!((area.x(), area.right()), (10.0, 110.0));
     }
 }

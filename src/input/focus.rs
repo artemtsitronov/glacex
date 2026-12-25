@@ -115,6 +115,7 @@ pub(crate) struct Focus {
     dragging: Option<Id>,
     composing_fields: Vec<Id>,
     preedit: Option<String>,
+    finished_compositions: u64,
     committed_by_focus_loss: Option<String>,
 }
 
@@ -165,6 +166,10 @@ impl Focus {
         self.field_events
             .iter()
             .any(|(field, _, event)| *field == id && *event == finished)
+    }
+
+    pub(crate) fn finished_compositions(&self) -> u64 {
+        self.finished_compositions
     }
 
     pub(crate) fn is_composing(&self) -> bool {
@@ -376,6 +381,7 @@ impl Focus {
 
     fn finish_composition(&mut self) -> Option<String> {
         let (id, preedit) = self.focused.zip(self.preedit.take())?;
+        self.finished_compositions += 1;
         self.compose(id, CompositionEvent::Finished);
         Some(preedit)
     }

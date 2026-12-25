@@ -2,13 +2,15 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use winit::application::ApplicationHandler;
-use winit::dpi::LogicalSize;
+use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::event::MouseScrollDelta::{LineDelta, PixelDelta};
 use winit::event::{ElementState, MouseButton, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::{Window, WindowId};
 
 use super::engine::Engine;
+use super::input_method::{InputMethod, InputMethodStep};
 use crate::advanced::take_pending_change;
 use crate::clipboard::system_clipboard;
 use crate::error::Error;
@@ -30,6 +32,7 @@ struct Runner<A: App> {
     continuing: bool,
     painter: Option<Painter>,
     cursor_icon: CursorIcon,
+    input_method: InputMethod,
     #[cfg(feature = "accessibility")]
     screen_reader: Option<crate::accessibility::ScreenReader>,
     error: Option<Error>,
@@ -57,6 +60,7 @@ pub(crate) fn run_app<A: App>(app: A) -> Result<(), Error> {
         continuing: false,
         painter: None,
         cursor_icon: CursorIcon::default(),
+        input_method: InputMethod::default(),
         #[cfg(feature = "accessibility")]
         screen_reader: None,
         error: None,
@@ -73,6 +77,29 @@ fn logical_size(window: &Window) -> Size {
     Size {
         width: size.width,
         height: size.height,
+    }
+}
+
+fn apply_to_input_method(window: &Window, step: InputMethodStep) {
+    match step {
+        InputMethodStep::TurnOff => window.set_ime_allowed(false),
+        InputMethodStep::TurnOn => window.set_ime_allowed(true),
+        InputMethodStep::Place(area) => {
+            let handle = window.window_handle().map(|handle| handle.as_raw());
+            let takes_only_a_point = matches!(
+                handle,
+                Ok(RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_))
+            );
+            let top = if takes_only_a_point {
+                area.bottom()
+            } else {
+                area.y()
+            };
+            window.set_ime_cursor_area(
+                LogicalPosition::new(area.x(), top),
+                LogicalSize::new(area.size.width, area.size.height),
+            );
+        }
     }
 }
 
@@ -337,6 +364,10 @@ impl<A: App> ApplicationHandler for Runner<A> {
                 if cursor_icon != self.cursor_icon {
                     self.cursor_icon = cursor_icon;
                     window.set_cursor(cursor_icon.to_window());
+                }
+                let target = self.engine.composition_target();
+                for step in self.input_method.steps_to(target, scale_factor) {
+                    apply_to_input_method(&window, step);
                 }
                 let requests = std::mem::take(&mut self.ui.output);
                 if let Some(title) = requests.title

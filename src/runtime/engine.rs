@@ -14,6 +14,7 @@ use crate::input::Pointer;
 use crate::input::{
     FieldInput, Focus, FocusRequest, InputMethodEvent, InputSnapshot, Key, Keyboard, Platform,
 };
+use crate::runtime::input_method::CompositionTarget;
 use crate::store::Store;
 use crate::style::CursorIcon;
 use crate::text::TextMeasurer;
@@ -48,6 +49,7 @@ pub(crate) struct Engine {
     edited_fields: Vec<(Id, FindTextField)>,
     cursor_icon: CursorIcon,
     window_inactive: bool,
+    composition_area: Option<(Id, Rect)>,
     #[cfg(feature = "accessibility")]
     accessibility: crate::accessibility::Accessibility,
     #[cfg(debug_assertions)]
@@ -116,6 +118,7 @@ impl Engine {
         let focus_frame = std::mem::take(&mut paint_context.focus_frame);
         self.click_actions = std::mem::take(&mut paint_context.click_actions);
         let text_fields = std::mem::take(&mut paint_context.text_fields);
+        self.composition_area = paint_context.composition_area.take();
         let previous_fields = std::mem::replace(&mut self.text_fields, text_fields);
         let cursor_icons = std::mem::take(&mut paint_context.cursor_icons);
         #[cfg(debug_assertions)]
@@ -327,6 +330,16 @@ impl Engine {
         self.cursor_icon
     }
 
+    pub(crate) fn composition_target(&self) -> Option<CompositionTarget> {
+        let (field, area) = self.composition_area?;
+        let is_active = !self.window_inactive && self.focus.focused() == Some(field);
+        is_active.then(|| CompositionTarget {
+            field,
+            finished_compositions: self.focus.finished_compositions(),
+            area,
+        })
+    }
+
     pub(crate) fn input_snapshot(&self) -> InputSnapshot {
         InputSnapshot {
             focused: self.focus.focused(),
@@ -386,6 +399,7 @@ mod tests {
     use crate::geometry::Constraints;
     use crate::id::IntoId;
     use crate::input::Interaction;
+    use crate::runtime::input_method::{InputMethod, InputMethodStep};
     use crate::test_util::{FakeText, fixed};
     use crate::widget::{Button, Checkbox, CheckboxState, Column};
     use std::cell::{Cell, RefCell};
@@ -2749,6 +2763,86 @@ mod tests {
         let hidden_caret = shapes(None);
         assert_eq!(shapes(Some((4, 4))), hidden_caret + 1);
         assert_eq!(shapes(Some((0, 2))), hidden_caret + 2);
+    }
+
+    fn steps(engine: &Engine, input_method: &mut InputMethod) -> Vec<InputMethodStep> {
+        input_method.steps_to(engine.composition_target(), 1.0)
+    }
+
+    #[test]
+    fn compositions_in_the_order_of_windows_never_switch_the_input_method() {
+        use InputMethodEvent::*;
+        let (mut ui, mut engine) = composing_in_a();
+        let mut input_method = InputMethod::default();
+        finish_frame(&mut engine, &mut ui, &two_inputs());
+        let started = steps(&engine, &mut input_method);
+        assert!(matches!(
+            started[..],
+            [InputMethodStep::TurnOn, InputMethodStep::Place(_)]
+        ));
+        let preedit = || Preedit("ka".to_string());
+        let commit = || Commit("ka".to_string());
+        let empty = || Preedit(String::new());
+        for events in [
+            vec![Enabled, preedit()],
+            vec![empty(), commit(), Disabled],
+            vec![Enabled, preedit()],
+            vec![empty(), Disabled],
+            vec![Enabled, preedit(), empty(), commit(), Disabled],
+        ] {
+            compose(&mut engine, &events);
+            edit(&mut engine, &mut ui);
+            finish_frame(&mut engine, &mut ui, &two_inputs());
+            let steps = steps(&engine, &mut input_method);
+            let only_places = |step: &InputMethodStep| matches!(step, InputMethodStep::Place(_));
+            assert!(steps.iter().all(only_places), "{events:?} {steps:?}");
+        }
+    }
+
+    #[test]
+    fn input_methods_are_on_only_in_an_editable_field_and_restart_after_a_finished_text() {
+        let (mut ui, mut engine) = composing_in_a();
+        let mut input_method = InputMethod::default();
+        finish_frame(&mut engine, &mut ui, &two_inputs());
+        steps(&engine, &mut input_method);
+        compose(&mut engine, &[InputMethodEvent::Preedit("ka".to_string())]);
+        click_at(&mut engine, point(45.0, 10.0));
+        edit(&mut engine, &mut ui);
+        finish_frame(&mut engine, &mut ui, &two_inputs());
+        let restarted = steps(&engine, &mut input_method);
+        assert!(matches!(
+            restarted[..],
+            [
+                InputMethodStep::TurnOff,
+                InputMethodStep::TurnOn,
+                InputMethodStep::Place(_)
+            ]
+        ));
+
+        engine.set_window_active(false);
+        assert!(engine.composition_target().is_none());
+        engine.set_window_active(true);
+        assert!(engine.composition_target().is_some());
+        engine.request_focus(vec![FocusRequest::Blur]);
+        finish_frame(&mut engine, &mut ui, &two_inputs());
+        assert_eq!(
+            steps(&engine, &mut input_method),
+            [InputMethodStep::TurnOff]
+        );
+
+        let input = || TextInput::new().id("a").default_focused(true);
+        for (input, is_on) in [
+            (input(), true),
+            (input().read_only(true), false),
+            (input().disabled(true), false),
+            (input().password(true), cfg!(target_os = "macos")),
+        ] {
+            let (mut ui, mut engine) = (Ui::default(), Engine::default());
+            let root = Column::new().child(input);
+            finish_frame(&mut engine, &mut ui, &root);
+            finish_frame(&mut engine, &mut ui, &root);
+            assert_eq!(engine.composition_target().is_some(), is_on);
+        }
     }
 
     #[test]

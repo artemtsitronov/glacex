@@ -10,6 +10,7 @@ use crate::animation::{Fade, Motion};
 use crate::draw_queue::ShapeElement;
 use crate::geometry::{Constraints, MeasurablePath, Rect, Size};
 use crate::id::Id;
+use crate::input::Platform;
 use crate::layout::Edges;
 use crate::store::Store;
 use crate::style::{Border, Color, CursorIcon, Fill, StateWeights, Stateful};
@@ -283,6 +284,8 @@ impl Widget for TextInput {
         let selection_color = style.selection_color.resolve(weights);
         let text_color = look.text_style.color.unwrap_or(theme.text_primary);
         let caret_color = style.caret_color.resolve(weights);
+        let hidden_from_input_methods = self.password && Platform::CURRENT != Platform::MacOs;
+        let takes_compositions = focused && !look.read_only && !hidden_from_input_methods;
         context.paint_with_fonts(move |context, font_system| {
             let state = context.state_or_init(TextInputState::default);
             let view = state.field.view(font_system, &look);
@@ -302,6 +305,9 @@ impl Widget for TextInput {
                 context.add_scroll_region(rect, room, false);
             }
             context.draw_text(view.text);
+            if takes_compositions {
+                context.set_composition_area(view.composition_area);
+            }
             if view.scrolls {
                 context.request_frame();
             }

@@ -152,6 +152,7 @@ pub struct PaintContext<'a> {
     pub(crate) disabled_ids: Vec<Id>,
     focus: Option<&'a Focus>,
     pub(crate) window_inactive: bool,
+    pub(crate) composition_area: Option<(Id, Rect)>,
     pub(crate) focus_frame: FocusFrame,
     pub(crate) click_actions: Vec<(Id, ClickAction)>,
     pub(crate) text_fields: Vec<(Id, FindTextField)>,
@@ -203,6 +204,7 @@ impl<'a> PaintContext<'a> {
             disabled_ids: Vec::new(),
             focus: None,
             window_inactive: false,
+            composition_area: None,
             focus_frame: FocusFrame::default(),
             click_actions: Vec::new(),
             text_fields: Vec::new(),
@@ -380,6 +382,10 @@ impl<'a> PaintContext<'a> {
         self.text_fields.push((self.id, find));
         self.focus_frame.composing_fields.push(self.id);
         self.take_keys(move |press| text_field::takes(press, Platform::CURRENT, single_line));
+    }
+
+    pub(crate) fn set_composition_area(&mut self, area: Rect) {
+        self.composition_area = Some((self.id, area));
     }
 
     pub(crate) fn add_read_only_text_field(&mut self, find: FindTextField, single_line: bool) {
