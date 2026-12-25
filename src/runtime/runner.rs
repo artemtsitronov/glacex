@@ -195,8 +195,8 @@ impl<A: App> ApplicationHandler for Runner<A> {
                 self.engine.mouse_mut().leave();
                 window.request_redraw();
             }
-            WindowEvent::Focused(false) => {
-                self.engine.cancel_input();
+            WindowEvent::Focused(active) => {
+                self.engine.set_window_active(active);
                 window.request_redraw();
             }
             WindowEvent::ModifiersChanged(modifiers) => {

@@ -45,6 +45,7 @@ pub(crate) struct Engine {
     text_fields: Vec<(Id, FindTextField)>,
     edited_fields: Vec<(Id, FindTextField)>,
     cursor_icon: CursorIcon,
+    window_inactive: bool,
     #[cfg(feature = "accessibility")]
     accessibility: crate::accessibility::Accessibility,
     #[cfg(debug_assertions)]
@@ -81,6 +82,7 @@ impl Engine {
             frame_info,
         );
         paint_context.set_focus(&self.focus);
+        paint_context.window_inactive = self.window_inactive;
         #[cfg(feature = "accessibility")]
         {
             paint_context.accessibility = self.accessibility.start_nodes();
@@ -276,7 +278,8 @@ impl Engine {
         for (id, find) in &self.text_fields {
             let presses = self.focus.taken_presses(*id, 0);
             let cancelled = self.focus.left_key(*id, Key::Escape);
-            if presses.is_empty() && !cancelled {
+            let tabbed = (0..=presses.len()).any(|index| self.focus.tabbed_into(*id, index));
+            if presses.is_empty() && !cancelled && !tabbed {
                 continue;
             }
             let Some(field) = find(store, *id) else {
@@ -287,7 +290,13 @@ impl Engine {
             if cancelled {
                 field.cancel();
             }
-            for press in &presses {
+            for index in 0..=presses.len() {
+                if self.focus.tabbed_into(*id, index) {
+                    field.enter_with_tab();
+                }
+                let Some(press) = presses.get(index) else {
+                    break;
+                };
                 let mut context = EditContext {
                     platform: Platform::CURRENT,
                     font_system: text.font_system(),
@@ -313,6 +322,13 @@ impl Engine {
 
     pub(crate) fn request_focus(&mut self, requests: Vec<FocusRequest>) {
         self.focus_requests.extend(requests);
+    }
+
+    pub(crate) fn set_window_active(&mut self, active: bool) {
+        self.window_inactive = !active;
+        if !active {
+            self.cancel_input();
+        }
     }
 
     pub(crate) fn cancel_input(&mut self) {
@@ -2408,6 +2424,34 @@ mod tests {
         tab(&mut engine);
         frame_with(&mut engine, &ui.store, &input);
         assert!(focus_ring(&engine).is_some());
+    }
+
+    #[test]
+    fn tab_selects_all_of_a_text_input_but_only_what_was_there_when_it_was_pressed() {
+        let mut ui = Ui::default();
+        let mut engine = Engine::default();
+        let input = |id: &'static str| TextInput::new().id(id).default_text("old").height(20);
+        let tree = Column::new().gap(0).child(input("a")).child(input("b"));
+        frame_with(&mut engine, &ui.store, &tree);
+        engine.request_focus(vec![FocusRequest::Focus(Id::new("a"))]);
+        frame_with(&mut engine, &ui.store, &tree);
+        assert_eq!(ui.expect::<TextInputState>("a").selection(), 3..3);
+
+        type_letter(&mut engine, "x");
+        tab(&mut engine);
+        type_letter(&mut engine, "y");
+        tab(&mut engine);
+        engine.begin_frame(ui.store.get_mut());
+        engine.edit_text(
+            ui.store.get_mut(),
+            ui.clipboard.as_mut(),
+            &mut FakeText::new(),
+            Instant::now(),
+        );
+        let state = ui.expect::<TextInputState>("a");
+        assert_eq!((state.text(), state.selection()), ("oldx", 0..4));
+        let state = ui.expect::<TextInputState>("b");
+        assert_eq!((state.text(), state.selection()), ("y", 1..1));
     }
 
     type Taken = Rc<RefCell<Vec<(&'static str, KeyPress)>>>;

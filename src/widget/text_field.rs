@@ -1,5 +1,5 @@
 use std::ops::Range;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use glyphon::FontSystem;
 
@@ -12,9 +12,12 @@ use crate::render::TextLayout;
 use crate::scrolling::offset_showing;
 use crate::style::Color;
 use crate::text::TextStyle;
-use crate::text_edit::{HorizontalDirection, LineMovement, TextEdit, TextLines, cleaned};
+use crate::text_edit::{
+    CaretSide, HorizontalDirection, LineMovement, TextEdit, TextLines, cleaned,
+};
 
 const CARET_WIDTH: f32 = 2.0;
+const BLINK_INTERVAL: Duration = Duration::from_millis(500);
 
 pub(crate) struct EditContext<'a> {
     pub(crate) platform: Platform,
@@ -28,6 +31,8 @@ pub(crate) struct FieldLook {
     pub(crate) placeholder: String,
     pub(crate) placeholder_color: Color,
     pub(crate) focused: bool,
+    pub(crate) window_active: bool,
+    pub(crate) now: Instant,
     pub(crate) scale_factor: f32,
 }
 
@@ -35,12 +40,22 @@ pub(crate) struct FieldView {
     pub(crate) text: TextElement,
     pub(crate) selection: Vec<Rect>,
     pub(crate) caret: Option<Rect>,
+    pub(crate) wake_after: Option<Duration>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct ShownCaret {
+    position: usize,
+    side: CaretSide,
+    revision: u64,
 }
 
 pub(crate) struct TextField {
     edit: TextEdit,
     layout: TextLayout,
     scroll: f32,
+    shown_caret: Option<ShownCaret>,
+    caret_solid_since: Option<Instant>,
     changed: bool,
     submitted: bool,
     cancelled: bool,
@@ -52,6 +67,8 @@ impl Default for TextField {
             edit: TextEdit::default(),
             layout: TextLayout::new(&TextStyle::new()),
             scroll: 0.0,
+            shown_caret: None,
+            caret_solid_since: None,
             changed: false,
             submitted: false,
             cancelled: false,
@@ -132,7 +149,8 @@ impl TextField {
             y: snapped(area.y() + (area.size.height - line_height) / 2.0),
         };
         let selection = self.edit.selection();
-        let shows_caret = look.focused && selection.is_empty();
+        let caret_active = look.focused && look.window_active && selection.is_empty();
+        let (shows_caret, wake_after) = self.blink(caret_active, look.now);
         let caret = Rect::new(
             snapped(origin.x + caret),
             origin.y,
@@ -156,6 +174,34 @@ impl TextField {
                 .map(|rect| rect.translate(origin))
                 .collect(),
             caret: shows_caret.then_some(caret),
+            wake_after,
+        }
+    }
+
+    fn blink(&mut self, active: bool, now: Instant) -> (bool, Option<Duration>) {
+        let shown = active.then(|| ShownCaret {
+            position: self.edit.caret(),
+            side: self.edit.side(),
+            revision: self.edit.revision(),
+        });
+        if self.shown_caret != shown {
+            self.shown_caret = shown;
+            self.caret_solid_since = Some(now);
+        }
+        if !active {
+            return (false, None);
+        }
+        let since = *self.caret_solid_since.get_or_insert(now);
+        let elapsed = now.saturating_duration_since(since).as_millis();
+        let interval = BLINK_INTERVAL.as_millis();
+        let left = interval - elapsed % interval;
+        let is_visible = (elapsed / interval).is_multiple_of(2);
+        (is_visible, Some(Duration::from_millis(left as u64)))
+    }
+
+    pub(crate) fn enter_with_tab(&mut self) {
+        if self.edit.is_single_line() {
+            self.edit.select_all();
         }
     }
 
@@ -183,6 +229,7 @@ impl TextField {
 
     pub(crate) fn set_time(&mut self, now: Instant) {
         self.edit.set_time(now);
+        self.caret_solid_since = Some(now);
     }
 
     pub(crate) fn press(&mut self, press: &KeyPress, context: &mut EditContext<'_>) {
@@ -444,6 +491,8 @@ mod tests {
             placeholder: "Your name".to_string(),
             placeholder_color: Color::RED,
             focused,
+            window_active: true,
+            now: Instant::now(),
             scale_factor: 1.0,
         }
     }
@@ -499,5 +548,42 @@ mod tests {
             &[typed('a')],
         );
         assert_eq!(field.view(fonts.font_system(), &look(true)).text.text, "a");
+    }
+
+    #[test]
+    fn the_caret_is_solid_after_input_then_blinks_and_rests_without_focus() {
+        let mut fonts = FakeText::new();
+        let mut field = TextField::new("ab", true);
+        let start = Instant::now();
+        let after = |milliseconds: u64| start + Duration::from_millis(milliseconds);
+        let mut blink = |field: &mut TextField, milliseconds: u64, focused, window_active| {
+            let look = FieldLook {
+                now: after(milliseconds),
+                window_active,
+                ..look(focused)
+            };
+            let view = field.view(fonts.font_system(), &look);
+            let wake_after = view.wake_after.map(|delay| delay.as_millis());
+            (view.caret.is_some(), wake_after)
+        };
+        for (milliseconds, visible, wake_after) in [
+            (0, true, 500),
+            (499, true, 1),
+            (500, false, 500),
+            (1100, true, 400),
+        ] {
+            let shown = blink(&mut field, milliseconds, true, true);
+            assert_eq!(shown, (visible, Some(wake_after)));
+        }
+
+        field.set_time(after(1600));
+        assert_eq!(blink(&mut field, 1700, true, true), (true, Some(400)));
+        field.select(0..0);
+        assert_eq!(blink(&mut field, 2300, true, true), (true, Some(500)));
+        assert_eq!(blink(&mut field, 2400, true, false), (false, None));
+        assert_eq!(blink(&mut field, 2900, true, true), (true, Some(500)));
+        assert_eq!(blink(&mut field, 3000, false, true), (false, None));
+        field.select(0..2);
+        assert_eq!(blink(&mut field, 3100, true, true), (false, None));
     }
 }

@@ -1,4 +1,5 @@
 use std::ops::Range;
+use std::time::Instant;
 
 use super::text_field::{FieldLook, TextField};
 use super::{LayoutContext, PaintContext, Widget};
@@ -245,6 +246,8 @@ impl Widget for TextInput {
             placeholder: self.placeholder.clone(),
             placeholder_color: style.placeholder_color.resolve(weights),
             focused,
+            window_active: !context.window_inactive,
+            now: Instant::now(),
             scale_factor: context.scale_factor(),
         };
         let selection_color = style.selection_color.resolve(weights);
@@ -264,6 +267,9 @@ impl Widget for TextInput {
                 context.draw_shape(shape);
             }
             context.draw_text(view.text);
+            if let Some(delay) = view.wake_after {
+                context.request_frame_in(delay);
+            }
         });
     }
 }

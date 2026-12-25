@@ -83,6 +83,7 @@ pub(crate) struct Focus {
     reveal_deltas: Vec<(Id, Point)>,
     taken_presses: Vec<(Id, usize, KeyPress)>,
     untaken_keys: Vec<(Option<Id>, Key)>,
+    tabbed_into: Vec<(Id, usize)>,
 }
 
 impl Focus {
@@ -116,6 +117,7 @@ impl Focus {
         self.scrolls.clear();
         self.taken_presses.clear();
         self.untaken_keys.clear();
+        self.tabbed_into.clear();
     }
 
     pub(crate) fn taken_presses(&self, id: Id, rule: usize) -> Vec<KeyPress> {
@@ -131,6 +133,10 @@ impl Focus {
         deltas
             .find(|(scroller, _)| *scroller == id)
             .map_or(Point::default(), |(_, delta)| *delta)
+    }
+
+    pub(crate) fn tabbed_into(&self, id: Id, after_presses: usize) -> bool {
+        self.tabbed_into.contains(&(id, after_presses))
     }
 
     pub(crate) fn untaken_keys(&self) -> impl Iterator<Item = Key> {
@@ -236,7 +242,12 @@ impl Focus {
         }
         match (event.logical_key, event.state) {
             (Some(Key::Tab), KeyState::Pressed) if event.modifiers.only_shift_or_none() => {
+                let before = self.focused;
                 self.advance(event.modifiers.shift());
+                if let Some(id) = self.focused.filter(|_| self.focused != before) {
+                    let presses = self.taken_presses(id, 0).len();
+                    self.tabbed_into.push((id, presses));
+                }
             }
             (Some(Key::Enter), KeyState::Pressed)
                 if event.modifiers.only_shift_or_none() && !event.repeat =>
