@@ -476,7 +476,7 @@ impl TextEdit {
     }
 }
 
-fn line_of((position, side): (usize, CaretSide), lines: &dyn TextLines) -> usize {
+pub(crate) fn line_of((position, side): (usize, CaretSide), lines: &dyn TextLines) -> usize {
     let mut found = 0;
     for line in 0..lines.count() {
         let range = lines.range(line);

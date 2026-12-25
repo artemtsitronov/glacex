@@ -141,7 +141,6 @@ impl TextLayout {
         }
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "text inputs not written yet"))]
     pub(crate) fn set_page_height(&mut self, page_height: f32) {
         self.page_height = page_height;
     }
@@ -298,9 +297,27 @@ impl TextLayout {
     }
 
     pub(crate) fn selection_rects(&self, selection: Range<usize>) -> Vec<Rect> {
+        self.selection_rects_on(selection, 0..self.count())
+    }
+
+    pub(crate) fn selection_rects_on(
+        &self,
+        selection: Range<usize>,
+        shown: Range<usize>,
+    ) -> Vec<Rect> {
         let mut rects = Vec::new();
-        for paragraph in &self.paragraphs {
+        let first = self.paragraphs.partition_point(|paragraph| {
+            let next_line = paragraph.first_line + paragraph.lines.len();
+            next_line <= shown.start
+        });
+        let paragraphs = self.paragraphs[first..]
+            .iter()
+            .take_while(|paragraph| paragraph.first_line < shown.end);
+        for paragraph in paragraphs {
             for (index, line) in paragraph.lines.iter().enumerate() {
+                if !shown.contains(&(paragraph.first_line + index)) {
+                    continue;
+                }
                 let start = paragraph.start + line.range.start;
                 let end = paragraph.start + line.range.end;
                 if selection.end <= start || selection.start > end {
@@ -320,7 +337,11 @@ impl TextLayout {
                     spans.push(match line.cells.last() {
                         Some(cell) if cell.right_to_left => (cell.left - width, cell.left),
                         Some(cell) => (cell.right, cell.right + width),
-                        None => (0.0, width),
+                        None => {
+                            let edge = self.empty_line_edge(paragraph);
+                            let left = (edge - width).max(0.0);
+                            (left, left + width)
+                        }
                     });
                 }
                 let top = (paragraph.first_line + index) as f32 * self.style.line_height;
@@ -334,6 +355,13 @@ impl TextLayout {
             }
         }
         rects
+    }
+
+    fn empty_line_edge(&self, paragraph: &Paragraph) -> f32 {
+        let (width, _) = self.buffer.size();
+        width
+            .filter(|_| paragraph.right_to_left)
+            .unwrap_or_default()
     }
 
     fn entry(&self, line: usize, forward: bool) -> Option<(usize, CaretSide)> {
@@ -384,7 +412,9 @@ impl TextLines for TextLayout {
         };
         let position = position.saturating_sub(paragraph.start);
         line.cell_beside(position, side)
-            .map_or(0.0, |(cell, side)| cell.edge(side))
+            .map_or(self.empty_line_edge(paragraph), |(cell, side)| {
+                cell.edge(side)
+            })
     }
 
     fn position_at(&self, line: usize, horizontal_offset: f32) -> (usize, CaretSide) {
@@ -614,6 +644,13 @@ mod tests {
         assert!(layout.count() > 6);
         assert!(layout.size().width <= 80.0);
         assert_eq!(layout.size().height, layout.count() as f32 * 20.0);
+    }
+
+    #[test]
+    fn an_empty_line_after_right_to_left_text_starts_on_the_right() {
+        let layout = layout("\u{5d0}\u{5d1}\n\nab", Some(80.0));
+        let edge = |line| layout.horizontal_offset(line, layout.range(line).start, CaretSide::Next);
+        assert_eq!((edge(0), edge(1), edge(2)), (80.0, 80.0, 0.0));
     }
 
     #[test]

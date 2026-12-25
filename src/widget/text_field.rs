@@ -5,21 +5,29 @@ use std::time::{Duration, Instant};
 use glyphon::{Buffer, FontSystem};
 
 use crate::advanced::KeyPress;
-use crate::animation::{Motion, animate_towards};
+use crate::animation::{Fade, Motion, animate_towards};
 use crate::clipboard::Clipboard;
-use crate::draw_queue::TextElement;
-use crate::geometry::{Point, Rect, snap_to_device_pixel};
+use crate::draw_queue::{ShapeElement, TextElement};
+use crate::geometry::{MeasurablePath, Point, Rect, snap_to_device_pixel};
+use crate::id::Id;
 use crate::input::{
     CompositionEvent, EditCommand, FieldEvent, Key, KeyCommand, Platform, ScrollRoom,
     arrow_command, key_command,
 };
+use crate::layout::Edges;
 use crate::render::{TextLayout, masked};
 use crate::scrolling::offset_showing_with_margin;
-use crate::style::Color;
+use crate::style::{Border, Color, Fill, StateWeights};
 use crate::text::TextStyle;
 use crate::text_edit::{
     CaretSide, HorizontalDirection, LineMovement, SelectionUnit, TextEdit, TextLines, cleaned,
+    line_of,
 };
+use crate::theme::Theme;
+
+use super::PaintContext;
+
+pub(super) const NATURAL_WIDTH: f32 = 200.0;
 
 const CARET_WIDTH: f32 = 2.0;
 const CARET_MARGIN: f32 = 1.5;
@@ -68,6 +76,104 @@ pub(crate) struct FieldView {
     pub(crate) wake_after: Option<Duration>,
     pub(crate) scrolls: bool,
     pub(crate) room: Option<ScrollRoom>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct FieldColors {
+    pub(super) selection: Color,
+    pub(super) text: Color,
+    pub(super) caret: Color,
+}
+
+impl FieldView {
+    pub(super) fn draw(
+        self,
+        context: &mut PaintContext<'_>,
+        field: Id,
+        colors: FieldColors,
+        takes_compositions: bool,
+    ) {
+        let selection = self.selection.into_iter();
+        let underlines = self.underlines.into_iter();
+        for (rect, color) in selection
+            .map(|rect| (rect, colors.selection))
+            .chain(underlines.map(|rect| (rect, colors.text)))
+            .chain(self.caret.map(|rect| (rect, colors.caret)))
+        {
+            let path = MeasurablePath::rect(rect, [0.0; 4]);
+            let mut shape = ShapeElement::new(path, Fill::Solid(color));
+            shape.clip = Some(self.text.bounds);
+            context.draw_shape(shape);
+        }
+        context.draw_laid_out_text(self.text, self.laid_out);
+        if takes_compositions {
+            context.set_composition_area(field, self.composition_area);
+        }
+        if self.scrolls {
+            context.request_frame();
+        }
+        if let Some(delay) = self.wake_after {
+            context.request_frame_in(delay);
+        }
+    }
+}
+
+#[derive(Default)]
+struct FieldMotion {
+    hover: Fade,
+    focus: Fade,
+}
+
+pub(super) fn padding(theme: Theme) -> Edges {
+    Edges {
+        top: theme.metrics.control_pad_y,
+        right: theme.metrics.field_pad_x,
+        bottom: theme.metrics.control_pad_y,
+        left: theme.metrics.field_pad_x,
+    }
+}
+
+pub(super) fn state_weights(context: &mut PaintContext<'_>, rect: Rect) -> StateWeights {
+    let interaction = context.interaction(rect);
+    let disabled = context.is_disabled();
+    let focused = context.is_focused();
+    let delta_time = context.delta_time();
+    let motion = context.state_or_init(FieldMotion::default);
+    let hover = motion
+        .hover
+        .update(interaction.hovered(), delta_time, Motion::SNAPPY);
+    let focus = motion.focus.update(focused, delta_time, Motion::SNAPPY);
+    if !(motion.hover.is_settled() && motion.focus.is_settled()) {
+        context.request_frame();
+    }
+    StateWeights::IDLE
+        .hovered(hover)
+        .focused(focus)
+        .disabled(StateWeights::when(disabled))
+}
+
+pub(super) fn draw_box(context: &mut PaintContext<'_>, rect: Rect, fill: Fill, border: Border) {
+    let radius = [context.theme().metrics.radius_sm; 4];
+    context.outline_focus(
+        rect.inflate(border.width),
+        radius.map(|radius| radius + border.width),
+    );
+    let mut shape = ShapeElement::new(MeasurablePath::rect(rect, radius), fill);
+    shape.border = border;
+    context.draw_shape(shape);
+}
+
+pub(super) struct ShownText {
+    text: String,
+    style: TextStyle,
+    preedit: Range<usize>,
+    is_empty: bool,
+}
+
+struct ShownCaretSpan {
+    line: usize,
+    left: f32,
+    right: f32,
 }
 
 struct Painted {
@@ -188,7 +294,12 @@ impl TextField {
         before != (self.edit.anchor(), self.edit.caret())
     }
 
-    pub(crate) fn view(&mut self, font_system: &mut FontSystem, look: &FieldLook) -> FieldView {
+    fn lay_out(
+        &mut self,
+        font_system: &mut FontSystem,
+        look: &FieldLook,
+        width: Option<f32>,
+    ) -> ShownText {
         self.edit.set_masked(look.password);
         self.edit.set_read_only(look.read_only);
         if look.read_only {
@@ -197,25 +308,75 @@ impl TextField {
         self.edit.set_max_length(look.max_length);
         let (text, preedit) = self.shown_text();
         let is_empty = text.is_empty();
-        let (text, text_style) = if is_empty {
-            let placeholder = cleaned(&look.placeholder, true);
+        let (text, style) = if is_empty {
+            let placeholder = cleaned(&look.placeholder, self.edit.is_single_line());
             (placeholder, look.text_style.color(look.placeholder_color))
         } else {
             (text, look.text_style)
         };
         self.layout.set_masked(look.password && !is_empty);
-        self.layout.update(font_system, &text, &text_style, None);
+        self.layout.update(font_system, &text, &style, width);
         let text = if look.password && !is_empty {
             masked(&text)
         } else {
             text
         };
+        ShownText {
+            text,
+            style,
+            preedit,
+            is_empty,
+        }
+    }
 
+    #[cfg_attr(not(test), expect(dead_code, reason = "TextArea not written yet"))]
+    pub(super) fn lay_out_lines(
+        &mut self,
+        font_system: &mut FontSystem,
+        look: &FieldLook,
+        page_height: f32,
+    ) -> (ShownText, f32) {
+        let width = (look.area.size.width - CARET_WIDTH).max(0.0);
+        let shown = self.lay_out(font_system, look, Some(width));
+        self.layout.set_page_height(page_height);
+        (shown, self.layout.size().height)
+    }
+
+    #[cfg_attr(not(test), expect(dead_code, reason = "TextArea not written yet"))]
+    pub(super) fn view_lines(
+        &mut self,
+        shown: ShownText,
+        look: &FieldLook,
+        viewport: Rect,
+    ) -> FieldView {
+        let origin = look.area.origin;
+        let line_height = shown.style.line_height;
+        let line_at = |y: f32| ((y - origin.y) / line_height).max(0.0);
+        let lines = line_at(viewport.y()) as usize..line_at(viewport.bottom()).ceil() as usize;
+        let bounds = Rect::new(
+            look.area.x(),
+            viewport.y(),
+            look.area.size.width,
+            viewport.size.height,
+        );
+        self.painted = Some(Painted {
+            area: look.area,
+            origin,
+            max_scroll: 0.0,
+        });
+        let caret = self.shown_caret_span(shown.preedit.start);
+        self.finish_view(shown, look, origin, bounds, lines, caret)
+    }
+
+    pub(crate) fn view(&mut self, font_system: &mut FontSystem, look: &FieldLook) -> FieldView {
+        let shown = self.lay_out(font_system, look, None);
+        let is_empty = shown.is_empty;
         let area = look.area;
         let text_width = self.layout.size().width + CARET_WIDTH;
         let right_to_left = self.layout.is_right_to_left(0);
         let max_scroll = (text_width - area.size.width).max(0.0);
-        let (caret, caret_end) = self.shown_caret_span(preedit.start);
+        let caret_span = self.shown_caret_span(shown.preedit.start);
+        let (caret, caret_end) = (caret_span.left, caret_span.right);
         let drag_scrolls = std::mem::take(&mut self.drag_scrolls);
         let revealed = Revealed {
             ends: (self.edit.anchor(), self.edit.caret()),
@@ -236,7 +397,7 @@ impl TextField {
             let margin = if std::mem::take(&mut self.placed_by_pointer) {
                 0.0
             } else {
-                CARET_MARGIN * text_style.font_size
+                CARET_MARGIN * shown.style.font_size
             };
             self.jump_to(offset_showing_with_margin(
                 caret,
@@ -271,7 +432,7 @@ impl TextField {
         } else {
             0.0
         };
-        let line_height = text_style.line_height;
+        let line_height = shown.style.line_height;
         let snapped = |value: f32| snap_to_device_pixel(value, look.scale_factor);
         let origin = Point {
             x: snapped(area.x() + start - self.scroll),
@@ -282,6 +443,31 @@ impl TextField {
             origin,
             max_scroll,
         });
+        let view = self.finish_view(shown, look, origin, area, 0..1, caret_span);
+        FieldView {
+            scrolls: drag_scrolls || glides,
+            room,
+            ..view
+        }
+    }
+
+    fn finish_view(
+        &mut self,
+        shown: ShownText,
+        look: &FieldLook,
+        origin: Point,
+        bounds: Rect,
+        lines: Range<usize>,
+        caret: ShownCaretSpan,
+    ) -> FieldView {
+        let ShownText {
+            text,
+            style,
+            preedit,
+            is_empty,
+        } = shown;
+        let line_height = style.line_height;
+        let snapped = |value: f32| snap_to_device_pixel(value, look.scale_factor);
         let selection = if preedit.is_empty() {
             Some(self.edit.selection())
         } else {
@@ -295,28 +481,35 @@ impl TextField {
             self.blink(caret_active, look.now)
         };
         let clamped = |offset: f32| {
-            let right = (area.right() - CARET_WIDTH).max(area.x());
-            snapped(origin.x + offset).clamp(area.x(), right)
+            let right = (bounds.right() - CARET_WIDTH).max(bounds.x());
+            snapped(origin.x + offset).clamp(bounds.x(), right)
         };
-        let (left, right) = (clamped(caret), clamped(caret_end));
-        let composition_area = Rect::new(left, origin.y, right - left + CARET_WIDTH, line_height);
-        let caret = Rect::new(
-            snapped(origin.x + caret),
-            origin.y,
-            CARET_WIDTH,
-            line_height,
-        );
+        let (left, right) = (clamped(caret.left), clamped(caret.right));
+        let mut top = origin.y + caret.line as f32 * line_height;
+        let mut caret_left = snapped(origin.x + caret.left);
+        if !self.edit.is_single_line() {
+            top = snapped(top);
+            caret_left = left;
+        }
+        let caret = Rect::new(caret_left, top, CARET_WIDTH, line_height);
+        if !self.edit.is_single_line() {
+            let lowest = (bounds.bottom() - line_height).max(bounds.y());
+            top = top.clamp(bounds.y(), lowest);
+        }
+        let composition_area = Rect::new(left, top, right - left + CARET_WIDTH, line_height);
         let underlines = self.underlines(&preedit, look.scale_factor);
         let selection = match selection {
-            Some(selection) if look.focused && !is_empty => self.layout.selection_rects(selection),
+            Some(selection) if look.focused && !is_empty => {
+                self.layout.selection_rects_on(selection, lines)
+            }
             _ => Vec::new(),
         };
         FieldView {
             text: TextElement {
                 text,
-                style: text_style,
+                style,
                 position: origin,
-                bounds: area,
+                bounds,
             },
             laid_out: self.layout.buffer(),
             selection: selection
@@ -330,8 +523,8 @@ impl TextField {
             caret: shows_caret.then_some(caret),
             composition_area,
             wake_after,
-            scrolls: drag_scrolls || glides,
-            room,
+            scrolls: false,
+            room: None,
         }
     }
 
@@ -350,24 +543,41 @@ impl TextField {
         Some(start + part.start..start + part.end)
     }
 
-    fn shown_caret_span(&self, start: usize) -> (f32, f32) {
-        let offset = |position, side| self.layout.horizontal_offset(0, position, side);
+    fn shown_caret_span(&self, start: usize) -> ShownCaretSpan {
+        let place = |position, side| {
+            let line = line_of((position, side), &self.layout);
+            (line, self.layout.horizontal_offset(line, position, side))
+        };
+        let at = |(line, offset)| ShownCaretSpan {
+            line,
+            left: offset,
+            right: offset,
+        };
         if self.preedit.is_empty() {
-            let caret = offset(self.edit.caret(), self.edit.side());
-            return (caret, caret);
+            return at(place(self.edit.caret(), self.edit.side()));
         }
         let end = start + self.preedit.len();
         let part = self.preedit_part(start).unwrap_or(end..end);
-        let last = offset(part.end, CaretSide::Previous);
-        let first = if part.is_empty() && part.start > start {
-            last
-        } else {
-            offset(part.start, CaretSide::Next)
-        };
+        let last = place(part.end, CaretSide::Previous);
+        if part.is_empty() && part.start > start {
+            return at(last);
+        }
+        let first = place(part.start, CaretSide::Next);
         if part.is_empty() {
-            (first, first)
+            return at(first);
+        }
+        let (line, offset) = first;
+        let other_end = if last.0 == line {
+            last.1
         } else {
-            (first.min(last), first.max(last))
+            let line_end = self.layout.range(line).end;
+            self.layout
+                .horizontal_offset(line, line_end, CaretSide::Previous)
+        };
+        ShownCaretSpan {
+            line,
+            left: offset.min(other_end),
+            right: offset.max(other_end),
         }
     }
 
@@ -931,6 +1141,59 @@ mod tests {
         let unfocused = field.view(fonts.font_system(), &look(false));
         assert_eq!(unfocused.text.position.x, 10.0);
         assert!(unfocused.caret.is_none() && unfocused.selection.is_empty());
+    }
+
+    fn view_scrolled(field: &mut TextField, scrolled: f32) -> FieldView {
+        let mut fonts = FakeText::new();
+        let look = FieldLook {
+            area: Rect::new(10.0, 6.0 - scrolled, 100.0, 200.0),
+            ..look(true)
+        };
+        let (shown, height) = field.lay_out_lines(fonts.font_system(), &look, 40.0);
+        assert_eq!(height, field.layout.count() as f32 * 20.0);
+        field.view_lines(shown, &look, Rect::new(0.0, 0.0, 120.0, 72.0))
+    }
+
+    #[test]
+    fn several_lines_show_the_caret_and_selection_on_their_own_lines() {
+        let mut field = TextField::new(&"word\n".repeat(50), false);
+        field.select(7..7);
+        for (scrolled, top) in [(0.0, 26.0), (10.0, 16.0), (100.0, -74.0)] {
+            let view = view_scrolled(&mut field, scrolled);
+            assert_eq!(view.caret.unwrap().y(), top);
+            assert_eq!(view.composition_area.y(), top.max(0.0));
+            assert!(view.selection.is_empty() && view.room.is_none());
+        }
+        field.select(0..250);
+        let view = view_scrolled(&mut field, 106.0);
+        let tops: Vec<f32> = view.selection.iter().map(Rect::y).collect();
+        assert_eq!(tops, [0.0, 20.0, 40.0, 60.0]);
+
+        let press = FieldEvent::Pressed {
+            position: Point { x: 10.0, y: 25.0 },
+            click_count: 1,
+            extend: false,
+        };
+        field.handle_event(press, FakeText::new().font_system(), Instant::now());
+        assert_eq!(field.caret(), 30);
+    }
+
+    #[test]
+    fn a_composition_over_two_lines_is_underlined_on_both() {
+        let mut field = TextField::new("first\nsecond", false);
+        field.select(12..12);
+        let text = " some more words".to_string();
+        let part = Some(1..text.len());
+        field.compose(&CompositionEvent::Preedit(text));
+        field.compose(&CompositionEvent::PreeditRange(part));
+        let view = view_scrolled(&mut field, 0.0);
+        let mut tops: Vec<f32> = view.underlines.iter().map(Rect::y).collect();
+        tops.dedup();
+        assert_eq!(tops.len(), 2);
+        assert_eq!(tops[1] - tops[0], 20.0);
+        let area = view.composition_area;
+        assert_eq!(area.y(), 26.0);
+        assert!(area.x() > 50.0 && area.right() <= 110.0 && area.width() > 20.0);
     }
 
     #[test]

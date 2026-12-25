@@ -1,22 +1,20 @@
 use std::ops::Range;
 use std::time::Instant;
 
-use super::text_field::{FieldLook, TextField};
+use super::text_field::{
+    FieldColors, FieldLook, NATURAL_WIDTH, TextField, draw_box, padding, state_weights,
+};
 use super::{LayoutContext, PaintContext, Widget};
 use crate::Theme;
 use crate::advanced::derive_support::mark_changed;
 use crate::advanced::{LayoutProps, Style, StyleMask, Widget as WidgetDerive};
-use crate::animation::{Fade, Motion};
-use crate::draw_queue::ShapeElement;
-use crate::geometry::{Constraints, MeasurablePath, Rect, Size};
+use crate::geometry::{Constraints, Rect, Size};
 use crate::id::Id;
 use crate::input::Platform;
 use crate::layout::Edges;
 use crate::store::Store;
 use crate::style::{Border, Color, CursorIcon, Fill, StateWeights, Stateful};
 use crate::text::TextStyle;
-
-const NATURAL_WIDTH: f32 = 200.0;
 
 pub struct TextInputState {
     field: TextField,
@@ -74,12 +72,6 @@ impl TextInputState {
     pub fn cancelled(&self) -> bool {
         self.field.cancelled()
     }
-}
-
-#[derive(Default)]
-struct TextInputMotion {
-    hover: Fade,
-    focus: Fade,
 }
 
 #[derive(Style, Debug, Clone)]
@@ -193,15 +185,6 @@ fn field_of(store: &mut Store, id: Id) -> Option<&mut TextField> {
         .map(|state| &mut state.field)
 }
 
-fn padding(theme: Theme) -> Edges {
-    Edges {
-        top: theme.metrics.control_pad_y,
-        right: theme.metrics.field_pad_x,
-        bottom: theme.metrics.control_pad_y,
-        left: theme.metrics.field_pad_x,
-    }
-}
-
 impl Widget for TextInput {
     fn measure(&self, context: &mut LayoutContext, constraints: Constraints) -> Size {
         let theme = context.theme();
@@ -219,25 +202,12 @@ impl Widget for TextInput {
     fn paint(&self, context: &mut PaintContext<'_>, rect: Rect) {
         let theme = context.theme();
         let style = self.resolved_style(theme);
-        let interaction = context.interaction(rect);
+        let weights = state_weights(context, rect);
         let disabled = context.is_disabled();
         let focused = context.is_focused();
-        let delta_time = context.delta_time();
+        let field = context.widget_id();
 
         context.state_or_init(|| TextInputState::new(&self.default_text));
-        let motion = context.state_or_init(TextInputMotion::default);
-        let hover = motion
-            .hover
-            .update(interaction.hovered(), delta_time, Motion::SNAPPY);
-        let focus = motion.focus.update(focused, delta_time, Motion::SNAPPY);
-        if !(motion.hover.is_settled() && motion.focus.is_settled()) {
-            context.request_frame();
-        }
-        let weights = StateWeights::IDLE
-            .hovered(hover)
-            .focused(focus)
-            .disabled(StateWeights::when(disabled));
-
         context.set_cursor_icon(style.cursor.resolve(weights));
         context.ignore_activation();
         if self.read_only {
@@ -246,16 +216,12 @@ impl Widget for TextInput {
             context.add_text_field(field_of, true);
         }
 
-        let border = style.border.resolve(weights);
-        let radius = [theme.metrics.radius_sm; 4];
-        context.outline_focus(
-            rect.inflate(border.width),
-            radius.map(|radius| radius + border.width),
+        draw_box(
+            context,
+            rect,
+            style.fill.resolve(weights),
+            style.border.resolve(weights),
         );
-        let path = MeasurablePath::rect(rect, radius);
-        let mut shape = ShapeElement::new(path, style.fill.resolve(weights));
-        shape.border = border;
-        context.draw_shape(shape);
 
         let idle = style.text_style.resolve(StateWeights::IDLE);
         let text_style = style.text_style.resolve(weights);
@@ -277,43 +243,24 @@ impl Widget for TextInput {
             focused,
             window_active: !context.window_inactive,
             wheel: context.field_wheel(),
-            delta_time,
+            delta_time: context.delta_time(),
             now: Instant::now(),
             scale_factor: context.scale_factor(),
         };
-        let selection_color = style.selection_color.resolve(weights);
-        let text_color = look.text_style.color.unwrap_or(theme.text_primary);
-        let caret_color = style.caret_color.resolve(weights);
+        let colors = FieldColors {
+            selection: style.selection_color.resolve(weights),
+            text: look.text_style.color.unwrap_or(theme.text_primary),
+            caret: style.caret_color.resolve(weights),
+        };
         let hidden_from_input_methods = self.password && Platform::CURRENT != Platform::MacOs;
         let takes_compositions = focused && !look.read_only && !hidden_from_input_methods;
         context.paint_with_fonts(move |context, font_system| {
             let state = context.state_or_init(TextInputState::default);
             let view = state.field.view(font_system, &look);
-            for (rect, color) in view
-                .selection
-                .into_iter()
-                .map(|rect| (rect, selection_color))
-                .chain(view.underlines.into_iter().map(|rect| (rect, text_color)))
-                .chain(view.caret.map(|rect| (rect, caret_color)))
-            {
-                let path = MeasurablePath::rect(rect, [0.0; 4]);
-                let mut shape = ShapeElement::new(path, Fill::Solid(color));
-                shape.clip = Some(look.area);
-                context.draw_shape(shape);
-            }
             if let Some(room) = view.room {
                 context.add_scroll_region(rect, room, false);
             }
-            context.draw_laid_out_text(view.text, view.laid_out);
-            if takes_compositions {
-                context.set_composition_area(view.composition_area);
-            }
-            if view.scrolls {
-                context.request_frame();
-            }
-            if let Some(delay) = view.wake_after {
-                context.request_frame_in(delay);
-            }
+            view.draw(context, field, colors, takes_compositions);
         });
     }
 }

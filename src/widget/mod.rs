@@ -227,7 +227,6 @@ impl<'a> PaintContext<'a> {
         }
     }
 
-    #[cfg(feature = "accessibility")]
     pub(crate) fn widget_id(&self) -> Id {
         self.id
     }
@@ -386,8 +385,8 @@ impl<'a> PaintContext<'a> {
         self.take_keys(move |press| text_field::takes(press, Platform::CURRENT, single_line));
     }
 
-    pub(crate) fn set_composition_area(&mut self, area: Rect) {
-        self.composition_area = Some((self.id, area));
+    pub(crate) fn set_composition_area(&mut self, field: Id, area: Rect) {
+        self.composition_area = Some((field, area));
     }
 
     pub(crate) fn add_read_only_text_field(&mut self, find: FindTextField, single_line: bool) {
