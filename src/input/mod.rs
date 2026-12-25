@@ -9,6 +9,8 @@ pub(crate) use focus::{Activation, FieldEvent, Focus, FocusFrame, FocusRequest, 
 pub(crate) use hit_map::{HitEntry, HitMap, ScrollRoom, ScrollTargets, Target};
 pub use interaction::Interaction;
 pub(crate) use interaction::Pointer;
+#[cfg(test)]
+pub(crate) use key_bindings::keys_for;
 pub(crate) use key_bindings::{EditCommand, KeyCommand, Platform, arrow_command, key_command};
 pub use keyboard::{Key, KeyPress, Modifiers};
 pub(crate) use keyboard::{Keyboard, KeyboardEvent};

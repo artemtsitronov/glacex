@@ -145,6 +145,18 @@ const BINDINGS: &[Binding] = &[
     (MAC, COMMAND_SHIFT, Character('z'), Redo),
 ];
 
+#[cfg(test)]
+pub(crate) fn keys_for(command: EditCommand) -> Vec<(Platform, Modifiers, Key)> {
+    let bound = BINDINGS.iter().filter(|(.., bound)| *bound == command);
+    bound
+        .flat_map(|(platforms, modifiers, key, _)| {
+            platforms
+                .iter()
+                .map(|platform| (*platform, *modifiers, *key))
+        })
+        .collect()
+}
+
 pub(crate) fn key_command(
     platform: Platform,
     modifiers: Modifiers,

@@ -10,4 +10,4 @@ mod text_layer;
 mod text_layout;
 
 pub(crate) use painter::Painter;
-pub(crate) use text_layout::TextLayout;
+pub(crate) use text_layout::{TextLayout, masked};

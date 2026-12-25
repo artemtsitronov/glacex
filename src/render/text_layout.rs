@@ -9,6 +9,7 @@ use crate::text::TextStyle;
 use crate::text_edit::{CaretSide, HorizontalDirection, TextLines};
 
 const SELECTED_LINE_BREAK_WIDTH: f32 = 0.3;
+const BULLET: &str = "\u{2022}";
 
 #[derive(Clone, Debug, PartialEq)]
 struct Cell {
@@ -101,6 +102,7 @@ pub(crate) struct TextLayout {
     style: TextStyle,
     paragraphs: Vec<Paragraph>,
     page_height: f32,
+    masked: bool,
 }
 
 impl TextLayout {
@@ -110,6 +112,15 @@ impl TextLayout {
             style: *style,
             paragraphs: Vec::new(),
             page_height: 0.0,
+            masked: false,
+        }
+    }
+
+    pub(crate) fn set_masked(&mut self, masked: bool) {
+        if self.masked != masked {
+            self.masked = masked;
+            self.buffer.lines.clear();
+            self.paragraphs.clear();
         }
     }
 
@@ -138,7 +149,11 @@ impl TextLayout {
         }
         self.style = *style;
 
-        let texts: Vec<&str> = text.split('\n').collect();
+        let bullets = self.masked.then(|| masked(text));
+        let texts: Vec<&str> = match &bullets {
+            Some(bullets) => vec![bullets],
+            None => text.split('\n').collect(),
+        };
         let lines = &mut self.buffer.lines;
         let shorter = lines.len().min(texts.len());
         let same = |(line, text): &(&BufferLine, &&str)| line.text() == **text;
@@ -173,7 +188,7 @@ impl TextLayout {
         }
 
         let lines = &self.buffer.lines;
-        if rewrapped {
+        if rewrapped || self.masked {
             self.paragraphs = lines.iter().map(paragraph).collect();
         } else {
             self.paragraphs
@@ -190,6 +205,27 @@ impl TextLayout {
             paragraph.first_line = first_line;
             start += text.len() + 1;
             first_line += paragraph.lines.len();
+        }
+        if self.masked {
+            self.map_bullets_to(text);
+        }
+    }
+
+    fn map_bullets_to(&mut self, text: &str) {
+        let mut starts: Vec<usize> = text
+            .grapheme_indices(true)
+            .map(|(start, _)| start)
+            .collect();
+        starts.push(text.len());
+        let mapped = |range: &Range<usize>| {
+            starts[range.start / BULLET.len()]..starts[range.end / BULLET.len()]
+        };
+        let lines = self.paragraphs.iter_mut().flat_map(|part| &mut part.lines);
+        for line in lines {
+            line.range = mapped(&line.range);
+            for cell in &mut line.cells {
+                cell.range = mapped(&cell.range);
+            }
         }
     }
 
@@ -407,6 +443,10 @@ fn own_direction(line: &BufferLine) -> Option<bool> {
     line.shape_opt()
         .filter(|_| has_letters)
         .map(|shape| shape.rtl)
+}
+
+pub(crate) fn masked(text: &str) -> String {
+    BULLET.repeat(text.graphemes(true).count())
 }
 
 fn paragraph(line: &BufferLine) -> Paragraph {

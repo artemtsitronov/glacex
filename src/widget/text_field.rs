@@ -10,7 +10,7 @@ use crate::geometry::{Point, Rect, snap_to_device_pixel};
 use crate::input::{
     EditCommand, FieldEvent, Key, KeyCommand, Platform, arrow_command, key_command,
 };
-use crate::render::TextLayout;
+use crate::render::{TextLayout, masked};
 use crate::scrolling::offset_showing;
 use crate::style::Color;
 use crate::text::TextStyle;
@@ -34,6 +34,7 @@ pub(crate) struct FieldLook {
     pub(crate) text_style: TextStyle,
     pub(crate) placeholder: String,
     pub(crate) placeholder_color: Color,
+    pub(crate) password: bool,
     pub(crate) focused: bool,
     pub(crate) window_active: bool,
     pub(crate) now: Instant,
@@ -136,6 +137,7 @@ impl TextField {
     }
 
     pub(crate) fn view(&mut self, font_system: &mut FontSystem, look: &FieldLook) -> FieldView {
+        self.edit.set_masked(look.password);
         let is_empty = self.edit.text().is_empty();
         let (text, text_style) = if is_empty {
             let placeholder = cleaned(&look.placeholder, true);
@@ -143,7 +145,13 @@ impl TextField {
         } else {
             (self.edit.text().to_owned(), look.text_style)
         };
+        self.layout.set_masked(look.password && !is_empty);
         self.layout.update(font_system, &text, &text_style, None);
+        let text = if look.password && !is_empty {
+            masked(&text)
+        } else {
+            text
+        };
 
         let area = look.area;
         let text_width = self.layout.size().width + CARET_WIDTH;
@@ -249,7 +257,7 @@ impl TextField {
                 click_count,
                 extend,
             } => {
-                self.layout.refresh(font_system, self.edit.text());
+                refresh(&mut self.layout, &self.edit, font_system);
                 let Some(target) = self.position_under(position) else {
                     return;
                 };
@@ -306,7 +314,7 @@ impl TextField {
         drag.pointer = pointer;
         drag.time = now;
         let (origin, unit) = (drag.origin.clone(), drag.unit);
-        self.layout.refresh(font_system, self.edit.text());
+        refresh(&mut self.layout, &self.edit, font_system);
         if let Some(target) = self.position_under(pointer) {
             self.edit.select_units(origin, target, unit);
         }
@@ -368,7 +376,7 @@ impl TextField {
             Key::ArrowRight => HorizontalDirection::Right,
             _ => return key_command(context.platform, press.modifiers(), key),
         };
-        self.layout.refresh(context.font_system, self.edit.text());
+        refresh(&mut self.layout, &self.edit, context.font_system);
         let line = self.edit.line(&self.layout);
         let right_to_left = self.layout.is_right_to_left(line);
         arrow_command(
@@ -384,16 +392,16 @@ impl TextField {
         match command {
             EditCommand::Move(movement) => edit.move_caret(movement, extend),
             EditCommand::MoveBeside(direction) => {
-                self.layout.refresh(context.font_system, edit.text());
+                refresh(&mut self.layout, edit, context.font_system);
                 edit.move_beside(direction, extend, &self.layout);
             }
             EditCommand::MoveByLines(movement) => {
-                self.layout.refresh(context.font_system, edit.text());
+                refresh(&mut self.layout, edit, context.font_system);
                 edit.move_by_lines(movement, extend, &self.layout);
             }
             EditCommand::Delete(movement) => edit.delete(movement),
             EditCommand::DeleteByLines(movement) => {
-                self.layout.refresh(context.font_system, edit.text());
+                refresh(&mut self.layout, edit, context.font_system);
                 edit.delete_by_lines(movement, &self.layout);
             }
             EditCommand::SelectAll => edit.select_all(),
@@ -426,6 +434,11 @@ fn is_plain_enter(press: &KeyPress) -> bool {
     press.key() == Some(Key::Enter) && press.modifiers().only_shift_or_none()
 }
 
+fn refresh(layout: &mut TextLayout, edit: &TextEdit, font_system: &mut FontSystem) {
+    layout.set_masked(edit.is_masked());
+    layout.refresh(font_system, edit.text());
+}
+
 pub(crate) fn takes(press: &KeyPress, platform: Platform, single_line: bool) -> bool {
     let command = press
         .key()
@@ -442,7 +455,7 @@ pub(crate) fn takes(press: &KeyPress, platform: Platform, single_line: bool) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::input::Modifiers;
+    use crate::input::{Modifiers, keys_for};
     use crate::test_util::FakeText;
     use crate::text::TextMeasurer;
     use winit::keyboard::ModifiersState;
@@ -597,6 +610,7 @@ mod tests {
             text_style: TextStyle::new(),
             placeholder: "Your name".to_string(),
             placeholder_color: Color::RED,
+            password: false,
             focused,
             window_active: true,
             now: Instant::now(),
@@ -795,5 +809,106 @@ mod tests {
         };
         let (near, far) = (scrolled(10.0), scrolled(40.0));
         assert!(near > 0.0 && (far / near - 4.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn no_copy_or_cut_key_of_any_platform_takes_text_out_of_a_password() {
+        let mut fonts = FakeText::new();
+        for command in [EditCommand::Copy, EditCommand::Cut] {
+            let keys = keys_for(command);
+            assert!(!keys.is_empty());
+            for (platform, modifiers, key) in keys {
+                for password in [true, false] {
+                    let mut field = TextField::new("secret", true);
+                    let look = FieldLook {
+                        password,
+                        ..look(true)
+                    };
+                    field.view(fonts.font_system(), &look);
+                    field.edit.select_all();
+                    let mut clipboard: Box<dyn Clipboard> = Box::default();
+                    clipboard.write("before");
+                    let mut context = EditContext {
+                        platform,
+                        font_system: fonts.font_system(),
+                        clipboard: clipboard.as_mut(),
+                    };
+                    field.press(&KeyPress::new(key, None, modifiers), &mut context);
+
+                    let case = format!("{platform:?} {modifiers:?} {key:?}");
+                    let taken = !password;
+                    let expected = if taken { "secret" } else { "before" };
+                    assert_eq!(clipboard.read().as_deref(), Some(expected), "{case}");
+                    let is_cut = taken && command == EditCommand::Cut;
+                    assert_eq!(field.text().is_empty(), is_cut, "{case}");
+                    assert_eq!(field.changed(), is_cut, "{case}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_password_shows_and_moves_by_bullets_and_has_no_words() {
+        let mut fonts = FakeText::new();
+        let mut clipboard: Box<dyn Clipboard> = Box::default();
+        let text = "e\u{301} \u{5d0} \u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467} b";
+        let boundaries = [0, 3, 4, 6, 7, 25, 26, 27];
+        let mut field = TextField::new(text, true);
+        let look = FieldLook {
+            password: true,
+            ..look(true)
+        };
+        let view = field.view(fonts.font_system(), &look);
+        assert_eq!(view.text.text, "\u{2022}".repeat(7));
+
+        let width = field.layout.size().width / 7.0;
+        for (index, boundary) in boundaries.into_iter().enumerate() {
+            let pointer = 10.0 + width * index as f32;
+            mouse(
+                &mut field,
+                &mut fonts,
+                look.now,
+                &[(0, click(pointer, 1, false))],
+            );
+            assert_eq!(field.edit.caret(), boundary);
+            let caret = field.view(fonts.font_system(), &look).caret.unwrap();
+            assert!((caret.x() - pointer).abs() <= 1.0);
+        }
+
+        field.select(0..0);
+        let right = pressed(Key::ArrowRight, ModifiersState::empty());
+        for boundary in &boundaries[1..] {
+            press_all(&mut field, clipboard.as_mut(), std::slice::from_ref(&right));
+            assert_eq!(field.edit.caret(), *boundary);
+        }
+        let word_left = pressed(Key::ArrowLeft, ModifiersState::CONTROL);
+        press_all(&mut field, clipboard.as_mut(), &[word_left]);
+        assert_eq!(field.edit.caret(), 0);
+        let middle = 10.0 + width * 3.5;
+        mouse(
+            &mut field,
+            &mut fonts,
+            look.now,
+            &[(0, click(middle, 2, false))],
+        );
+        assert_eq!(field.selection(), 0..text.len());
+
+        field.set_text("ab \u{5d0}cde");
+        field.view(fonts.font_system(), &look);
+        mouse(
+            &mut field,
+            &mut fonts,
+            look.now,
+            &[(0, click(10.0 + width * 4.0, 1, false))],
+        );
+        assert_eq!(field.edit.caret(), 5);
+        field.view(
+            fonts.font_system(),
+            &FieldLook {
+                password: false,
+                ..look
+            },
+        );
+        assert_eq!((field.text(), field.edit.caret()), ("ab \u{5d0}cde", 5));
     }
 }

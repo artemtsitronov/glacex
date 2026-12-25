@@ -265,6 +265,7 @@ fn an_app_can_name_the_text_input_api() {
         .id("name")
         .default_text("Ada")
         .placeholder("Name")
+        .password(true)
         .style(
             TextInputStyle::new()
                 .fill(Fill::Solid(Color::WHITE))

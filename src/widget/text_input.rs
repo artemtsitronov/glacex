@@ -126,6 +126,7 @@ pub struct TextInput {
     style: TextInputStyle,
     default_text: String,
     placeholder: String,
+    password: bool,
 }
 
 impl TextInput {
@@ -139,6 +140,7 @@ impl TextInput {
             style: TextInputStyle::new(),
             default_text: String::new(),
             placeholder: String::new(),
+            password: false,
         }
     }
 
@@ -149,6 +151,11 @@ impl TextInput {
 
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
         self.placeholder = placeholder.into();
+        self
+    }
+
+    pub fn password(mut self, password: bool) -> Self {
+        self.password = password;
         self
     }
 
@@ -245,6 +252,7 @@ impl Widget for TextInput {
                 .line_height(idle.line_height),
             placeholder: self.placeholder.clone(),
             placeholder_color: style.placeholder_color.resolve(weights),
+            password: self.password,
             focused,
             window_active: !context.window_inactive,
             now: Instant::now(),

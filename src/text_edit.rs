@@ -97,9 +97,12 @@ impl TextEdit {
         self.select(self.text.len(), self.text.len());
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "text inputs not written yet"))]
     pub(crate) fn set_masked(&mut self, masked: bool) {
         self.masked = masked;
+    }
+
+    pub(crate) fn is_masked(&self) -> bool {
+        self.masked
     }
 
     pub(crate) fn set_single_line(&mut self, single_line: bool) {
@@ -263,7 +266,7 @@ impl TextEdit {
         self.anchor.min(self.caret)..self.anchor.max(self.caret)
     }
 
-    pub(crate) fn selected_text(&self) -> &str {
+    fn selected_text(&self) -> &str {
         &self.text[self.selection()]
     }
 
