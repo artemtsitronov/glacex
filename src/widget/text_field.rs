@@ -1,13 +1,20 @@
+use std::ops::Range;
 use std::time::Instant;
 
 use glyphon::FontSystem;
 
 use crate::advanced::KeyPress;
 use crate::clipboard::Clipboard;
+use crate::draw_queue::TextElement;
+use crate::geometry::{Point, Rect, snap_to_device_pixel};
 use crate::input::{EditCommand, Key, KeyCommand, Platform, arrow_command, key_command};
 use crate::render::TextLayout;
+use crate::scrolling::offset_showing;
+use crate::style::Color;
 use crate::text::TextStyle;
-use crate::text_edit::{HorizontalDirection, LineMovement, TextEdit, TextLines};
+use crate::text_edit::{HorizontalDirection, LineMovement, TextEdit, TextLines, cleaned};
+
+const CARET_WIDTH: f32 = 2.0;
 
 pub(crate) struct EditContext<'a> {
     pub(crate) platform: Platform,
@@ -15,9 +22,25 @@ pub(crate) struct EditContext<'a> {
     pub(crate) clipboard: &'a mut dyn Clipboard,
 }
 
+pub(crate) struct FieldLook {
+    pub(crate) area: Rect,
+    pub(crate) text_style: TextStyle,
+    pub(crate) placeholder: String,
+    pub(crate) placeholder_color: Color,
+    pub(crate) focused: bool,
+    pub(crate) scale_factor: f32,
+}
+
+pub(crate) struct FieldView {
+    pub(crate) text: TextElement,
+    pub(crate) selection: Vec<Rect>,
+    pub(crate) caret: Option<Rect>,
+}
+
 pub(crate) struct TextField {
     edit: TextEdit,
     layout: TextLayout,
+    scroll: f32,
     changed: bool,
     submitted: bool,
     cancelled: bool,
@@ -28,6 +51,7 @@ impl Default for TextField {
         TextField {
             edit: TextEdit::default(),
             layout: TextLayout::new(&TextStyle::new()),
+            scroll: 0.0,
             changed: false,
             submitted: false,
             cancelled: false,
@@ -36,6 +60,105 @@ impl Default for TextField {
 }
 
 impl TextField {
+    pub(crate) fn new(text: &str, single_line: bool) -> TextField {
+        let mut field = TextField::default();
+        field.edit.set_single_line(single_line);
+        field.edit.set_text(text);
+        field
+    }
+
+    pub(crate) fn text(&self) -> &str {
+        self.edit.text()
+    }
+
+    pub(crate) fn set_text(&mut self, text: &str) -> bool {
+        let text = cleaned(text, self.edit.is_single_line());
+        let differs = text != self.edit.text();
+        if differs {
+            self.edit.set_text(&text);
+        }
+        differs
+    }
+
+    pub(crate) fn caret(&self) -> usize {
+        self.edit.caret()
+    }
+
+    pub(crate) fn selection(&self) -> Range<usize> {
+        self.edit.selection()
+    }
+
+    pub(crate) fn select(&mut self, selection: Range<usize>) -> bool {
+        let before = (self.edit.anchor(), self.edit.caret());
+        self.edit.select(selection.start, selection.end);
+        before != (self.edit.anchor(), self.edit.caret())
+    }
+
+    pub(crate) fn view(&mut self, font_system: &mut FontSystem, look: &FieldLook) -> FieldView {
+        let is_empty = self.edit.text().is_empty();
+        let (text, text_style) = if is_empty {
+            let placeholder = cleaned(&look.placeholder, true);
+            (placeholder, look.text_style.color(look.placeholder_color))
+        } else {
+            (self.edit.text().to_owned(), look.text_style)
+        };
+        self.layout.update(font_system, &text, &text_style, None);
+
+        let area = look.area;
+        let text_width = self.layout.size().width + CARET_WIDTH;
+        let right_to_left = self.layout.is_right_to_left(0);
+        let max_scroll = (text_width - area.size.width).max(0.0);
+        let caret = self
+            .layout
+            .horizontal_offset(0, self.edit.caret(), self.edit.side());
+        self.scroll = if look.focused {
+            let end = caret + CARET_WIDTH;
+            offset_showing(caret, end, self.scroll, area.size.width, max_scroll)
+        } else if right_to_left {
+            max_scroll
+        } else {
+            0.0
+        };
+
+        let start = if right_to_left {
+            (area.size.width - text_width).max(0.0)
+        } else {
+            0.0
+        };
+        let line_height = text_style.line_height;
+        let snapped = |value: f32| snap_to_device_pixel(value, look.scale_factor);
+        let origin = Point {
+            x: snapped(area.x() + start - self.scroll),
+            y: snapped(area.y() + (area.size.height - line_height) / 2.0),
+        };
+        let selection = self.edit.selection();
+        let shows_caret = look.focused && selection.is_empty();
+        let caret = Rect::new(
+            snapped(origin.x + caret),
+            origin.y,
+            CARET_WIDTH,
+            line_height,
+        );
+        let selection = if look.focused && !is_empty {
+            self.layout.selection_rects(selection)
+        } else {
+            Vec::new()
+        };
+        FieldView {
+            text: TextElement {
+                text,
+                style: text_style,
+                position: origin,
+                bounds: area,
+            },
+            selection: selection
+                .into_iter()
+                .map(|rect| rect.translate(origin))
+                .collect(),
+            caret: shows_caret.then_some(caret),
+        }
+    }
+
     pub(crate) fn changed(&self) -> bool {
         self.changed
     }
@@ -312,5 +435,69 @@ mod tests {
             assert_eq!(takes(&press, Platform::Linux, true), in_input, "{press:?}");
             assert_eq!(takes(&press, Platform::Linux, false), in_area, "{press:?}");
         }
+    }
+
+    fn look(focused: bool) -> FieldLook {
+        FieldLook {
+            area: Rect::new(10.0, 0.0, 100.0, 32.0),
+            text_style: TextStyle::new(),
+            placeholder: "Your name".to_string(),
+            placeholder_color: Color::RED,
+            focused,
+            scale_factor: 1.0,
+        }
+    }
+
+    #[test]
+    fn a_long_text_scrolls_to_the_caret_and_back_to_its_start_without_focus() {
+        let mut fonts = FakeText::new();
+        let mut field = TextField::new("a text much longer than its field", true);
+        let end = field.view(fonts.font_system(), &look(true));
+        assert_eq!(end.caret.unwrap().right(), 110.0);
+        assert!(end.text.position.x < 10.0);
+
+        field.edit.select(20, 20);
+        let middle = field.view(fonts.font_system(), &look(true));
+        assert_eq!(middle.text.position, end.text.position);
+        field.edit.select(0, 0);
+        let start = field.view(fonts.font_system(), &look(true));
+        assert_eq!(start.caret.unwrap().x(), 10.0);
+
+        field.edit.select(0, 33);
+        let selected = field.view(fonts.font_system(), &look(true));
+        assert!(selected.caret.is_none() && selected.selection.len() == 1);
+        let unfocused = field.view(fonts.font_system(), &look(false));
+        assert_eq!(unfocused.text.position.x, 10.0);
+        assert!(unfocused.caret.is_none() && unfocused.selection.is_empty());
+    }
+
+    #[test]
+    fn right_to_left_text_starts_at_the_right_edge() {
+        let mut fonts = FakeText::new();
+        let mut field = TextField::new("\u{5d0}\u{5d1}", true);
+        field.edit.select(0, 0);
+        let view = field.view(fonts.font_system(), &look(true));
+        assert_eq!(view.caret.unwrap().right(), 110.0);
+        let long = "\u{5d0}\u{5d1} ".repeat(20);
+        let mut field = TextField::new(&long, true);
+        let view = field.view(fonts.font_system(), &look(false));
+        let right = view.text.position.x + field.layout.size().width + CARET_WIDTH;
+        assert!((right - 110.0).abs() <= 1.0);
+    }
+
+    #[test]
+    fn the_placeholder_shows_only_while_the_text_is_empty() {
+        let mut fonts = FakeText::new();
+        let mut field = TextField::new("", true);
+        let empty = field.view(fonts.font_system(), &look(true));
+        assert_eq!(empty.text.text, "Your name");
+        assert_eq!(empty.text.style.color, Some(Color::RED));
+        assert_eq!(empty.caret.unwrap().x(), 10.0);
+        press_all(
+            &mut field,
+            Box::<dyn Clipboard>::default().as_mut(),
+            &[typed('a')],
+        );
+        assert_eq!(field.view(fonts.font_system(), &look(true)).text.text, "a");
     }
 }

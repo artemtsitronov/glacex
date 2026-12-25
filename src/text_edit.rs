@@ -380,7 +380,7 @@ fn line_of((position, side): (usize, CaretSide), lines: &dyn TextLines) -> usize
     found
 }
 
-fn cleaned(text: &str, single_line: bool) -> String {
+pub(crate) fn cleaned(text: &str, single_line: bool) -> String {
     let text = text.replace("\r\n", "\n");
     let text = if single_line {
         text.trim_end_matches(is_line_break)

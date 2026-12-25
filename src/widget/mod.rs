@@ -9,6 +9,8 @@ mod row;
 mod scroll_view;
 #[cfg_attr(not(test), expect(dead_code, reason = "text inputs not written yet"))]
 mod text_field;
+#[cfg_attr(not(test), expect(dead_code, reason = "text inputs not written yet"))]
+mod text_input;
 
 pub use button::{Button, ButtonStyle};
 pub use checkbox::{Checkbox, CheckboxState, CheckboxStyle};
