@@ -75,6 +75,7 @@ pub(crate) struct TextEdit {
     goal_offset: Option<f32>,
     masked: bool,
     single_line: bool,
+    read_only: bool,
     revision: u64,
     history: History,
 }
@@ -99,6 +100,10 @@ impl TextEdit {
 
     pub(crate) fn set_masked(&mut self, masked: bool) {
         self.masked = masked;
+    }
+
+    pub(crate) fn set_read_only(&mut self, read_only: bool) {
+        self.read_only = read_only;
     }
 
     pub(crate) fn is_masked(&self) -> bool {
@@ -168,6 +173,9 @@ impl TextEdit {
     }
 
     pub(crate) fn undo(&mut self) -> bool {
+        if self.read_only {
+            return false;
+        }
         let Some(step) = self.history.undo() else {
             return false;
         };
@@ -179,6 +187,9 @@ impl TextEdit {
     }
 
     pub(crate) fn redo(&mut self) -> bool {
+        if self.read_only {
+            return false;
+        }
         let Some(step) = self.history.redo() else {
             return false;
         };
@@ -195,12 +206,18 @@ impl TextEdit {
     }
 
     pub(crate) fn cut(&mut self) -> Option<String> {
+        if self.read_only {
+            return None;
+        }
         let copied = self.copy()?;
         self.edit(EditKind::Separate, "", |_| {});
         Some(copied)
     }
 
     fn edit(&mut self, kind: EditKind, inserted: &str, reach: impl FnOnce(&mut TextEdit)) {
+        if self.read_only {
+            return;
+        }
         let before = self.ends();
         let group = self.history.take_group();
         let replaces_selection = !self.selection().is_empty();

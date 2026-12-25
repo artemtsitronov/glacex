@@ -381,6 +381,13 @@ impl<'a> PaintContext<'a> {
         self.take_keys(move |press| text_field::takes(press, Platform::CURRENT, single_line));
     }
 
+    pub(crate) fn add_read_only_text_field(&mut self, find: FindTextField, single_line: bool) {
+        self.text_fields.push((self.id, find));
+        self.take_keys(move |press| {
+            text_field::takes_read_only(press, Platform::CURRENT, single_line)
+        });
+    }
+
     pub fn is_focused(&self) -> bool {
         self.focus
             .is_some_and(|focus| focus.focused() == Some(self.id))

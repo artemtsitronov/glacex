@@ -2483,6 +2483,36 @@ mod tests {
         assert_eq!((state.text(), state.selection()), ("yoldx", 1..1));
     }
 
+    #[test]
+    fn a_read_only_text_input_leaves_typing_and_enter_to_the_app() {
+        let mut ui = Ui::default();
+        let mut engine = Engine::default();
+        let input = TextInput::new()
+            .id("key")
+            .default_text("abc")
+            .read_only(true);
+        frame_with(&mut engine, &ui.store, &input);
+        tab(&mut engine);
+        type_letter(&mut engine, "s");
+        press_key(&mut engine, NamedKey::Enter, KeyCode::Enter, false);
+        press_key(&mut engine, NamedKey::Escape, KeyCode::Escape, false);
+        engine.begin_frame(ui.store.get_mut());
+        engine.edit_text(
+            ui.store.get_mut(),
+            ui.clipboard.as_mut(),
+            &mut FakeText::new(),
+            Instant::now(),
+        );
+        let state = ui.expect::<TextInputState>("key");
+        assert_eq!((state.text(), state.selection()), ("abc", 0..3));
+        assert!(state.cancelled() && !state.submitted() && !state.changed());
+        let pressed = engine.input_snapshot().pressed;
+        assert_eq!(
+            pressed,
+            [Key::Tab, Key::Character('s'), Key::Enter, Key::Escape]
+        );
+    }
+
     type Taken = Rc<RefCell<Vec<(&'static str, KeyPress)>>>;
 
     #[derive(WidgetDerive)]

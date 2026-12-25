@@ -35,6 +35,7 @@ pub(crate) struct FieldLook {
     pub(crate) placeholder: String,
     pub(crate) placeholder_color: Color,
     pub(crate) password: bool,
+    pub(crate) read_only: bool,
     pub(crate) focused: bool,
     pub(crate) window_active: bool,
     pub(crate) now: Instant,
@@ -138,6 +139,7 @@ impl TextField {
 
     pub(crate) fn view(&mut self, font_system: &mut FontSystem, look: &FieldLook) -> FieldView {
         self.edit.set_masked(look.password);
+        self.edit.set_read_only(look.read_only);
         let is_empty = self.edit.text().is_empty();
         let (text, text_style) = if is_empty {
             let placeholder = cleaned(&look.placeholder, true);
@@ -190,7 +192,11 @@ impl TextField {
         });
         let selection = self.edit.selection();
         let caret_active = look.focused && look.window_active && selection.is_empty();
-        let (shows_caret, wake_after) = self.blink(caret_active, look.now);
+        let (shows_caret, wake_after) = if look.read_only {
+            (caret_active, None)
+        } else {
+            self.blink(caret_active, look.now)
+        };
         let caret = Rect::new(
             snapped(origin.x + caret),
             origin.y,
@@ -430,6 +436,14 @@ impl TextField {
     }
 }
 
+pub(crate) fn takes_read_only(press: &KeyPress, platform: Platform, single_line: bool) -> bool {
+    let command = press
+        .key()
+        .and_then(|key| key_command(platform, press.modifiers(), key));
+    command.is_some_and(|found| !found.command.changes_text())
+        && takes(press, platform, single_line)
+}
+
 fn is_plain_enter(press: &KeyPress) -> bool {
     press.key() == Some(Key::Enter) && press.modifiers().only_shift_or_none()
 }
@@ -611,6 +625,7 @@ mod tests {
             placeholder: "Your name".to_string(),
             placeholder_color: Color::RED,
             password: false,
+            read_only: false,
             focused,
             window_active: true,
             now: Instant::now(),
@@ -910,5 +925,73 @@ mod tests {
             },
         );
         assert_eq!((field.text(), field.edit.caret()), ("ab \u{5d0}cde", 5));
+    }
+
+    #[test]
+    fn a_read_only_field_copies_but_no_key_or_paste_changes_it_until_it_is_editable_again() {
+        use crate::text_edit::CaretMovement::{NextCharacter, PreviousCharacter};
+        let mut fonts = FakeText::new();
+        let mut field = TextField::new("one", true);
+        field.edit.insert(" two");
+        field.edit.undo();
+        field.edit.insert(" six");
+        let read_only = FieldLook {
+            read_only: true,
+            ..look(true)
+        };
+        field.view(fonts.font_system(), &read_only);
+        field.edit.select(1, 5);
+        let mut clipboard: Box<dyn Clipboard> = Box::default();
+        clipboard.write("before");
+        for command in [
+            EditCommand::Cut,
+            EditCommand::Paste,
+            EditCommand::Undo,
+            EditCommand::Redo,
+            EditCommand::Delete(PreviousCharacter),
+            EditCommand::Delete(NextCharacter),
+        ] {
+            for (platform, modifiers, key) in keys_for(command) {
+                let press = KeyPress::new(key, None, modifiers);
+                assert!(!takes_read_only(&press, platform, true), "{press:?}");
+                let mut context = EditContext {
+                    platform,
+                    font_system: fonts.font_system(),
+                    clipboard: clipboard.as_mut(),
+                };
+                field.press(&press, &mut context);
+            }
+        }
+        field.edit.insert("inserted");
+        field.edit.type_text("typed");
+        assert_eq!((field.text(), field.selection()), ("one six", 1..5));
+        assert!(!field.changed());
+        assert_eq!(clipboard.read().as_deref(), Some("before"));
+
+        let copy = pressed(Key::Character('c'), ModifiersState::CONTROL);
+        assert!(takes_read_only(&copy, Platform::Linux, true));
+        press_all(&mut field, clipboard.as_mut(), &[copy]);
+        assert_eq!(clipboard.read().as_deref(), Some("ne s"));
+
+        field.view(fonts.font_system(), &look(true));
+        let undo = pressed(Key::Character('z'), ModifiersState::CONTROL);
+        press_all(&mut field, clipboard.as_mut(), &[undo]);
+        assert_eq!(field.text(), "one");
+    }
+
+    #[test]
+    fn a_read_only_caret_stays_visible_and_requests_no_frames() {
+        let mut fonts = FakeText::new();
+        let mut field = TextField::new("ab", true);
+        let start = Instant::now();
+        for milliseconds in [0, 600, 1700] {
+            let look = FieldLook {
+                read_only: true,
+                now: start + Duration::from_millis(milliseconds),
+                ..look(true)
+            };
+            let view = field.view(fonts.font_system(), &look);
+            assert!(view.caret.is_some() && view.wake_after.is_none());
+        }
     }
 }

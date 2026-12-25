@@ -127,6 +127,7 @@ pub struct TextInput {
     default_text: String,
     placeholder: String,
     password: bool,
+    read_only: bool,
 }
 
 impl TextInput {
@@ -141,6 +142,7 @@ impl TextInput {
             default_text: String::new(),
             placeholder: String::new(),
             password: false,
+            read_only: false,
         }
     }
 
@@ -156,6 +158,11 @@ impl TextInput {
 
     pub fn password(mut self, password: bool) -> Self {
         self.password = password;
+        self
+    }
+
+    pub fn read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
         self
     }
 
@@ -225,7 +232,11 @@ impl Widget for TextInput {
 
         context.set_cursor_icon(style.cursor.resolve(weights));
         context.ignore_activation();
-        context.add_text_field(field_of, true);
+        if self.read_only {
+            context.add_read_only_text_field(field_of, true);
+        } else {
+            context.add_text_field(field_of, true);
+        }
 
         let border = style.border.resolve(weights);
         let radius = [theme.metrics.radius_sm; 4];
@@ -253,6 +264,7 @@ impl Widget for TextInput {
             placeholder: self.placeholder.clone(),
             placeholder_color: style.placeholder_color.resolve(weights),
             password: self.password,
+            read_only: self.read_only,
             focused,
             window_active: !context.window_inactive,
             now: Instant::now(),

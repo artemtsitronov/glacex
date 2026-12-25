@@ -40,6 +40,13 @@ pub(crate) enum EditCommand {
 }
 
 impl EditCommand {
+    pub(crate) fn changes_text(self) -> bool {
+        matches!(
+            self,
+            Delete(_) | DeleteByLines(_) | Cut | Paste | Undo | Redo
+        )
+    }
+
     fn is_movement(self) -> bool {
         matches!(self, Move(_) | MoveByLines(_))
     }
