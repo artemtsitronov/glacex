@@ -11,7 +11,7 @@ use crate::id::Id;
 use crate::input::HitMap;
 use crate::input::Mouse;
 use crate::input::Pointer;
-use crate::input::{Focus, FocusRequest, InputSnapshot, Key, Keyboard, Platform};
+use crate::input::{FieldInput, Focus, FocusRequest, InputSnapshot, Key, Keyboard, Platform};
 use crate::store::Store;
 use crate::style::CursorIcon;
 use crate::text::TextMeasurer;
@@ -102,7 +102,7 @@ impl Engine {
         );
         paint_context.draw_focus_ring(window);
 
-        let had_input = !self.mouse.events().is_empty() || !self.keyboard.events().is_empty();
+        let had_input = !self.mouse.events().is_empty() || self.keyboard.has_events();
         #[cfg(feature = "accessibility")]
         let had_input = had_input || self.accessibility.take_had_actions();
         let mut request = FrameRequest {
@@ -293,7 +293,12 @@ impl Engine {
             }
             for index in 0..=presses.len() {
                 for event in self.focus.field_events(*id, index) {
-                    field.handle_event(event, text.font_system(), now);
+                    match event {
+                        FieldInput::Event(event) => {
+                            field.handle_event(*event, text.font_system(), now);
+                        }
+                        FieldInput::Composition(event) => field.compose(event),
+                    }
                 }
                 let Some(press) = presses.get(index) else {
                     break;
@@ -306,6 +311,7 @@ impl Engine {
                 field.press(press, &mut context);
             }
         }
+        self.focus.clear_field_events();
     }
 
     pub(crate) fn cursor_icon(&self) -> CursorIcon {
@@ -317,7 +323,11 @@ impl Engine {
             focused: self.focus.focused(),
             modifiers: self.keyboard.modifiers(),
             pressed: self.focus.untaken_keys().collect(),
-            held: self.keyboard.held_keys().collect(),
+            held: if self.focus.is_composing() {
+                Vec::new()
+            } else {
+                self.keyboard.held_keys().collect()
+            },
         }
     }
 
@@ -364,6 +374,7 @@ mod tests {
     use crate::advanced::{Capabilities, State, Widget as WidgetDerive, take_pending_change};
     use crate::geometry::Constraints;
     use crate::id::IntoId;
+    use crate::input::InputMethodEvent;
     use crate::input::Interaction;
     use crate::test_util::{FakeText, fixed};
     use crate::widget::{Button, Checkbox, CheckboxState, Column};
@@ -2586,6 +2597,124 @@ mod tests {
             pressed,
             [Key::Tab, Key::Character('s'), Key::Enter, Key::Escape]
         );
+    }
+
+    fn compose(engine: &mut Engine, events: &[InputMethodEvent]) {
+        for event in events {
+            engine.keyboard_mut().push_input_method(event.clone());
+        }
+    }
+
+    fn edit(engine: &mut Engine, ui: &mut Ui) {
+        engine.begin_frame(ui.store.get_mut());
+        engine.edit_text(
+            ui.store.get_mut(),
+            ui.clipboard.as_mut(),
+            &mut FakeText::new(),
+            Instant::now(),
+        );
+    }
+
+    fn two_inputs() -> Column {
+        let input = |id: &'static str| TextInput::new().id(id).default_text("old").height(20);
+        Column::new().gap(0).child(input("a")).child(input("b"))
+    }
+
+    fn composing_in_a() -> (Ui, Engine) {
+        let mut ui = Ui::default();
+        let mut engine = Engine::default();
+        frame_with(&mut engine, &ui.store, &two_inputs());
+        engine.request_focus(vec![FocusRequest::Focus(Id::new("a"))]);
+        frame_with(&mut engine, &ui.store, &two_inputs());
+        ui.expect::<TextInputState>("a").set_selection(0..2);
+        (ui, engine)
+    }
+
+    fn finish_frame(engine: &mut Engine, ui: &mut Ui, root: &dyn Widget) {
+        engine.paint_frame(
+            root,
+            &ui.store,
+            WINDOW,
+            &mut FakeText::new(),
+            FrameInfo {
+                delta_time: 0.016,
+                scale_factor: 1.0,
+                theme: Theme::default(),
+            },
+        );
+        edit(engine, ui);
+    }
+
+    #[test]
+    fn every_composition_in_the_order_of_windows_is_committed_even_the_same_text_twice() {
+        use InputMethodEvent::*;
+        let (mut ui, mut engine) = composing_in_a();
+        for expected in ["\u{304b}d", "\u{304b}\u{304b}d"] {
+            compose(&mut engine, &[Enabled, Preedit("\u{304b}".to_string())]);
+            edit(&mut engine, &mut ui);
+            let state = ui.expect::<TextInputState>("a");
+            assert!(!state.changed() && state.text() != expected);
+            finish_frame(&mut engine, &mut ui, &two_inputs());
+
+            let commit = Commit("\u{304b}".to_string());
+            compose(&mut engine, &[Preedit(String::new()), commit, Disabled]);
+            edit(&mut engine, &mut ui);
+            let state = ui.expect::<TextInputState>("a");
+            assert!(state.changed());
+            assert_eq!(state.text(), expected);
+            finish_frame(&mut engine, &mut ui, &two_inputs());
+        }
+    }
+
+    #[test]
+    fn keys_wait_for_the_end_of_a_composition_and_cancelling_keeps_the_selection() {
+        use InputMethodEvent::*;
+        let (mut ui, mut engine) = composing_in_a();
+        compose(&mut engine, &[Preedit("ka".to_string())]);
+        type_letter(&mut engine, "x");
+        for (key, code) in [
+            (NamedKey::Tab, KeyCode::Tab),
+            (NamedKey::Enter, KeyCode::Enter),
+            (NamedKey::Escape, KeyCode::Escape),
+        ] {
+            press_key(&mut engine, key, code, false);
+        }
+        edit(&mut engine, &mut ui);
+        let snapshot = engine.input_snapshot();
+        assert!(snapshot.pressed.is_empty() && snapshot.held.is_empty());
+        assert_eq!(focused(&engine), Some(Id::new("a")));
+        let state = ui.expect::<TextInputState>("a");
+        assert!(!state.changed() && !state.submitted() && !state.cancelled());
+
+        finish_frame(&mut engine, &mut ui, &two_inputs());
+        compose(&mut engine, &[Preedit(String::new())]);
+        edit(&mut engine, &mut ui);
+        let state = ui.expect::<TextInputState>("a");
+        assert_eq!((state.text(), state.selection()), ("old", 0..2));
+
+        finish_frame(&mut engine, &mut ui, &two_inputs());
+        type_letter(&mut engine, "x");
+        compose(&mut engine, &[Commit("\u{e9}".to_string())]);
+        type_letter(&mut engine, "y");
+        edit(&mut engine, &mut ui);
+        let state = ui.expect::<TextInputState>("a");
+        assert_eq!(state.text(), "x\u{e9}yd");
+    }
+
+    fn click_at(engine: &mut Engine, position: Point) {
+        engine.mouse_mut().move_to(position);
+        engine.mouse_mut().set_left(true, Instant::now());
+        engine.mouse_mut().set_left(false, Instant::now());
+    }
+
+    #[test]
+    fn a_click_in_the_same_field_commits_before_it_moves_the_caret() {
+        let (mut ui, mut engine) = composing_in_a();
+        compose(&mut engine, &[InputMethodEvent::Preedit("ka".to_string())]);
+        click_at(&mut engine, point(45.0, 10.0));
+        type_letter(&mut engine, "x");
+        edit(&mut engine, &mut ui);
+        assert_eq!(ui.expect::<TextInputState>("a").text(), "kadx");
     }
 
     type Taken = Rc<RefCell<Vec<(&'static str, KeyPress)>>>;

@@ -9,7 +9,8 @@ use crate::clipboard::Clipboard;
 use crate::draw_queue::TextElement;
 use crate::geometry::{Point, Rect, snap_to_device_pixel};
 use crate::input::{
-    EditCommand, FieldEvent, Key, KeyCommand, Platform, ScrollRoom, arrow_command, key_command,
+    CompositionEvent, EditCommand, FieldEvent, Key, KeyCommand, Platform, ScrollRoom,
+    arrow_command, key_command,
 };
 use crate::render::{TextLayout, masked};
 use crate::scrolling::offset_showing_with_margin;
@@ -94,6 +95,7 @@ struct ShownCaret {
 
 pub(crate) struct TextField {
     edit: TextEdit,
+    preedit: String,
     layout: TextLayout,
     scroll: f32,
     scroll_target: f32,
@@ -113,6 +115,7 @@ impl Default for TextField {
     fn default() -> TextField {
         TextField {
             edit: TextEdit::default(),
+            preedit: String::new(),
             layout: TextLayout::new(&TextStyle::new()),
             scroll: 0.0,
             scroll_target: 0.0,
@@ -170,6 +173,9 @@ impl TextField {
     pub(crate) fn view(&mut self, font_system: &mut FontSystem, look: &FieldLook) -> FieldView {
         self.edit.set_masked(look.password);
         self.edit.set_read_only(look.read_only);
+        if look.read_only {
+            self.preedit.clear();
+        }
         self.edit.set_max_length(look.max_length);
         let is_empty = self.edit.text().is_empty();
         let (text, text_style) = if is_empty {
@@ -383,6 +389,27 @@ impl TextField {
             }
             FieldEvent::Dragged(position) => self.drag_to(position, font_system, now),
         }
+    }
+
+    pub(crate) fn compose(&mut self, event: &CompositionEvent) {
+        self.placed_by_pointer = false;
+        match event {
+            CompositionEvent::Preedit(text) => self.preedit.clone_from(text),
+            CompositionEvent::Committed(text) => {
+                self.preedit.clear();
+                self.commit(text);
+            }
+            CompositionEvent::Finished => {
+                let text = std::mem::take(&mut self.preedit);
+                self.commit(&text);
+            }
+        }
+    }
+
+    fn commit(&mut self, text: &str) {
+        let revision = self.edit.revision();
+        self.edit.type_text(text);
+        self.changed |= self.edit.revision() != revision;
     }
 
     fn position_under(&self, pointer: Point) -> Option<(usize, CaretSide)> {

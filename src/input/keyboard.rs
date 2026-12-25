@@ -1,4 +1,5 @@
 use super::key_bindings::Platform;
+use winit::event::Ime;
 use winit::keyboard::{Key as WindowKey, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 
 const FUNCTION_KEYS: [NamedKey; 35] = [
@@ -193,6 +194,36 @@ impl KeyPress {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub(crate) enum InputMethodEvent {
+    Enabled,
+    Preedit(String),
+    Commit(String),
+    Disabled,
+}
+
+impl InputMethodEvent {
+    pub(crate) fn from_window(event: Ime) -> InputMethodEvent {
+        match event {
+            Ime::Enabled => InputMethodEvent::Enabled,
+            Ime::Preedit(text, _) => InputMethodEvent::Preedit(text),
+            Ime::Commit(text) => InputMethodEvent::Commit(text),
+            Ime::Disabled => InputMethodEvent::Disabled,
+        }
+    }
+}
+
+pub(crate) enum TypedEvent<'a> {
+    Keyboard(&'a KeyboardEvent),
+    InputMethod(&'a InputMethodEvent),
+}
+
+struct QueuedInputMethodEvent {
+    event: InputMethodEvent,
+    keyboard_events_before: usize,
+    mouse_events_before: usize,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum KeyboardEvent {
     Key(KeyEvent),
     Cancelled,
@@ -205,6 +236,7 @@ pub(crate) struct Keyboard {
     events: Vec<KeyboardEvent>,
     mouse_events: usize,
     mouse_events_before: Vec<usize>,
+    input_method: Vec<QueuedInputMethodEvent>,
 }
 
 impl Keyboard {
@@ -217,8 +249,34 @@ impl Keyboard {
         self.mouse_events_before.push(self.mouse_events);
     }
 
-    pub(crate) fn events_in_order(&self) -> impl Iterator<Item = (usize, &KeyboardEvent)> {
-        self.mouse_events_before.iter().copied().zip(&self.events)
+    pub(crate) fn push_input_method(&mut self, event: InputMethodEvent) {
+        self.input_method.push(QueuedInputMethodEvent {
+            event,
+            keyboard_events_before: self.events.len(),
+            mouse_events_before: self.mouse_events,
+        });
+    }
+
+    pub(crate) fn has_events(&self) -> bool {
+        !self.events().is_empty() || !self.input_method.is_empty()
+    }
+
+    pub(crate) fn events_in_order(&self) -> Vec<(usize, TypedEvent<'_>)> {
+        let mut composed = self.input_method.iter().peekable();
+        let mut ordered = Vec::new();
+        for index in 0..=self.events.len() {
+            while let Some(queued) =
+                composed.next_if(|queued| queued.keyboard_events_before <= index)
+            {
+                let event = TypedEvent::InputMethod(&queued.event);
+                ordered.push((queued.mouse_events_before, event));
+            }
+            if let Some(event) = self.events.get(index) {
+                let before = self.mouse_events_before[index];
+                ordered.push((before, TypedEvent::Keyboard(event)));
+            }
+        }
+        ordered
     }
 
     pub(crate) fn set_modifiers(&mut self, modifiers: Modifiers) {
@@ -283,6 +341,7 @@ impl Keyboard {
     pub(crate) fn end_frame(&mut self) {
         self.events.clear();
         self.mouse_events_before.clear();
+        self.input_method.clear();
         self.mouse_events = 0;
     }
 }

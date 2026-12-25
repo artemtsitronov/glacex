@@ -13,7 +13,7 @@ use crate::advanced::take_pending_change;
 use crate::clipboard::system_clipboard;
 use crate::error::Error;
 use crate::geometry::{Point, Size};
-use crate::input::Modifiers;
+use crate::input::{InputMethodEvent, Modifiers};
 use crate::render::Painter;
 use crate::style::CursorIcon;
 use crate::widget::FrameInfo;
@@ -220,6 +220,11 @@ impl<A: App> ApplicationHandler for Runner<A> {
                     ),
                     ElementState::Released => keyboard.release(event.physical_key),
                 }
+                window.request_redraw();
+            }
+            WindowEvent::Ime(event) => {
+                let event = InputMethodEvent::from_window(event);
+                self.engine.keyboard_mut().push_input_method(event);
                 window.request_redraw();
             }
             WindowEvent::MouseInput { state, button, .. } => {

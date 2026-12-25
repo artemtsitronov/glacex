@@ -2,7 +2,8 @@ use crate::geometry::Point;
 use crate::id::Id;
 use crate::input::keyboard::{KeyEvent, KeyState};
 use crate::input::{
-    HitMap, Key, KeyPress, Keyboard, KeyboardEvent, Mouse, MouseButton, MouseEvent,
+    HitMap, InputMethodEvent, Key, KeyPress, Keyboard, KeyboardEvent, Mouse, MouseButton,
+    MouseEvent, TypedEvent,
 };
 use crate::widget::Axis;
 use std::collections::HashSet;
@@ -67,6 +68,19 @@ pub(crate) enum FieldEvent {
     Dragged(Point),
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum CompositionEvent {
+    Preedit(String),
+    Committed(String),
+    Finished,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum FieldInput {
+    Event(FieldEvent),
+    Composition(CompositionEvent),
+}
+
 pub(crate) type KeyRule = Box<dyn Fn(&KeyPress) -> bool>;
 
 #[derive(Default)]
@@ -76,6 +90,7 @@ pub(crate) struct FocusFrame {
     pub(crate) without_activation: Vec<Id>,
     pub(crate) key_rules: Vec<(Id, KeyRule)>,
     pub(crate) reveal_deltas: Vec<(Id, Point)>,
+    pub(crate) composing_fields: Vec<Id>,
 }
 
 #[derive(Default)]
@@ -94,8 +109,10 @@ pub(crate) struct Focus {
     reveal_deltas: Vec<(Id, Point)>,
     taken_presses: Vec<(Id, usize, KeyPress)>,
     untaken_keys: Vec<(Option<Id>, Key)>,
-    field_events: Vec<(Id, usize, FieldEvent)>,
+    field_events: Vec<(Id, usize, FieldInput)>,
     dragging: Option<Id>,
+    composing_fields: Vec<Id>,
+    composing: bool,
 }
 
 impl Focus {
@@ -129,7 +146,19 @@ impl Focus {
         self.scrolls.clear();
         self.taken_presses.clear();
         self.untaken_keys.clear();
+        self.field_events
+            .retain(|(_, _, event)| *event == FieldInput::Composition(CompositionEvent::Finished));
+        for (_, after_presses, _) in &mut self.field_events {
+            *after_presses = 0;
+        }
+    }
+
+    pub(crate) fn clear_field_events(&mut self) {
         self.field_events.clear();
+    }
+
+    pub(crate) fn is_composing(&self) -> bool {
+        self.composing
     }
 
     pub(crate) fn taken_presses(&self, id: Id, rule: usize) -> Vec<KeyPress> {
@@ -151,16 +180,23 @@ impl Focus {
         &self,
         id: Id,
         after_presses: usize,
-    ) -> impl Iterator<Item = FieldEvent> + '_ {
+    ) -> impl Iterator<Item = &FieldInput> + '_ {
         self.field_events
             .iter()
             .filter(move |(field, after, _)| (*field, *after) == (id, after_presses))
-            .map(|(_, _, event)| *event)
+            .map(|(_, _, event)| event)
     }
 
     fn add_field_event(&mut self, id: Id, event: FieldEvent) {
         let presses = self.taken_presses(id, 0).len();
-        self.field_events.push((id, presses, event));
+        self.field_events
+            .push((id, presses, FieldInput::Event(event)));
+    }
+
+    fn compose(&mut self, id: Id, event: CompositionEvent) {
+        let presses = self.taken_presses(id, 0).len();
+        self.field_events
+            .push((id, presses, FieldInput::Composition(event)));
     }
 
     fn drag_to(&mut self, position: Point) {
@@ -233,10 +269,10 @@ impl Focus {
     }
 
     pub(crate) fn update(&mut self, mouse: &Mouse, hits: &HitMap, keyboard: &Keyboard) {
-        let mut keys = keyboard.events_in_order().peekable();
+        let mut keys = keyboard.events_in_order().into_iter().peekable();
         for (index, event) in mouse.events().iter().enumerate() {
-            while let Some((_, key)) = keys.next_if(|(mouse_events, _)| *mouse_events <= index) {
-                self.handle_keyboard_event(key, hits);
+            while let Some((_, event)) = keys.next_if(|(mouse_events, _)| *mouse_events <= index) {
+                self.handle_typed_event(&event, hits);
             }
             if matches!(event, MouseEvent::Pressed { .. }) {
                 self.ring = false;
@@ -249,7 +285,9 @@ impl Focus {
                 } => {
                     let target = hits.focus_target(position);
                     match target {
-                        Some(id) if self.focused == Some(id) => {}
+                        Some(id) if self.focused == Some(id) => {
+                            self.finish_composition();
+                        }
                         Some(id) => self.set(id, false),
                         None => self.clear(),
                     }
@@ -274,21 +312,59 @@ impl Focus {
                 _ => {}
             }
         }
-        for (_, key) in keys {
-            self.handle_keyboard_event(key, hits);
+        for (_, event) in keys {
+            self.handle_typed_event(&event, hits);
         }
         self.drag_to(mouse.position());
     }
 
-    fn handle_keyboard_event(&mut self, event: &KeyboardEvent, hits: &HitMap) {
+    fn handle_typed_event(&mut self, event: &TypedEvent<'_>, hits: &HitMap) {
         match event {
-            KeyboardEvent::Key(event) => self.handle_key(event, hits),
-            KeyboardEvent::Cancelled => self.space_held = None,
+            TypedEvent::Keyboard(KeyboardEvent::Key(event)) => self.handle_key(event, hits),
+            TypedEvent::Keyboard(KeyboardEvent::Cancelled) => self.space_held = None,
+            TypedEvent::InputMethod(event) => self.handle_input_method(event),
+        }
+    }
+
+    fn handle_input_method(&mut self, event: &InputMethodEvent) {
+        let field = self.focused.filter(|id| self.composing_fields.contains(id));
+        match event {
+            InputMethodEvent::Enabled => {}
+            InputMethodEvent::Disabled => self.finish_composition(),
+            InputMethodEvent::Preedit(text) if text.is_empty() => {
+                if let Some(id) = field
+                    && std::mem::take(&mut self.composing)
+                {
+                    self.compose(id, CompositionEvent::Preedit(String::new()));
+                }
+            }
+            InputMethodEvent::Preedit(text) => {
+                if let Some(id) = field {
+                    self.composing = true;
+                    self.compose(id, CompositionEvent::Preedit(text.clone()));
+                }
+            }
+            InputMethodEvent::Commit(text) => {
+                self.composing = false;
+                if let Some(id) = field {
+                    self.compose(id, CompositionEvent::Committed(text.clone()));
+                }
+            }
+        }
+    }
+
+    fn finish_composition(&mut self) {
+        if let Some(id) = self.focused.filter(|_| self.composing) {
+            self.composing = false;
+            self.compose(id, CompositionEvent::Finished);
         }
     }
 
     fn handle_key(&mut self, event: &KeyEvent, hits: &HitMap) {
         if event.state == KeyState::Pressed {
+            if self.is_composing() {
+                return;
+            }
             if self.take_press(event.to_press()) {
                 return;
             }
@@ -354,6 +430,7 @@ impl Focus {
         self.without_activation = frame.without_activation;
         self.key_rules = frame.key_rules;
         self.reveal_deltas = frame.reveal_deltas;
+        self.composing_fields = frame.composing_fields;
         let mut seen = HashSet::new();
         let order = frame.order.into_iter().filter(|id| seen.insert(*id));
         let previous = std::mem::replace(&mut self.order, order.collect());
@@ -373,6 +450,7 @@ impl Focus {
 
     fn set(&mut self, id: Id, ring: bool) {
         if self.focused != Some(id) {
+            self.finish_composition();
             self.space_held = None;
             self.reveal = ring.then_some(id);
         }
@@ -382,6 +460,7 @@ impl Focus {
     }
 
     fn clear(&mut self) {
+        self.finish_composition();
         self.focused = None;
         self.ring = false;
         self.reveal = None;
