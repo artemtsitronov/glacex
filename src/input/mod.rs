@@ -1,7 +1,6 @@
 mod focus;
 mod hit_map;
 mod interaction;
-#[cfg_attr(not(test), expect(dead_code, reason = "text inputs not written yet"))]
 mod key_bindings;
 mod keyboard;
 mod mouse;
@@ -10,6 +9,7 @@ pub(crate) use focus::{Activation, Focus, FocusFrame, FocusRequest, Movement};
 pub(crate) use hit_map::{HitEntry, HitMap, ScrollRoom, ScrollTargets, Target};
 pub use interaction::Interaction;
 pub(crate) use interaction::Pointer;
+pub(crate) use key_bindings::{EditCommand, KeyCommand, Platform, arrow_command, key_command};
 pub use keyboard::{Key, KeyPress, Modifiers};
 pub(crate) use keyboard::{Keyboard, KeyboardEvent};
 pub(crate) use mouse::{Mouse, MouseButton, MouseEvent};

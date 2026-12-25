@@ -68,6 +68,7 @@ pub(crate) struct TextEdit {
     goal_offset: Option<f32>,
     masked: bool,
     single_line: bool,
+    revision: u64,
     history: History,
 }
 
@@ -99,6 +100,14 @@ impl TextEdit {
             self.select(self.anchor, self.caret);
         }
         self.single_line = single_line;
+    }
+
+    pub(crate) fn is_single_line(&self) -> bool {
+        self.single_line
+    }
+
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision
     }
 
     pub(crate) fn set_time(&mut self, now: Instant) {
@@ -152,6 +161,7 @@ impl TextEdit {
         };
         let end = step.position + step.inserted.len();
         self.text.replace_range(step.position..end, &step.removed);
+        self.revision += 1;
         self.select(step.before.anchor, step.before.caret);
         true
     }
@@ -162,6 +172,7 @@ impl TextEdit {
         };
         let end = step.position + step.removed.len();
         self.text.replace_range(step.position..end, &step.inserted);
+        self.revision += 1;
         self.select(step.after.anchor, step.after.caret);
         true
     }
@@ -194,6 +205,7 @@ impl TextEdit {
         let end = position + inserted.len();
         let removed = self.text[selection.clone()].to_owned();
         self.text.replace_range(selection, inserted);
+        self.revision += 1;
         let caret = if inserted.is_empty() || grapheme_boundary(&self.text, end) == end {
             end
         } else {

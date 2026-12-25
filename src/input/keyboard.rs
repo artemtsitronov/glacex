@@ -157,6 +157,24 @@ pub struct KeyPress {
 }
 
 impl KeyPress {
+    #[cfg(test)]
+    pub(crate) fn new(key: Key, text: Option<String>, modifiers: Modifiers) -> KeyPress {
+        KeyPress {
+            key: Some(key),
+            text,
+            modifiers,
+            repeat: false,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn repeated(self) -> KeyPress {
+        KeyPress {
+            repeat: true,
+            ..self
+        }
+    }
+
     pub fn key(&self) -> Option<Key> {
         self.key
     }

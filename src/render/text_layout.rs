@@ -117,6 +117,12 @@ impl TextLayout {
         self.page_height = page_height;
     }
 
+    pub(crate) fn refresh(&mut self, font_system: &mut FontSystem, text: &str) {
+        let style = self.style;
+        let (width, _) = self.buffer.size();
+        self.update(font_system, text, &style, width);
+    }
+
     pub(crate) fn update(
         &mut self,
         font_system: &mut FontSystem,

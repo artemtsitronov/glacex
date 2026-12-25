@@ -1,3 +1,5 @@
+use glyphon::FontSystem;
+
 use crate::advanced::Widget as WidgetDerive;
 use crate::geometry::{Constraints, Point, Rect, Size};
 use crate::id::Id;
@@ -8,6 +10,7 @@ use crate::widget::{LayoutContext, PaintContext, Widget};
 pub(crate) struct FakeText {
     pub(crate) char_width: f32,
     pub(crate) line_height: f32,
+    font_system: Option<FontSystem>,
 }
 
 impl FakeText {
@@ -15,7 +18,17 @@ impl FakeText {
         FakeText {
             char_width: 10.0,
             line_height: 20.0,
+            font_system: None,
         }
+    }
+
+    pub(crate) fn font_system(&mut self) -> &mut FontSystem {
+        self.font_system.get_or_insert_with(|| {
+            let mut fonts = glyphon::fontdb::Database::new();
+            let geist = include_bytes!("../assets/fonts/Geist-Regular.ttf");
+            fonts.load_font_data(geist.to_vec());
+            FontSystem::new_with_locale_and_db("en-US".to_string(), fonts)
+        })
     }
 }
 
