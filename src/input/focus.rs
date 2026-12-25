@@ -3,7 +3,7 @@ use crate::id::Id;
 use crate::input::keyboard::{KeyEvent, KeyState};
 use crate::input::{
     HitMap, InputMethodEvent, Key, KeyPress, Keyboard, KeyboardEvent, Mouse, MouseButton,
-    MouseEvent, TypedEvent,
+    MouseEvent, Platform, TypedEvent,
 };
 use crate::widget::Axis;
 use std::collections::HashSet;
@@ -80,6 +80,7 @@ pub(crate) enum CompositionEvent {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum FieldInput {
     Event(FieldEvent),
+    PrimaryPaste(Point),
     Composition(CompositionEvent),
 }
 
@@ -92,6 +93,7 @@ pub(crate) struct FocusFrame {
     pub(crate) without_activation: Vec<Id>,
     pub(crate) key_rules: Vec<(Id, KeyRule)>,
     pub(crate) reveal_deltas: Vec<(Id, Point)>,
+    pub(crate) text_fields: Vec<Id>,
     pub(crate) composing_fields: Vec<Id>,
 }
 
@@ -113,6 +115,7 @@ pub(crate) struct Focus {
     untaken_keys: Vec<(Option<Id>, Key)>,
     field_events: Vec<(Id, usize, FieldInput)>,
     dragging: Option<Id>,
+    text_fields: Vec<Id>,
     composing_fields: Vec<Id>,
     preedit: Option<String>,
     finished_compositions: u64,
@@ -202,16 +205,17 @@ impl Focus {
             .map(|(_, _, event)| event)
     }
 
-    fn add_field_event(&mut self, id: Id, event: FieldEvent) {
+    fn add_field_input(&mut self, id: Id, input: FieldInput) {
         let presses = self.taken_presses(id, 0).len();
-        self.field_events
-            .push((id, presses, FieldInput::Event(event)));
+        self.field_events.push((id, presses, input));
+    }
+
+    fn add_field_event(&mut self, id: Id, event: FieldEvent) {
+        self.add_field_input(id, FieldInput::Event(event));
     }
 
     fn compose(&mut self, id: Id, event: CompositionEvent) {
-        let presses = self.taken_presses(id, 0).len();
-        self.field_events
-            .push((id, presses, FieldInput::Composition(event)));
+        self.add_field_input(id, FieldInput::Composition(event));
     }
 
     fn drag_to(&mut self, position: Point) {
@@ -301,10 +305,7 @@ impl Focus {
                 } => {
                     let target = hits.focus_target(position);
                     match target {
-                        Some(id) if self.focused == Some(id) => {
-                            self.finish_and_remember_composition();
-                        }
-                        Some(id) => self.set(id, false),
+                        Some(id) => self.focus_with_mouse(id),
                         None => self.clear(),
                     }
                     self.dragging = target;
@@ -324,7 +325,21 @@ impl Focus {
                     self.drag_to(position);
                     self.dragging = None;
                 }
-                MouseEvent::Cancelled => self.dragging = None,
+                MouseEvent::Pressed {
+                    button: MouseButton::Middle,
+                    position,
+                    ..
+                } if Platform::CURRENT == Platform::Linux => {
+                    let target = hits.focus_target(position);
+                    if let Some(id) = target.filter(|id| self.text_fields.contains(id)) {
+                        self.focus_with_mouse(id);
+                        self.add_field_input(id, FieldInput::PrimaryPaste(position));
+                    }
+                }
+                MouseEvent::Cancelled => {
+                    self.drag_to(mouse.position());
+                    self.dragging = None;
+                }
                 _ => {}
             }
         }
@@ -332,6 +347,14 @@ impl Focus {
             self.handle_typed_event(&event, hits);
         }
         self.drag_to(mouse.position());
+    }
+
+    fn focus_with_mouse(&mut self, id: Id) {
+        if self.focused == Some(id) {
+            self.finish_and_remember_composition();
+        } else {
+            self.set(id, false);
+        }
     }
 
     fn handle_typed_event(&mut self, event: &TypedEvent<'_>, hits: &HitMap) {
@@ -463,6 +486,7 @@ impl Focus {
         self.without_activation = frame.without_activation;
         self.key_rules = frame.key_rules;
         self.reveal_deltas = frame.reveal_deltas;
+        self.text_fields = frame.text_fields;
         self.composing_fields = frame.composing_fields;
         let mut seen = HashSet::new();
         let order = frame.order.into_iter().filter(|id| seen.insert(*id));

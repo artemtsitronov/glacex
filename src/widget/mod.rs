@@ -380,6 +380,7 @@ impl<'a> PaintContext<'a> {
 
     pub(crate) fn add_text_field(&mut self, find: FindTextField, single_line: bool) {
         self.text_fields.push((self.id, find));
+        self.focus_frame.text_fields.push(self.id);
         self.focus_frame.composing_fields.push(self.id);
         self.take_keys(move |press| text_field::takes(press, Platform::CURRENT, single_line));
     }
@@ -390,6 +391,7 @@ impl<'a> PaintContext<'a> {
 
     pub(crate) fn add_read_only_text_field(&mut self, find: FindTextField, single_line: bool) {
         self.text_fields.push((self.id, find));
+        self.focus_frame.text_fields.push(self.id);
         self.take_keys(move |press| {
             text_field::takes_read_only(press, Platform::CURRENT, single_line)
         });

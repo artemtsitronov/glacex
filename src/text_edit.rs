@@ -110,6 +110,10 @@ impl TextEdit {
         self.read_only = read_only;
     }
 
+    pub(crate) fn is_read_only(&self) -> bool {
+        self.read_only
+    }
+
     pub(crate) fn set_max_length(&mut self, max_length: Option<usize>) {
         self.max_length = max_length;
     }
@@ -145,6 +149,20 @@ impl TextEdit {
 
     pub(crate) fn insert(&mut self, inserted: &str) {
         self.insert_as(EditKind::Separate, inserted);
+    }
+
+    pub(crate) fn insert_at(&mut self, position: usize, inserted: &str) {
+        let (anchor, caret) = (self.anchor, self.caret);
+        let (side, goal_offset) = (self.side, self.goal_offset);
+        let revision = self.revision;
+        let group = self.history.take_group();
+        self.select(position, position);
+        self.insert(inserted);
+        if self.revision == revision {
+            self.select(anchor, caret);
+            (self.side, self.goal_offset) = (side, goal_offset);
+            self.history.resume_group(group);
+        }
     }
 
     fn insert_as(&mut self, kind: EditKind, inserted: &str) {
@@ -1113,5 +1131,35 @@ mod tests {
         edit.undo();
         edit.undo();
         assert_eq!(edit.text(), "too long");
+    }
+
+    #[test]
+    fn text_inserted_elsewhere_is_one_undo_step_of_its_own() {
+        let mut edit = TextEdit::new("one two");
+        edit.type_text("a");
+        edit.type_text("b");
+        edit.select(0, 3);
+        edit.insert_at(4, "XY");
+        assert_eq!((edit.text(), edit.caret()), ("one XYtwoab", 6));
+        edit.type_text("c");
+        for expected in ["one XYtwoab", "one twoab", "one two"] {
+            assert!(edit.undo());
+            assert_eq!(edit.text(), expected);
+        }
+        assert!(!edit.undo());
+    }
+
+    #[test]
+    fn an_insertion_that_does_not_fit_leaves_the_undo_group_open() {
+        let mut edit = TextEdit::new("one");
+        edit.set_max_length(Some(5));
+        edit.type_text("a");
+        edit.type_text("b");
+        edit.insert_at(0, "XY");
+        assert_eq!((edit.text(), edit.caret()), ("oneab", 5));
+        edit.set_max_length(None);
+        edit.type_text("c");
+        assert!(edit.undo());
+        assert_eq!(edit.text(), "one");
     }
 }

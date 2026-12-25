@@ -112,6 +112,9 @@ pub(crate) struct TextField {
     painted: Option<Painted>,
     drag: Option<Drag>,
     drag_scrolls: bool,
+    is_selecting: bool,
+    published: Option<String>,
+    unpublished: Option<String>,
     shown_caret: Option<ShownCaret>,
     caret_solid_since: Option<Instant>,
     changed: bool,
@@ -134,6 +137,9 @@ impl Default for TextField {
             painted: None,
             drag: None,
             drag_scrolls: false,
+            is_selecting: false,
+            published: None,
+            unpublished: None,
             shown_caret: None,
             caret_solid_since: None,
             changed: false,
@@ -466,6 +472,7 @@ impl TextField {
                     self.edit.unit_at(target, unit)
                 };
                 self.edit.select_units(origin.clone(), target, unit);
+                self.is_selecting = true;
                 self.drag = Some(Drag {
                     origin,
                     unit,
@@ -507,6 +514,47 @@ impl TextField {
         let revision = self.edit.revision();
         self.edit.type_text(text);
         self.changed |= self.edit.revision() != revision;
+    }
+
+    pub(crate) fn paste_primary(
+        &mut self,
+        pointer: Point,
+        is_dragging: bool,
+        context: &mut EditContext<'_>,
+    ) {
+        if self.edit.is_read_only() {
+            return;
+        }
+        self.finish_selecting(is_dragging);
+        let just_selected = self.unpublished.clone();
+        let Some(text) = just_selected.or_else(|| context.clipboard.read_primary()) else {
+            return;
+        };
+        refresh(&mut self.layout, &self.edit, context.font_system);
+        if let Some((position, _)) = self.position_under(pointer) {
+            let revision = self.edit.revision();
+            self.edit.insert_at(position, &text);
+            self.placed_by_pointer = false;
+            self.changed |= self.edit.revision() != revision;
+        }
+    }
+
+    fn finish_selecting(&mut self, is_dragging: bool) {
+        if is_dragging || !std::mem::take(&mut self.is_selecting) {
+            return;
+        }
+        let selected = self.edit.copy();
+        if selected != self.published {
+            self.unpublished.clone_from(&selected);
+            self.published = selected;
+        }
+    }
+
+    pub(crate) fn publish_selection(&mut self, is_dragging: bool, clipboard: &mut dyn Clipboard) {
+        self.finish_selecting(is_dragging);
+        if let Some(text) = self.unpublished.take() {
+            clipboard.write_primary(&text);
+        }
     }
 
     fn position_under(&self, pointer: Point) -> Option<(usize, CaretSide)> {
@@ -616,6 +664,7 @@ impl TextField {
     }
 
     fn run(&mut self, KeyCommand { command, extend }: KeyCommand, context: &mut EditContext<'_>) {
+        self.is_selecting |= extend || command == EditCommand::SelectAll;
         let edit = &mut self.edit;
         match command {
             EditCommand::Move(movement) => edit.move_caret(movement, extend),

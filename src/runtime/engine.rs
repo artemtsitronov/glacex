@@ -12,7 +12,8 @@ use crate::input::HitMap;
 use crate::input::Mouse;
 use crate::input::Pointer;
 use crate::input::{
-    FieldInput, Focus, FocusRequest, InputMethodEvent, InputSnapshot, Key, Keyboard, Platform,
+    FieldInput, Focus, FocusRequest, InputMethodEvent, InputSnapshot, Key, Keyboard, MouseButton,
+    Platform,
 };
 use crate::runtime::input_method::CompositionTarget;
 use crate::store::Store;
@@ -287,6 +288,7 @@ impl Engine {
                 field.clear_events();
             }
         }
+        let is_dragging = self.mouse.is_held(MouseButton::Left);
         for (id, find) in &self.text_fields {
             let presses = self.focus.taken_presses(*id, 0);
             let cancelled = self.focus.left_key(*id, Key::Escape);
@@ -309,6 +311,14 @@ impl Engine {
                         FieldInput::Event(event) => {
                             field.handle_event(*event, text.font_system(), now);
                         }
+                        FieldInput::PrimaryPaste(position) => {
+                            let mut context = EditContext {
+                                platform: Platform::CURRENT,
+                                font_system: text.font_system(),
+                                clipboard,
+                            };
+                            field.paste_primary(*position, is_dragging, &mut context);
+                        }
                         FieldInput::Composition(event) => field.compose(event),
                     }
                 }
@@ -321,6 +331,9 @@ impl Engine {
                     clipboard,
                 };
                 field.press(press, &mut context);
+            }
+            if Platform::CURRENT == Platform::Linux {
+                field.publish_selection(is_dragging, clipboard);
             }
         }
         self.focus.clear_field_events();
@@ -2791,6 +2804,164 @@ mod tests {
         let hidden_caret = shapes(None);
         assert_eq!(shapes(Some((4, 4))), hidden_caret + 1);
         assert_eq!(shapes(Some((0, 2))), hidden_caret + 2);
+    }
+
+    #[cfg(target_os = "linux")]
+    mod primary_selection {
+        use super::*;
+
+        fn middle_click(engine: &mut Engine, position: Point) {
+            engine.mouse_mut().move_to(position);
+            engine.mouse_mut().set_middle(true);
+            engine.mouse_mut().set_middle(false);
+        }
+
+        fn primary_pasted_into(input: TextInput, primary: &str) -> (Ui, Engine) {
+            let (mut ui, mut engine) = (Ui::default(), Engine::default());
+            ui.clipboard.write_primary(primary);
+            let root = Column::new().child(input.id("a").default_text("old").height(20));
+            finish_frame(&mut engine, &mut ui, &root);
+            ui.expect::<TextInputState>("a").set_selection(0..2);
+            middle_click(&mut engine, point(45.0, 10.0));
+            edit(&mut engine, &mut ui);
+            (ui, engine)
+        }
+
+        #[test]
+        fn a_middle_click_focuses_an_enabled_field_and_inserts_only_what_it_may() {
+            let input = TextInput::new;
+            for (input, primary, expected, selection, is_focused) in [
+                (input(), "X", "oldX", 4..4, true),
+                (input(), "a\nb", "olda b", 6..6, true),
+                (input().password(true), "X", "oldX", 4..4, true),
+                (input().max_length(4), "XYZ", "oldX", 4..4, true),
+                (input().max_length(3), "XYZ", "old", 0..2, true),
+                (input(), "", "old", 0..2, true),
+                (input().read_only(true), "X", "old", 0..2, true),
+                (input().disabled(true), "X", "old", 0..2, false),
+            ] {
+                let (mut ui, engine) = primary_pasted_into(input, primary);
+                let state = ui.expect::<TextInputState>("a");
+                assert_eq!((state.text(), state.selection()), (expected, selection));
+                assert_eq!(state.changed(), expected != "old");
+                assert_eq!(focused(&engine).is_some(), is_focused);
+                assert!(!engine.focus.shows_ring(Id::new("a")));
+                assert_eq!(ui.clipboard.read(), None);
+            }
+        }
+
+        #[test]
+        fn a_middle_click_commits_a_composition_first_and_ignores_its_late_commit_once() {
+            let (mut ui, mut engine) = composing_in_a();
+            ui.clipboard.write_primary("X");
+            compose(&mut engine, &[InputMethodEvent::Preedit("ka".to_string())]);
+            middle_click(&mut engine, point(45.0, 10.0));
+            for expected in ["kadX", "kadX", "kadXka"] {
+                edit(&mut engine, &mut ui);
+                assert_eq!(ui.expect::<TextInputState>("a").text(), expected);
+                finish_frame(&mut engine, &mut ui, &two_inputs());
+                compose(&mut engine, &[InputMethodEvent::Commit("ka".to_string())]);
+            }
+        }
+
+        #[derive(Clone, Default)]
+        struct RecordedPrimary(Rc<RefCell<Vec<String>>>);
+
+        impl Clipboard for RecordedPrimary {
+            fn read(&mut self) -> Option<String> {
+                None
+            }
+            fn write(&mut self, _text: &str) {}
+            fn read_primary(&mut self) -> Option<String> {
+                self.0.borrow().last().cloned()
+            }
+            fn write_primary(&mut self, text: &str) {
+                self.0.borrow_mut().push(text.to_string());
+            }
+        }
+
+        type Step<'a> = &'a dyn Fn(&mut Engine, &mut Ui);
+
+        fn published(input: TextInput, steps: &[Step<'_>]) -> Vec<String> {
+            let recorded = RecordedPrimary::default();
+            let (mut ui, mut engine) = (Ui::default(), Engine::default());
+            ui.clipboard = Box::new(recorded.clone());
+            let input = input.id("a").default_text("old").height(20);
+            let root = Column::new().child(input);
+            finish_frame(&mut engine, &mut ui, &root);
+            for step in steps {
+                step(&mut engine, &mut ui);
+                edit(&mut engine, &mut ui);
+                finish_frame(&mut engine, &mut ui, &root);
+            }
+            recorded.0.take()
+        }
+
+        #[test]
+        fn a_selection_is_published_once_when_it_is_finished_and_never_from_a_password() {
+            let modified = |engine: &mut Engine, modifiers, key, code| {
+                let keyboard = engine.keyboard_mut();
+                keyboard.set_modifiers(Modifiers::from_window(modifiers));
+                keyboard.press(PhysicalKey::Code(code), &key, None, false);
+                keyboard.set_modifiers(Modifiers::default());
+            };
+            let extend = |engine: &mut Engine| {
+                let left = WindowKey::Named(NamedKey::ArrowLeft);
+                modified(engine, ModifiersState::SHIFT, left, KeyCode::ArrowLeft);
+            };
+            let control = |engine: &mut Engine, letter: &str, code| {
+                let key = WindowKey::Character(letter.into());
+                modified(engine, ModifiersState::CONTROL, key, code);
+            };
+            let press = |engine: &mut Engine, _: &mut Ui| {
+                engine.mouse_mut().move_to(point(45.0, 10.0));
+                engine.mouse_mut().set_left(true, Instant::now());
+            };
+            let drag =
+                |engine: &mut Engine, _: &mut Ui| engine.mouse_mut().move_to(point(5.0, 10.0));
+            let release = |engine: &mut Engine, _: &mut Ui| {
+                engine.mouse_mut().set_left(false, Instant::now())
+            };
+            let tab_in = |engine: &mut Engine, _: &mut Ui| tab(engine);
+            let extend_twice = |engine: &mut Engine, _: &mut Ui| {
+                extend(engine);
+                extend(engine);
+            };
+            let select_all = |engine: &mut Engine, _: &mut Ui| control(engine, "a", KeyCode::KeyA);
+            let copy = |engine: &mut Engine, _: &mut Ui| control(engine, "c", KeyCode::KeyC);
+            let set = |_: &mut Engine, ui: &mut Ui| {
+                ui.expect::<TextInputState>("a").set_selection(0..1);
+            };
+            let input = TextInput::new;
+
+            assert!(published(input(), &[&press, &drag]).is_empty());
+            let dragged = published(input(), &[&press, &drag, &release]);
+            assert_eq!(dragged, ["old"]);
+            let read_only = input().read_only(true);
+            assert_eq!(published(read_only, &[&press, &drag, &release]), ["old"]);
+            assert!(published(input(), &[&tab_in, &copy, &set, &copy]).is_empty());
+            let by_keys = published(
+                input(),
+                &[&press, &release, &extend_twice, &select_all, &select_all],
+            );
+            assert_eq!(by_keys, ["ld", "old"]);
+            let password = input().password(true);
+            let secret = published(password, &[&press, &drag, &release, &select_all]);
+            assert!(secret.is_empty());
+
+            let select_and_paste = |engine: &mut Engine, ui: &mut Ui| {
+                select_all(engine, ui);
+                middle_click(engine, point(45.0, 10.0));
+            };
+            let pasted_at_once = |_: &mut Engine, ui: &mut Ui| {
+                assert_eq!(ui.expect::<TextInputState>("a").text(), "oldold");
+            };
+            let once = published(
+                input(),
+                &[&press, &release, &select_and_paste, &pasted_at_once],
+            );
+            assert_eq!(once, ["old"]);
+        }
     }
 
     fn steps(engine: &Engine, input_method: &mut InputMethod) -> Vec<InputMethodStep> {
