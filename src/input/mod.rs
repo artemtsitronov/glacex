@@ -10,7 +10,7 @@ pub(crate) use focus::{Activation, Focus, FocusFrame, FocusRequest, Movement};
 pub(crate) use hit_map::{HitEntry, HitMap, ScrollRoom, ScrollTargets, Target};
 pub use interaction::Interaction;
 pub(crate) use interaction::Pointer;
-pub use keyboard::{Key, Modifiers};
+pub use keyboard::{Key, KeyPress, Modifiers};
 pub(crate) use keyboard::{Keyboard, KeyboardEvent};
 pub(crate) use mouse::{Mouse, MouseButton, MouseEvent};
 

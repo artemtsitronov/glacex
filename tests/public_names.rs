@@ -1,5 +1,5 @@
 use glacex::advanced::{
-    AccessibilityContext, Blend, Capabilities, Constraints, LayoutContext, LayoutProps,
+    AccessibilityContext, Blend, Capabilities, Constraints, KeyPress, LayoutContext, LayoutProps,
     MeasurablePath, PaintContext, PathBuilder, Rect, ShapeElement, Size, State, StateWeights,
     Style, StyleMask, TextElement, Widget as WidgetDerive,
 };
@@ -238,4 +238,14 @@ fn an_app_can_name_the_scroll_view_api() {
     let _offset: fn(&ScrollViewState) -> Point = ScrollViewState::offset;
     let _set_offset: fn(&mut ScrollViewState, Point) = ScrollViewState::set_offset;
     let _max_offset: fn(&ScrollViewState) -> Point = ScrollViewState::max_offset;
+}
+
+#[test]
+fn a_widget_author_can_name_the_key_press_api() {
+    let _key: fn(&KeyPress) -> Option<Key> = KeyPress::key;
+    let _text: fn(&KeyPress) -> Option<&str> = KeyPress::text;
+    let _modifiers: fn(&KeyPress) -> Modifiers = KeyPress::modifiers;
+    let _repeat: fn(&KeyPress) -> bool = KeyPress::repeat;
+    let _take_keys: fn(&mut PaintContext<'_>) -> Vec<KeyPress> =
+        |context| context.take_keys(|press| press.text().is_some());
 }

@@ -262,7 +262,7 @@ impl Engine {
         InputSnapshot {
             focused: self.focus.focused(),
             modifiers: self.keyboard.modifiers(),
-            pressed: self.keyboard.pressed_keys().collect(),
+            pressed: self.focus.untaken_keys().to_vec(),
             held: self.keyboard.held_keys().collect(),
         }
     }
@@ -312,7 +312,7 @@ mod tests {
 
     use crate::draw_queue::DrawElement;
     use crate::geometry::PathShape;
-    use crate::input::{Key, Modifiers, ScrollRoom};
+    use crate::input::{Key, KeyPress, Modifiers, ScrollRoom};
     use crate::layout::{Align, Justify};
     use crate::style::Stateful;
     use crate::widget::{ButtonStyle, CheckboxStyle, Label, Row, ScrollView, ScrollViewState};
@@ -2154,6 +2154,129 @@ mod tests {
             let interaction = interaction_of(&store, "view");
             assert!(!interaction.clicked() && !interaction.pressed());
         }
+    }
+
+    type Taken = Rc<RefCell<Vec<(&'static str, KeyPress)>>>;
+
+    #[derive(WidgetDerive)]
+    struct KeyTaker {
+        id: Option<Id>,
+        disabled: bool,
+        focusable: bool,
+        name: &'static str,
+        taken: Taken,
+    }
+
+    impl Widget for KeyTaker {
+        fn measure(&self, _context: &mut LayoutContext, _constraints: Constraints) -> Size {
+            Size {
+                width: 20.0,
+                height: 20.0,
+            }
+        }
+
+        fn paint(&self, context: &mut PaintContext<'_>, rect: Rect) {
+            context.interaction(rect);
+            let presses = context.take_keys(|press| {
+                press.text().is_some() || matches!(press.key(), Some(Key::Enter | Key::ArrowDown))
+            });
+            let presses = presses.into_iter().map(|press| (self.name, press));
+            self.taken.borrow_mut().extend(presses);
+        }
+    }
+
+    fn two_takers(taken: &Taken) -> Column {
+        let taker = |name: &'static str| {
+            let taker = KeyTaker {
+                id: None,
+                disabled: false,
+                focusable: true,
+                name,
+                taken: taken.clone(),
+            };
+            taker.id(name)
+        };
+        Column::new()
+            .align(Align::Start)
+            .justify(Justify::Start)
+            .gap(0)
+            .child(taker("first"))
+            .child(taker("second"))
+    }
+
+    fn type_letter(engine: &mut Engine, letter: &str) {
+        let key = WindowKey::Character(letter.into());
+        engine
+            .keyboard_mut()
+            .press(PhysicalKey::Code(KeyCode::KeyA), &key, Some(letter), false);
+    }
+
+    fn typed(taken: &Taken) -> Vec<(&'static str, String)> {
+        let letter = |press: &KeyPress| press.text().unwrap_or_default().to_string();
+        let taken = taken.borrow();
+        taken
+            .iter()
+            .map(|(name, press)| (*name, letter(press)))
+            .collect()
+    }
+
+    #[test]
+    fn a_focused_widget_takes_the_keys_it_asks_for_and_leaves_the_rest() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let taken = Taken::default();
+        let tree = two_takers(&taken);
+        frame_with(&mut engine, &store, &tree);
+        type_letter(&mut engine, "x");
+        engine.begin_frame(&mut store.borrow_mut());
+        assert_eq!(engine.input_snapshot().pressed, [Key::Character('x')]);
+        engine.request_focus(vec![FocusRequest::Focus(Id::new("first"))]);
+        frame_with(&mut engine, &store, &tree);
+        assert!(taken.borrow().is_empty());
+
+        type_letter(&mut engine, "a");
+        press_key(&mut engine, NamedKey::Enter, KeyCode::Enter, false);
+        press_key(&mut engine, NamedKey::Escape, KeyCode::Escape, false);
+        engine.begin_frame(&mut store.borrow_mut());
+        let input = engine.input_snapshot();
+        assert_eq!(input.pressed, [Key::Escape]);
+        assert!(input.held.contains(&Key::Enter));
+        assert!(!interaction_of(&store, "first").clicked());
+
+        frame_with(&mut engine, &store, &tree);
+        let keys: Vec<Option<Key>> = taken
+            .borrow()
+            .iter()
+            .map(|(_, press)| press.key())
+            .collect();
+        assert_eq!(keys, [Some(Key::Character('a')), Some(Key::Enter)]);
+        frame_with(&mut engine, &store, &tree);
+        assert_eq!(taken.borrow().len(), 2);
+    }
+
+    #[test]
+    fn keys_go_to_the_widget_that_had_focus_when_each_was_pressed() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let taken = Taken::default();
+        let tree = two_takers(&taken);
+        frame_with(&mut engine, &store, &tree);
+        engine.request_focus(vec![FocusRequest::Focus(Id::new("first"))]);
+        frame_with(&mut engine, &store, &tree);
+
+        type_letter(&mut engine, "a");
+        engine.mouse_mut().move_to(point(5.0, 25.0));
+        engine.mouse_mut().set_left(true, Instant::now());
+        type_letter(&mut engine, "b");
+        engine.mouse_mut().set_left(false, Instant::now());
+        tab(&mut engine);
+        type_letter(&mut engine, "c");
+        frame_with(&mut engine, &store, &tree);
+
+        let expected = [("first", "a"), ("second", "b"), ("first", "c")];
+        let mut found = typed(&taken);
+        found.sort_by(|one, other| one.1.cmp(&other.1));
+        assert_eq!(found, expected.map(|(name, text)| (name, text.to_string())));
     }
 
     #[cfg(debug_assertions)]

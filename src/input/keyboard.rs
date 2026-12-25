@@ -1,3 +1,4 @@
+use super::key_bindings::Platform;
 use winit::keyboard::{Key as WindowKey, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 
 const FUNCTION_KEYS: [NamedKey; 35] = [
@@ -123,6 +124,56 @@ pub(crate) struct KeyEvent {
     pub(crate) modifiers: Modifiers,
 }
 
+impl KeyEvent {
+    pub(super) fn to_press(&self) -> KeyPress {
+        let text = self.text.as_ref().filter(|text| {
+            types_text(self.modifiers, Platform::CURRENT) && !text.contains(char::is_control)
+        });
+        KeyPress {
+            key: self.logical_key,
+            text: text.cloned(),
+            modifiers: self.modifiers,
+            repeat: self.repeat,
+        }
+    }
+}
+
+fn types_text(modifiers: Modifiers, platform: Platform) -> bool {
+    let allowed = match (modifiers.control, modifiers.alt) {
+        (false, false) => true,
+        (false, true) => platform == Platform::MacOs,
+        (true, true) => platform == Platform::Windows,
+        (true, false) => false,
+    };
+    allowed && !modifiers.super_key
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct KeyPress {
+    key: Option<Key>,
+    text: Option<String>,
+    modifiers: Modifiers,
+    repeat: bool,
+}
+
+impl KeyPress {
+    pub fn key(&self) -> Option<Key> {
+        self.key
+    }
+
+    pub fn text(&self) -> Option<&str> {
+        self.text.as_deref()
+    }
+
+    pub fn modifiers(&self) -> Modifiers {
+        self.modifiers
+    }
+
+    pub fn repeat(&self) -> bool {
+        self.repeat
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum KeyboardEvent {
     Key(KeyEvent),
@@ -205,13 +256,6 @@ impl Keyboard {
 
     pub(crate) fn events(&self) -> &[KeyboardEvent] {
         &self.events
-    }
-
-    pub(crate) fn pressed_keys(&self) -> impl Iterator<Item = Key> + '_ {
-        self.events.iter().filter_map(|event| match event {
-            KeyboardEvent::Key(event) if event.state == KeyState::Pressed => event.logical_key,
-            _ => None,
-        })
     }
 
     pub(crate) fn held_keys(&self) -> impl Iterator<Item = Key> + '_ {
@@ -387,5 +431,44 @@ mod tests {
         keyboard.end_frame();
         keyboard.release(code);
         assert!(keyboard.events().is_empty());
+    }
+
+    #[test]
+    fn a_shortcut_or_a_control_character_is_not_typed_text() {
+        let modifiers = |control, alt, super_key| Modifiers {
+            control,
+            alt,
+            super_key,
+            shift: false,
+        };
+        for (modifiers, windows, linux, mac) in [
+            (modifiers(false, false, false), true, true, true),
+            (modifiers(true, false, false), false, false, false),
+            (modifiers(false, true, false), false, false, true),
+            (modifiers(true, true, false), true, false, false),
+            (modifiers(false, false, true), false, false, false),
+        ] {
+            assert_eq!(types_text(modifiers, Platform::Windows), windows);
+            assert_eq!(types_text(modifiers, Platform::Linux), linux);
+            assert_eq!(types_text(modifiers, Platform::MacOs), mac);
+        }
+
+        let mut keyboard = Keyboard::default();
+        for (named, code, text) in [
+            (NamedKey::Enter, KeyCode::Enter, "\r"),
+            (NamedKey::Space, KeyCode::Space, " "),
+        ] {
+            let code = PhysicalKey::Code(code);
+            keyboard.press(code, &WindowKey::Named(named), Some(text), false);
+        }
+        let texts: Vec<Option<String>> = keyboard
+            .events()
+            .iter()
+            .map(|event| match event {
+                KeyboardEvent::Key(event) => event.to_press().text,
+                KeyboardEvent::Cancelled => None,
+            })
+            .collect();
+        assert_eq!(texts, [None, Some(" ".to_string())]);
     }
 }

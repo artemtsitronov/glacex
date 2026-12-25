@@ -27,7 +27,7 @@ use crate::id::Id;
 use crate::input::HitMap;
 use crate::input::Mouse;
 use crate::input::{
-    Activation, Focus, FocusFrame, HitEntry, Interaction, Movement, Pointer, ScrollRoom,
+    Activation, Focus, FocusFrame, HitEntry, Interaction, KeyPress, Movement, Pointer, ScrollRoom,
 };
 #[cfg(debug_assertions)]
 use crate::layout::{LayoutProps, Length};
@@ -563,6 +563,19 @@ impl<'a> PaintContext<'a> {
     pub fn scroll_delta(&mut self, rect: Rect) -> Point {
         self.add_scroll_region(rect, ScrollRoom::EVERYWHERE, false);
         self.pointer.unturned_scroll_delta(self.id)
+    }
+
+    pub fn take_keys(&mut self, takes: impl Fn(&KeyPress) -> bool + 'static) -> Vec<KeyPress> {
+        if self.disabled {
+            return Vec::new();
+        }
+        let id = self.id;
+        let rules = &mut self.focus_frame.key_rules;
+        let rule = rules.iter().filter(|(owner, _)| *owner == id).count();
+        rules.push((id, Box::new(takes)));
+        self.focus
+            .map(|focus| focus.taken_presses(id, rule))
+            .unwrap_or_default()
     }
 
     pub(crate) fn ignore_activation(&mut self) {

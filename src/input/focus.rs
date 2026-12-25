@@ -1,6 +1,8 @@
 use crate::id::Id;
 use crate::input::keyboard::{KeyEvent, KeyState};
-use crate::input::{HitMap, Key, Keyboard, KeyboardEvent, Mouse, MouseButton, MouseEvent};
+use crate::input::{
+    HitMap, Key, KeyPress, Keyboard, KeyboardEvent, Mouse, MouseButton, MouseEvent,
+};
 use crate::widget::Axis;
 use std::collections::HashSet;
 
@@ -53,11 +55,14 @@ impl Movement {
     }
 }
 
+pub(crate) type KeyRule = Box<dyn Fn(&KeyPress) -> bool>;
+
 #[derive(Default)]
 pub(crate) struct FocusFrame {
     pub(crate) order: Vec<Id>,
     pub(crate) first_default: Option<Id>,
     pub(crate) without_activation: Vec<Id>,
+    pub(crate) key_rules: Vec<(Id, KeyRule)>,
 }
 
 #[derive(Default)]
@@ -72,6 +77,9 @@ pub(crate) struct Focus {
     clicked: Vec<Id>,
     without_activation: Vec<Id>,
     scrolls: Vec<(Id, Axis, Movement)>,
+    key_rules: Vec<(Id, KeyRule)>,
+    taken_presses: Vec<(Id, usize, KeyPress)>,
+    untaken_keys: Vec<Key>,
 }
 
 impl Focus {
@@ -103,6 +111,32 @@ impl Focus {
         self.pressed.clear();
         self.clicked.clear();
         self.scrolls.clear();
+        self.taken_presses.clear();
+        self.untaken_keys.clear();
+    }
+
+    pub(crate) fn taken_presses(&self, id: Id, rule: usize) -> Vec<KeyPress> {
+        self.taken_presses
+            .iter()
+            .filter(|(taker, by_rule, _)| *taker == id && *by_rule == rule)
+            .map(|(_, _, press)| press.clone())
+            .collect()
+    }
+
+    pub(crate) fn untaken_keys(&self) -> &[Key] {
+        &self.untaken_keys
+    }
+
+    fn take_press(&mut self, press: KeyPress) -> bool {
+        let Some(focused) = self.focused else {
+            return false;
+        };
+        let mut rules = self.key_rules.iter().filter(|(id, _)| *id == focused);
+        let Some(rule) = rules.position(|(_, takes)| takes(&press)) else {
+            return false;
+        };
+        self.taken_presses.push((focused, rule, press));
+        true
     }
 
     #[cfg(feature = "accessibility")]
@@ -178,6 +212,12 @@ impl Focus {
     }
 
     fn handle_key(&mut self, event: &KeyEvent, hits: &HitMap) {
+        if event.state == KeyState::Pressed {
+            if self.take_press(event.to_press()) {
+                return;
+            }
+            self.untaken_keys.extend(event.logical_key);
+        }
         match (event.logical_key, event.state) {
             (Some(Key::Tab), KeyState::Pressed) if event.modifiers.only_shift_or_none() => {
                 self.advance(event.modifiers.shift());
@@ -228,6 +268,7 @@ impl Focus {
     pub(crate) fn end_frame(&mut self, frame: FocusFrame) {
         self.reveal = None;
         self.without_activation = frame.without_activation;
+        self.key_rules = frame.key_rules;
         let mut seen = HashSet::new();
         let order = frame.order.into_iter().filter(|id| seen.insert(*id));
         let previous = std::mem::replace(&mut self.order, order.collect());
