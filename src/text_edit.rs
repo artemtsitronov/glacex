@@ -46,8 +46,16 @@ pub(crate) enum HorizontalDirection {
 pub(crate) trait TextLines {
     fn count(&self) -> usize;
     fn range(&self, line: usize) -> Range<usize>;
+    fn is_right_to_left(&self, line: usize) -> bool;
     fn horizontal_offset(&self, line: usize, position: usize, side: CaretSide) -> f32;
     fn position_at(&self, line: usize, horizontal_offset: f32) -> (usize, CaretSide);
+    fn position_beside(
+        &self,
+        line: usize,
+        position: usize,
+        side: CaretSide,
+        direction: HorizontalDirection,
+    ) -> (usize, CaretSide);
     fn lines_per_page(&self) -> usize;
 }
 
@@ -273,19 +281,37 @@ impl TextEdit {
         self.place(target, extend);
     }
 
+    pub(crate) fn move_beside(
+        &mut self,
+        direction: HorizontalDirection,
+        extend: bool,
+        lines: &dyn TextLines,
+    ) {
+        let selection = self.selection();
+        let (position, side) = if extend || selection.is_empty() {
+            lines.position_beside(self.line(lines), self.caret, self.side, direction)
+        } else {
+            let start = (selection.start, CaretSide::Next);
+            let end = (selection.end, CaretSide::Previous);
+            let start_line = line_of(start, lines);
+            let ends_on_the_right = if line_of(end, lines) == start_line {
+                lines.horizontal_offset(start_line, end.0, end.1)
+                    > lines.horizontal_offset(start_line, start.0, start.1)
+            } else {
+                !lines.is_right_to_left(self.line(lines))
+            };
+            if ends_on_the_right == (direction == HorizontalDirection::Right) {
+                end
+            } else {
+                start
+            }
+        };
+        self.place(position, extend);
+        self.side = side;
+    }
+
     pub(crate) fn line(&self, lines: &dyn TextLines) -> usize {
-        let mut found = 0;
-        for line in 0..lines.count() {
-            let range = lines.range(line);
-            if range.start > self.caret {
-                break;
-            }
-            found = line;
-            if self.side == CaretSide::Previous && self.caret <= range.end {
-                break;
-            }
-        }
-        found
+        line_of((self.caret, self.side), lines)
     }
 
     pub(crate) fn move_by_lines(
@@ -325,6 +351,21 @@ impl TextEdit {
     fn place(&mut self, position: usize, extend: bool) {
         self.select(if extend { self.anchor } else { position }, position);
     }
+}
+
+fn line_of((position, side): (usize, CaretSide), lines: &dyn TextLines) -> usize {
+    let mut found = 0;
+    for line in 0..lines.count() {
+        let range = lines.range(line);
+        if range.start > position {
+            break;
+        }
+        found = line;
+        if side == CaretSide::Previous && position <= range.end {
+            break;
+        }
+    }
+    found
 }
 
 fn cleaned(text: &str, single_line: bool) -> String {
@@ -572,6 +613,9 @@ mod tests {
         fn range(&self, line: usize) -> Range<usize> {
             self.ranges[line].clone()
         }
+        fn is_right_to_left(&self, _line: usize) -> bool {
+            false
+        }
         fn horizontal_offset(&self, line: usize, position: usize, _side: CaretSide) -> f32 {
             self.text[self.ranges[line].start..position]
                 .chars()
@@ -593,6 +637,15 @@ mod tests {
                 CaretSide::Next
             };
             (position, side)
+        }
+        fn position_beside(
+            &self,
+            _line: usize,
+            _position: usize,
+            _side: CaretSide,
+            _direction: HorizontalDirection,
+        ) -> (usize, CaretSide) {
+            unreachable!()
         }
         fn lines_per_page(&self) -> usize {
             3

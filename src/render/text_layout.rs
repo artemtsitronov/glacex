@@ -71,10 +71,27 @@ impl Line {
             CaretSide::Next => after.or(before),
         }
     }
+
+    fn cells_from_the_left(&self) -> Vec<&Cell> {
+        let mut cells: Vec<&Cell> = self.cells.iter().collect();
+        cells.sort_by(|first, second| {
+            let middle = |cell: &Cell| cell.left + cell.right;
+            let in_text_order = first.range.start.cmp(&second.range.start);
+            middle(first)
+                .total_cmp(&middle(second))
+                .then(if first.right_to_left {
+                    in_text_order.reverse()
+                } else {
+                    in_text_order
+                })
+        });
+        cells
+    }
 }
 
 struct Paragraph {
     start: usize,
+    right_to_left: bool,
     first_line: usize,
     lines: Vec<Line>,
 }
@@ -157,7 +174,11 @@ impl TextLayout {
         }
         let mut start = 0;
         let mut first_line = 0;
-        for (paragraph, text) in self.paragraphs.iter_mut().zip(texts) {
+        let lines = &self.buffer.lines;
+        let mut right_to_left = lines.iter().find_map(own_direction).unwrap_or(false);
+        for ((paragraph, line), text) in self.paragraphs.iter_mut().zip(lines).zip(texts) {
+            right_to_left = own_direction(line).unwrap_or(right_to_left);
+            paragraph.right_to_left = right_to_left;
             paragraph.start = start;
             paragraph.first_line = first_line;
             start += text.len() + 1;
@@ -242,6 +263,20 @@ impl TextLayout {
         rects
     }
 
+    fn entry(&self, line: usize, forward: bool) -> Option<(usize, CaretSide)> {
+        let (paragraph, line) = self.line(line)?;
+        let cells = line.cells_from_the_left();
+        let outer = if forward != paragraph.right_to_left {
+            let first = cells.first();
+            first.map(|cell| cell.position_on(HorizontalDirection::Left))
+        } else {
+            let last = cells.last();
+            last.map(|cell| cell.position_on(HorizontalDirection::Right))
+        };
+        let (position, side) = outer.unwrap_or((line.range.start, CaretSide::Next));
+        Some((paragraph.start + position, side))
+    }
+
     fn line(&self, line: usize) -> Option<(&Paragraph, &Line)> {
         let after = self
             .paragraphs
@@ -263,6 +298,11 @@ impl TextLines for TextLayout {
         self.line(line).map_or(0..0, |(paragraph, line)| {
             paragraph.start + line.range.start..paragraph.start + line.range.end
         })
+    }
+
+    fn is_right_to_left(&self, line: usize) -> bool {
+        self.line(line)
+            .is_some_and(|(paragraph, _)| paragraph.right_to_left)
     }
 
     fn horizontal_offset(&self, line: usize, position: usize, side: CaretSide) -> f32 {
@@ -292,9 +332,74 @@ impl TextLines for TextLayout {
         (paragraph.start + position, side)
     }
 
+    fn position_beside(
+        &self,
+        line: usize,
+        position: usize,
+        side: CaretSide,
+        direction: HorizontalDirection,
+    ) -> (usize, CaretSide) {
+        let Some((paragraph, laid_out)) = self.line(line) else {
+            return (position, side);
+        };
+        let to_the_right = direction == HorizontalDirection::Right;
+        let forward = to_the_right != paragraph.right_to_left;
+        let cells = laid_out.cells_from_the_left();
+        let cells_on_the_left = laid_out
+            .cell_beside(position - paragraph.start, side)
+            .and_then(|(cell, side)| {
+                let index = cells.iter().position(|other| other.range == cell.range)?;
+                Some(index + usize::from(cell.is_right_edge(side)))
+            })
+            .unwrap_or(0);
+        let crossed = if to_the_right {
+            cells.get(cells_on_the_left..).unwrap_or_default()
+        } else {
+            &cells[..cells_on_the_left]
+        };
+        let next = if to_the_right {
+            crossed.first()
+        } else {
+            crossed.last()
+        };
+        if let Some(cell) = next {
+            let (reached, side) = cell.position_on(direction);
+            let reached = paragraph.start + reached;
+            let next_line = if crossed.len() == 1 && forward {
+                self.entry(line + 1, true)
+            } else {
+                None
+            };
+            return next_line
+                .filter(|(entered, _)| *entered == reached)
+                .unwrap_or((reached, side));
+        }
+
+        let target = if forward {
+            Some(line + 1)
+        } else {
+            line.checked_sub(1)
+        };
+        let entered = target.and_then(|line| Some((line, self.entry(line, forward)?)));
+        match entered {
+            Some((line, (reached, side))) if reached == position => {
+                self.position_beside(line, reached, side, direction)
+            }
+            Some((_, entered)) => entered,
+            None => (position, side),
+        }
+    }
+
     fn lines_per_page(&self) -> usize {
         (self.page_height / self.style.line_height) as usize
     }
+}
+
+fn own_direction(line: &BufferLine) -> Option<bool> {
+    let has_letters = line.text().contains(char::is_alphabetic);
+    line.shape_opt()
+        .filter(|_| has_letters)
+        .map(|shape| shape.rtl)
 }
 
 fn paragraph(line: &BufferLine) -> Paragraph {
@@ -313,6 +418,7 @@ fn paragraph(line: &BufferLine) -> Paragraph {
     });
     Paragraph {
         start: 0,
+        right_to_left: false,
         first_line: 0,
         lines: lines.collect(),
     }
@@ -580,6 +686,104 @@ mod tests {
         let lines = layout.buffer.lines.iter();
         let kept: Vec<bool> = lines.map(|line| line.metadata().is_some()).collect();
         assert_eq!(kept, [true, false, true]);
+    }
+
+    fn walk(text: &str, width: f32, from: usize, direction: HorizontalDirection) -> Vec<usize> {
+        let layout = layout(text, Some(width));
+        let mut edit = TextEdit::new(text);
+        edit.select(from, from);
+        let mut positions = vec![edit.caret()];
+        for _ in 0..text.len() * 2 {
+            edit.move_beside(direction, false, &layout);
+            if positions.last() == Some(&edit.caret()) {
+                break;
+            }
+            positions.push(edit.caret());
+        }
+        positions
+    }
+
+    #[test]
+    fn left_and_right_visit_every_character_once_across_wraps_and_paragraphs() {
+        let english = "several words that wrap\n\nanextremelylongwordwithoutspaces";
+        let hebrew = "\u{5d0}\u{5d1}\u{5d2} ".repeat(6);
+        let hebrew = format!("\n{hebrew}\n\n{hebrew}");
+        let every_position = |text: &str| -> Vec<usize> { (0..=text.len()).collect() };
+        let hebrew_positions: Vec<usize> = hebrew
+            .char_indices()
+            .map(|(index, _)| index)
+            .chain([hebrew.len()])
+            .collect();
+        let reversed =
+            |positions: Vec<usize>| -> Vec<usize> { positions.into_iter().rev().collect() };
+
+        for (text, forward, backward, positions) in [
+            (
+                english,
+                HorizontalDirection::Right,
+                HorizontalDirection::Left,
+                every_position(english),
+            ),
+            (
+                hebrew.as_str(),
+                HorizontalDirection::Left,
+                HorizontalDirection::Right,
+                hebrew_positions,
+            ),
+        ] {
+            assert_eq!(walk(text, 80.0, 0, forward), positions);
+            assert_eq!(walk(text, 80.0, text.len(), backward), reversed(positions));
+        }
+    }
+
+    #[test]
+    fn right_moves_right_on_screen_through_mixed_directions() {
+        let layout = layout(MIXED, None);
+        let mut edit = TextEdit::new(MIXED);
+        edit.select(0, 0);
+        let mut offsets = Vec::new();
+        for _ in 0..9 {
+            edit.move_beside(HorizontalDirection::Right, false, &layout);
+            offsets.push(layout.horizontal_offset(0, edit.caret(), edit.side()));
+        }
+
+        assert!(offsets.is_sorted_by(|first, second| first < second));
+        assert_eq!(edit.caret(), MIXED.len());
+        assert!((offsets[8] - layout.size().width).abs() < 0.01);
+    }
+
+    #[test]
+    fn no_character_is_skipped_where_mixed_text_wraps() {
+        let text = "ac c 1 c\u{5d2}\u{5d2} 11 .\u{5d1}\na.c bc";
+        let layout = layout(text, Some(49.0));
+        let mut edit = TextEdit::new(text);
+        edit.select(0, 0);
+        let mut steps = 0;
+        loop {
+            let before = (edit.caret(), edit.side());
+            edit.move_beside(HorizontalDirection::Right, false, &layout);
+            if (edit.caret(), edit.side()) == before {
+                break;
+            }
+            steps += 1;
+            assert!(steps < 100);
+        }
+        assert_eq!(edit.caret(), text.len());
+        assert!(steps >= text.chars().count());
+    }
+
+    #[test]
+    fn collapsing_a_selection_goes_to_the_side_of_the_arrow() {
+        let layout = layout(MIXED, None);
+        for (direction, expected) in [
+            (HorizontalDirection::Left, 9),
+            (HorizontalDirection::Right, 3),
+        ] {
+            let mut edit = TextEdit::new(MIXED);
+            edit.select(3, 9);
+            edit.move_beside(direction, false, &layout);
+            assert_eq!(edit.caret(), expected);
+        }
     }
 
     #[test]
