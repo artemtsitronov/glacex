@@ -37,18 +37,10 @@ pub trait Capabilities {
     }
 }
 
-/// State the app can read and set. Implemented by `#[derive(State)]`.
-pub trait State: 'static {
-    fn take_changed(&mut self) -> bool;
-}
-
 thread_local! { static PENDING: Cell<bool> = const { Cell::new(false) }; }
 pub(crate) fn take_pending_change() -> bool {
     PENDING.replace(false)
 }
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Changed(bool);
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct StyleMask(u32);

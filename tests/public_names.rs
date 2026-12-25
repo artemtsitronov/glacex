@@ -1,5 +1,5 @@
 use glacex::advanced::{
-    AccessibilityContext, Blend, Capabilities, Changed, Constraints, LayoutContext, LayoutProps,
+    AccessibilityContext, Blend, Capabilities, Constraints, LayoutContext, LayoutProps,
     MeasurablePath, PaintContext, PathBuilder, Rect, ShapeElement, Size, State, StateWeights,
     Style, StyleMask, TextElement, Widget as WidgetDerive,
 };
@@ -38,7 +38,6 @@ impl SwatchStyle {
 #[derive(State, Default)]
 struct SwatchState {
     presses: u32,
-    changed: Changed,
 }
 
 #[derive(WidgetDerive, Default)]
@@ -155,7 +154,7 @@ fn a_widget_author_can_name_every_advanced_type_it_uses() {
     state.set_presses(1);
 
     assert!(swatch.is_disabled());
-    assert!(state.take_changed());
+    assert_eq!(state.presses(), 1);
     assert_eq!(halfway(&0.0_f32, &1.0), 0.5);
 }
 

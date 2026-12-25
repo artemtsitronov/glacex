@@ -299,7 +299,7 @@ mod tests {
     use super::*;
     use crate::Theme;
     use crate::Ui;
-    use crate::advanced::Capabilities;
+    use crate::advanced::{Capabilities, State, Widget as WidgetDerive, take_pending_change};
     use crate::geometry::Constraints;
     use crate::id::IntoId;
     use crate::input::Interaction;
@@ -886,6 +886,89 @@ mod tests {
         assert_eq!(checkbox_state(&store, item(1)), None);
         assert_eq!(checkbox_state(&store, item(2)), Some(true));
         assert_eq!(checkbox_state(&store, after), Some(true));
+    }
+
+    #[derive(State, Default)]
+    pub struct RatingState {
+        stars: u32,
+        #[state(readonly)]
+        changed: bool,
+    }
+
+    #[derive(WidgetDerive)]
+    struct Rating {
+        id: Option<Id>,
+    }
+
+    impl Widget for Rating {
+        fn measure(&self, _context: &mut LayoutContext, constraints: Constraints) -> Size {
+            constraints.max
+        }
+
+        fn paint(&self, context: &mut PaintContext<'_>, rect: Rect) {
+            let changed = context.interaction(rect).clicked();
+            let state = context.state_or_init(RatingState::default);
+            state.changed = changed;
+            if changed {
+                state.stars += 1;
+                context.request_frame();
+            }
+        }
+    }
+
+    #[test]
+    fn a_readonly_flag_rewritten_on_every_paint_reports_a_user_change_for_one_frame() {
+        let mut ui = Ui::default();
+        let mut engine = Engine::default();
+        let rating = Rating { id: None }.id("rating");
+        let frame = |ui: &mut Ui, engine: &mut Engine, stars: Option<u32>| {
+            engine.begin_frame(ui.store.get_mut());
+            let _ = take_pending_change();
+            let seen = ui.state::<RatingState>("rating").map(|state| {
+                if let Some(stars) = stars {
+                    state.set_stars(stars);
+                }
+                (state.stars(), state.changed())
+            });
+            let set_by_app = take_pending_change();
+            let request = engine.paint_frame(
+                &rating,
+                &ui.store,
+                WINDOW,
+                &mut FakeText::new(),
+                FrameInfo {
+                    delta_time: 0.016,
+                    scale_factor: 1.0,
+                    theme: Theme::default(),
+                },
+            );
+            assert!(!take_pending_change());
+            (seen, set_by_app, request.wants_frame)
+        };
+
+        engine.mouse.move_to(Point { x: 10.0, y: 10.0 });
+        for _ in 0..3 {
+            frame(&mut ui, &mut engine, None);
+        }
+        let idle = frame(&mut ui, &mut engine, None);
+        assert_eq!(idle, (Some((0, false)), false, false));
+
+        engine.mouse.set_left(true, Instant::now());
+        frame(&mut ui, &mut engine, None);
+        engine.mouse.set_left(false, Instant::now());
+        let clicked = frame(&mut ui, &mut engine, None);
+        assert_eq!(clicked, (Some((0, false)), false, true));
+
+        let reported = frame(&mut ui, &mut engine, None);
+        assert_eq!(reported, (Some((1, true)), false, false));
+
+        let after = frame(&mut ui, &mut engine, None);
+        assert_eq!(after, (Some((1, false)), false, false));
+
+        let set_by_app = frame(&mut ui, &mut engine, Some(5));
+        assert_eq!(set_by_app, (Some((5, false)), true, false));
+        let after_app = frame(&mut ui, &mut engine, None);
+        assert_eq!(after_app, (Some((5, false)), false, false));
     }
 
     fn update_then_paint(engine: &mut Engine, ui: &mut Ui, root: &dyn Widget, checked: bool) {

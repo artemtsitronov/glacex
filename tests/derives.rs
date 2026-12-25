@@ -109,38 +109,21 @@ fn a_plain_style_field_is_set_directly() {
 
 #[derive(State, Default)]
 struct BoxState {
-    checked: bool,
     #[state(clamp(0.0, 1.0))]
     progress: f32,
     #[state(readonly)]
     weight: f32,
     label: String,
-    changed: Changed,
 }
 
 #[test]
-fn a_setter_marks_the_state_changed_only_when_the_value_changes() {
-    let mut state = BoxState::default();
-    assert!(!state.take_changed());
-
-    state.set_checked(false); // already false
-    assert!(!state.take_changed());
-
-    state.set_checked(true);
-    assert!(state.checked());
-    assert!(state.take_changed());
-    assert!(!state.take_changed(), "reported once");
-}
-
-#[test]
-fn clamp_limits_the_value_and_a_clamped_repeat_is_not_a_change() {
+fn clamp_limits_the_value() {
     let mut state = BoxState::default();
     state.set_progress(5.0);
     assert_eq!(state.progress(), 1.0);
-    assert!(state.take_changed());
 
     state.set_progress(9.0); // clamps to 1.0 again
-    assert!(!state.take_changed());
+    assert_eq!(state.progress(), 1.0);
 
     state.set_progress(-3.0);
     assert_eq!(state.progress(), 0.0);

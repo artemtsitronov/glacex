@@ -28,6 +28,7 @@ wgpu = "30.0.1"
 winit = "0.30.13"
 image = "0.25.10"
 kurbo = "0.13.1"
+unicode-script = "0.5"
 unicode-segmentation = "1.13"
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"], optional = true }
 accesskit = { version = "0.25.2", optional = true }

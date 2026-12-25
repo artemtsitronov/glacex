@@ -6,7 +6,7 @@ use super::axis::Axis;
 use super::placement::{constraints_inside, measure_child, rect_in_slot, size_around};
 use super::{LayoutContext, PaintContext, ScrollFrame, Widget};
 use crate::Theme;
-use crate::advanced::{Changed, State, Style, StyleMask, Widget as WidgetDerive};
+use crate::advanced::{State, Style, StyleMask, Widget as WidgetDerive};
 use crate::animation::{Motion, animate_towards};
 use crate::draw_queue::ShapeElement;
 use crate::geometry::{
@@ -31,7 +31,6 @@ pub struct ScrollViewState {
     offset: Point,
     #[state(readonly, copy)]
     max_offset: Point,
-    changed: Changed,
 }
 
 #[derive(Style, Debug, Clone)]

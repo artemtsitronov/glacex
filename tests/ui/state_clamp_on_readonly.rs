@@ -4,7 +4,6 @@ use glacex::advanced::*;
 struct Meter {
     #[state(readonly, clamp(0.0, 1.0))]
     level: f32,
-    changed: Changed,
 }
 
 fn main() {}

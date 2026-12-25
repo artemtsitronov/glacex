@@ -3,7 +3,7 @@ use quote::{format_ident, quote};
 use syn::spanned::Spanned;
 use syn::{DeriveInput, Expr, Field, Token, Type, parenthesized};
 
-use crate::util::{field_of_type, named_fields, support, unknown_key};
+use crate::util::{named_fields, support, unknown_key};
 
 const VALID_KEYS: &str = "readonly, copy, clamp(MIN, MAX)";
 
@@ -17,21 +17,10 @@ struct FieldOptions {
 pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
     let fields = named_fields(&input, "State")?;
     let support = support();
-    let changed = field_of_type(
-        &fields,
-        "Changed",
-        "State",
-        "changed: Changed",
-        &input.ident,
-    )?;
-    let changed_name = changed.ident.as_ref().expect("named field");
 
     let mut accessors = Vec::new();
     for field in &fields {
         let name = field.ident.as_ref().expect("named field");
-        if name == changed_name {
-            continue;
-        }
         let options = parse_field_options(field)?;
         let ty = &field.ty;
 
@@ -62,7 +51,7 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
                 #clamp
                 if self.#name != value {
                     self.#name = value;
-                    #support::derive_support::mark_changed(&mut self.#changed_name);
+                    #support::derive_support::mark_changed();
                 }
             }
         });
@@ -73,12 +62,6 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
     Ok(quote! {
         impl #impl_generics #name #type_generics #where_clause {
             #(#accessors)*
-        }
-
-        impl #impl_generics #support::State for #name #type_generics #where_clause {
-            fn take_changed(&mut self) -> bool {
-                #support::derive_support::take_changed(&mut self.#changed_name)
-            }
         }
     })
 }

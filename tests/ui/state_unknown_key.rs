@@ -4,7 +4,6 @@ use glacex::advanced::*;
 struct Bad {
     #[state(readonlyy)]
     weight: f32,
-    changed: Changed,
 }
 
 fn main() {}

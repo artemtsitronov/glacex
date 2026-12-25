@@ -1,13 +1,8 @@
-use super::{Changed, PENDING, StyleMask};
+use super::{PENDING, StyleMask};
 use crate::style::Stateful;
 
-pub fn mark_changed(changed: &mut Changed) {
-    changed.0 = true;
+pub fn mark_changed() {
     PENDING.set(true);
-}
-
-pub fn take_changed(changed: &mut Changed) -> bool {
-    std::mem::take(&mut changed.0)
 }
 
 pub fn insert_style_bit(mask: &mut StyleMask, bit: u32) {
@@ -25,7 +20,14 @@ pub fn or_disabled_from<Value>(value: Stateful<Value>, base: Stateful<Value>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::advanced::take_pending_change;
+    use crate::advanced::{State, take_pending_change};
+
+    #[derive(State, Default)]
+    struct BoxState {
+        checked: bool,
+        #[state(clamp(0.0, 1.0))]
+        progress: f32,
+    }
 
     #[test]
     fn a_style_mask_remembers_each_bit_separately() {
@@ -38,19 +40,30 @@ mod tests {
     }
 
     #[test]
-    fn a_change_is_reported_once() {
-        let mut changed = Changed::default();
-        assert!(!take_changed(&mut changed));
-        mark_changed(&mut changed);
-        assert!(take_changed(&mut changed));
-        assert!(!take_changed(&mut changed));
+    fn a_setter_requests_a_frame_only_when_the_value_changes() {
+        let mut state = BoxState::default();
+        let _ = take_pending_change();
+
+        state.set_checked(false);
+        assert!(!take_pending_change());
+
+        state.set_checked(true);
+        assert!(state.checked());
+        assert!(take_pending_change());
+
+        state.set_progress(5.0);
+        assert_eq!(state.progress(), 1.0);
+        assert!(take_pending_change());
+
+        state.set_progress(9.0);
+        assert!(!take_pending_change());
     }
 
     #[test]
     fn marking_a_change_wakes_the_next_frame_once() {
         let _ = take_pending_change();
         assert!(!take_pending_change());
-        mark_changed(&mut Changed::default());
+        mark_changed();
         assert!(take_pending_change());
         assert!(!take_pending_change());
     }

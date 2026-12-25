@@ -3,7 +3,7 @@ use super::AccessibilityContext;
 use super::{LayoutContext, PaintContext, Widget};
 #[cfg(feature = "accessibility")]
 use crate::accessibility::Role;
-use crate::advanced::{Changed, State, Style, StyleMask, Widget as WidgetDerive};
+use crate::advanced::{State, Style, StyleMask, Widget as WidgetDerive};
 use crate::animation::{Fade, Motion};
 use crate::draw_queue::ShapeElement;
 use crate::geometry::{
@@ -94,7 +94,6 @@ fn ease_out_cubic(progress: f32) -> f32 {
 #[derive(State, Debug, Clone, Default)]
 pub struct CheckboxState {
     checked: bool,
-    changed: Changed,
 }
 
 pub(crate) struct CheckboxAnim {
@@ -203,7 +202,6 @@ impl Widget for Checkbox {
         let checked = context
             .state_or_init(|| CheckboxState {
                 checked: default_checked,
-                changed: Changed::default(),
             })
             .checked();
         context.on_click(toggle);
