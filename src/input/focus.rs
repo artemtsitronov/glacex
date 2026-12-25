@@ -61,6 +61,7 @@ impl Movement {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum FieldEvent {
     TabbedInto,
+    ScrollbarPressed,
     Pressed {
         position: Point,
         click_count: u32,
@@ -308,12 +309,17 @@ impl Focus {
                         Some(id) => self.focus_with_mouse(id),
                         None => self.clear(),
                     }
-                    self.dragging = target.filter(|_| !hits.is_scrollbar(position));
-                    if let Some(id) = self.dragging {
-                        let press = FieldEvent::Pressed {
-                            position,
-                            click_count,
-                            extend: keyboard.modifiers().shift(),
+                    let on_scrollbar = hits.is_scrollbar(position);
+                    self.dragging = target.filter(|_| !on_scrollbar);
+                    if let Some(id) = target {
+                        let press = if on_scrollbar {
+                            FieldEvent::ScrollbarPressed
+                        } else {
+                            FieldEvent::Pressed {
+                                position,
+                                click_count,
+                                extend: keyboard.modifiers().shift(),
+                            }
                         };
                         self.add_field_event(id, press);
                     }

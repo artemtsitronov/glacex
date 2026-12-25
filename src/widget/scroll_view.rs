@@ -374,6 +374,22 @@ pub(crate) fn show_in_view(store: &mut Store, frame: &ScrollFrame, rect: Rect) -
     }
 }
 
+pub(super) fn stop_at(store: &mut Store, id: Id, offset: Point) {
+    store
+        .get_or_insert_with(id, ScrollViewState::default)
+        .jump_to(offset);
+    if let Some(scrollers) = store.get::<Scrollers>(id) {
+        let Scrollers {
+            horizontal,
+            vertical,
+        } = scrollers;
+        for (scroller, offset) in [(horizontal, offset.x), (vertical, offset.y)] {
+            scroller.shown = offset;
+            scroller.position.scroll_to(offset, f32::INFINITY);
+        }
+    }
+}
+
 fn clamp_offset(offset: Point, max_offset: Point) -> Point {
     Point {
         x: offset.x.max(0.0).min(max_offset.x),

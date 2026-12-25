@@ -7,7 +7,7 @@ use super::text_field::{
     self, FieldColors, FieldLook, FieldWheel, NATURAL_WIDTH, ShownText, TextField, draw_box,
     state_weights,
 };
-use super::{LayoutContext, PaintContext, ScrollView, ScrollViewState, Widget};
+use super::{LayoutContext, PaintContext, ScrollView, ScrollViewState, Widget, scroll_view};
 use crate::Theme;
 use crate::advanced::derive_support::mark_changed;
 use crate::advanced::{Capabilities, LayoutProps, Style, StyleMask, Widget as WidgetDerive};
@@ -172,6 +172,9 @@ impl Widget for Lines {
         };
         (state.offset, state.max_offset) = scrolled.unwrap_or_default();
         let view = state.field.view_lines(laid_out.shown, &look, viewport);
+        state
+            .field
+            .set_vertical_scroll(state.offset.y, state.max_offset.y);
         view.draw(
             context,
             laid_out.field,
@@ -339,10 +342,17 @@ impl Widget for TextArea {
             let state = context.state_or_init(TextAreaState::default);
             let offset = state.offset;
             let (shown, height) = state.field.lay_out_lines(font_system, &look, page_height);
-            context
-                .store
-                .get_or_insert_with(scroll_view, ScrollViewState::default)
-                .jump_to(offset);
+            if let Some(y) = state
+                .field
+                .offset_showing_caret(&shown, &look, rect, offset.y)
+            {
+                scroll_view::stop_at(context.store, scroll_view, Point { x: 0.0, y });
+            } else {
+                context
+                    .store
+                    .get_or_insert_with(scroll_view, ScrollViewState::default)
+                    .jump_to(offset);
+            }
             shared.replace(Some(LaidOut {
                 field,
                 scroll_view,

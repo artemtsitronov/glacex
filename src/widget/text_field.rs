@@ -189,7 +189,7 @@ struct Revealed {
     revision: u64,
     composition: u64,
     focused: bool,
-    widths: (f32, f32),
+    sizes: [f32; 3],
 }
 
 struct Drag {
@@ -220,6 +220,7 @@ pub(crate) struct TextField {
     painted: Option<Painted>,
     drag: Option<Drag>,
     drag_scrolls: bool,
+    dragged_to: Option<f32>,
     is_selecting: bool,
     published: Option<String>,
     unpublished: Option<String>,
@@ -245,6 +246,7 @@ impl Default for TextField {
             painted: None,
             drag: None,
             drag_scrolls: false,
+            dragged_to: None,
             is_selecting: false,
             published: None,
             unpublished: None,
@@ -358,12 +360,63 @@ impl TextField {
             viewport.size.height,
         );
         self.painted = Some(Painted {
-            area: look.area,
+            area: bounds,
             origin,
             max_scroll: 0.0,
         });
         let caret = self.shown_caret_span(shown.preedit.start);
-        self.finish_view(shown, look, origin, bounds, lines, caret)
+        let view = self.finish_view(shown, look, origin, bounds, lines, caret);
+        FieldView {
+            scrolls: std::mem::take(&mut self.drag_scrolls),
+            ..view
+        }
+    }
+
+    pub(super) fn set_vertical_scroll(&mut self, scroll: f32, max_scroll: f32) {
+        self.jump_to(scroll);
+        if let Some(painted) = &mut self.painted {
+            painted.max_scroll = max_scroll;
+        }
+    }
+
+    pub(super) fn offset_showing_caret(
+        &mut self,
+        shown: &ShownText,
+        look: &FieldLook,
+        viewport: Rect,
+        offset: f32,
+    ) -> Option<f32> {
+        let text_height = self.layout.size().height;
+        let padding = viewport.height() - look.area.height();
+        let max_scroll = (text_height + padding - viewport.height()).max(0.0);
+        let revealed = look.focused.then(|| Revealed {
+            ends: (self.edit.anchor(), self.edit.caret()),
+            side: self.edit.side(),
+            revision: self.edit.revision(),
+            composition: self.composition,
+            focused: true,
+            sizes: [look.area.width(), viewport.height(), text_height],
+        });
+        let changed = self.revealed != revealed;
+        self.revealed = revealed;
+        let placed_by_pointer = std::mem::take(&mut self.placed_by_pointer);
+        if let Some(dragged_to) = self.dragged_to.take() {
+            return Some(dragged_to.min(max_scroll));
+        }
+        if !look.focused || !changed || placed_by_pointer {
+            return None;
+        }
+        let line_height = shown.style.line_height;
+        let line = self.shown_caret_span(shown.preedit.start).line;
+        let top = look.area.y() - viewport.y() + line as f32 * line_height;
+        Some(offset_showing_with_margin(
+            top,
+            top + line_height,
+            offset.clamp(0.0, max_scroll),
+            viewport.height(),
+            max_scroll,
+            line_height.min(look.area.height() / 4.0),
+        ))
     }
 
     pub(crate) fn view(&mut self, font_system: &mut FontSystem, look: &FieldLook) -> FieldView {
@@ -382,7 +435,7 @@ impl TextField {
             revision: self.edit.revision(),
             composition: self.composition,
             focused: look.focused,
-            widths: (area.size.width, text_width),
+            sizes: [area.size.width, text_width, 0.0],
         };
         if drag_scrolls {
             self.jump_to(self.scroll.min(max_scroll));
@@ -691,6 +744,7 @@ impl TextField {
                     time: now,
                 });
             }
+            FieldEvent::ScrollbarPressed => {}
             FieldEvent::Dragged(position) => self.drag_to(position, font_system, now),
         }
     }
@@ -771,9 +825,15 @@ impl TextField {
     fn position_under(&self, pointer: Point) -> Option<(usize, CaretSide)> {
         let painted = self.painted.as_ref()?;
         let (left, right) = (painted.area.x(), painted.area.right().max(painted.area.x()));
+        let y = if self.edit.is_single_line() {
+            pointer.y
+        } else {
+            let top = painted.area.y();
+            pointer.y.clamp(top, (painted.area.bottom() - 1.0).max(top))
+        };
         Some(self.layout.hit(Point {
             x: pointer.x.clamp(left, right) - painted.origin.x,
-            y: pointer.y - painted.origin.y,
+            y: y - painted.origin.y,
         }))
     }
 
@@ -781,15 +841,25 @@ impl TextField {
         let (Some(drag), Some(painted)) = (&mut self.drag, &mut self.painted) else {
             return;
         };
-        let (left, right) = (painted.area.x(), painted.area.right().max(painted.area.x()));
-        let overshoot = pointer.x - pointer.x.clamp(left, right);
+        let is_single_line = self.edit.is_single_line();
+        let area = painted.area;
+        let overshoot = if is_single_line {
+            pointer.x - pointer.x.clamp(area.x(), area.right().max(area.x()))
+        } else {
+            pointer.y - pointer.y.clamp(area.y(), area.bottom().max(area.y()))
+        };
         if drag.pointer == pointer && overshoot == 0.0 {
             return;
         }
         let elapsed = now.saturating_duration_since(drag.time).as_secs_f32();
         let step = overshoot * DRAG_SCROLL_RATE * elapsed.min(LONGEST_DRAG_STEP);
         let scroll = (self.scroll + step).clamp(0.0, painted.max_scroll);
-        painted.origin.x -= scroll - self.scroll;
+        if is_single_line {
+            painted.origin.x -= scroll - self.scroll;
+        } else if overshoot != 0.0 {
+            painted.origin.y -= scroll - self.scroll;
+            self.dragged_to = Some(scroll);
+        }
         self.scroll = scroll;
         self.scroll_target = scroll;
         self.drag_scrolls = if overshoot > 0.0 {
@@ -1174,6 +1244,39 @@ mod tests {
         };
         field.handle_event(press, FakeText::new().font_system(), Instant::now());
         assert_eq!(field.caret(), 30);
+    }
+
+    #[test]
+    fn a_vertical_drag_scrolls_faster_the_further_the_pointer_is_outside() {
+        let start = Instant::now();
+        for (y, distance) in [
+            (82.0, 1.5),
+            (92.0, 3.0),
+            (562.0, 73.5),
+            (-10.0, -1.5),
+            (71.0, 0.0),
+        ] {
+            let mut field = TextField::new(&"word\n".repeat(50), false);
+            view_scrolled(&mut field, 100.0);
+            field.set_vertical_scroll(100.0, 900.0);
+            let press = FieldEvent::Pressed {
+                position: Point { x: 20.0, y: 30.0 },
+                click_count: 1,
+                extend: false,
+            };
+            let drag = FieldEvent::Dragged(Point { x: 20.0, y });
+            let mut fonts = FakeText::new();
+            mouse(&mut field, &mut fonts, start, &[(0, press), (10, drag)]);
+            for held in 1..=2 {
+                assert!((field.scroll - 100.0 - distance * held as f32).abs() < 0.01);
+                let edge = y.clamp(0.0, 71.0);
+                let line = ((field.scroll - 6.0 + edge) / 20.0) as usize;
+                assert_eq!(field.caret() / 5, line);
+                mouse(&mut field, &mut fonts, start, &[(10 + 10 * held, drag)]);
+            }
+            let scroll = field.scroll;
+            assert_eq!(view_scrolled(&mut field, scroll).scrolls, distance != 0.0);
+        }
     }
 
     #[test]
