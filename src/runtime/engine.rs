@@ -2742,6 +2742,34 @@ mod tests {
         assert_eq!(ui.expect::<TextInputState>("a").text(), "kadx");
     }
 
+    fn commits_after_a_click_in_a(click_again: bool, expected: [&str; 2]) {
+        let (mut ui, mut engine) = composing_in_a();
+        compose(&mut engine, &[InputMethodEvent::Preedit("ka".to_string())]);
+        click_at(&mut engine, point(45.0, 10.0));
+        edit(&mut engine, &mut ui);
+        assert_eq!(ui.expect::<TextInputState>("a").text(), "kad");
+        finish_frame(&mut engine, &mut ui, &two_inputs());
+        if click_again {
+            click_at(&mut engine, point(5.0, 10.0));
+        }
+        for expected in expected {
+            compose(&mut engine, &[InputMethodEvent::Commit("ka".to_string())]);
+            edit(&mut engine, &mut ui);
+            assert_eq!(ui.expect::<TextInputState>("a").text(), expected);
+            finish_frame(&mut engine, &mut ui, &two_inputs());
+        }
+    }
+
+    #[test]
+    fn a_late_commit_after_a_click_in_the_same_field_is_ignored_once() {
+        commits_after_a_click_in_a(false, ["kad", "kadka"]);
+    }
+
+    #[test]
+    fn a_later_click_in_the_same_field_makes_the_same_commit_count() {
+        commits_after_a_click_in_a(true, ["kakad", "kakakad"]);
+    }
+
     #[test]
     fn the_preedit_and_its_range_travel_from_the_window_to_the_screen() {
         let shapes = |range| {

@@ -116,7 +116,7 @@ pub(crate) struct Focus {
     composing_fields: Vec<Id>,
     preedit: Option<String>,
     finished_compositions: u64,
-    committed_by_focus_loss: Option<String>,
+    remembered_commit: Option<String>,
 }
 
 impl Focus {
@@ -291,7 +291,7 @@ impl Focus {
             }
             if matches!(event, MouseEvent::Pressed { .. }) {
                 self.ring = false;
-                self.committed_by_focus_loss = None;
+                self.remembered_commit = None;
             }
             match *event {
                 MouseEvent::Pressed {
@@ -302,7 +302,7 @@ impl Focus {
                     let target = hits.focus_target(position);
                     match target {
                         Some(id) if self.focused == Some(id) => {
-                            self.finish_composition();
+                            self.finish_and_remember_composition();
                         }
                         Some(id) => self.set(id, false),
                         None => self.clear(),
@@ -349,7 +349,7 @@ impl Focus {
             InputMethodEvent::Disabled => {
                 self.finish_composition();
             }
-            InputMethodEvent::WindowDeactivated => self.lose_composition(),
+            InputMethodEvent::WindowDeactivated => self.finish_and_remember_composition(),
             InputMethodEvent::Preedit(text) if text.is_empty() => {
                 if let Some(id) = field
                     && self.preedit.take().is_some()
@@ -358,7 +358,7 @@ impl Focus {
                 }
             }
             InputMethodEvent::Preedit(text) => {
-                self.committed_by_focus_loss = None;
+                self.remembered_commit = None;
                 if let Some(id) = field {
                     self.preedit = Some(text.clone());
                     self.compose(id, CompositionEvent::Preedit(text.clone()));
@@ -371,7 +371,7 @@ impl Focus {
             }
             InputMethodEvent::Commit(text) => {
                 self.preedit = None;
-                let repeats = self.committed_by_focus_loss.take().as_ref() == Some(text);
+                let repeats = self.remembered_commit.take().as_ref() == Some(text);
                 if let Some(id) = field.filter(|_| !repeats) {
                     self.compose(id, CompositionEvent::Committed(text.clone()));
                 }
@@ -386,9 +386,9 @@ impl Focus {
         Some(preedit)
     }
 
-    fn lose_composition(&mut self) {
+    fn finish_and_remember_composition(&mut self) {
         if let Some(preedit) = self.finish_composition() {
-            self.committed_by_focus_loss = Some(preedit);
+            self.remembered_commit = Some(preedit);
         }
     }
 
@@ -397,7 +397,7 @@ impl Focus {
             if self.is_composing() {
                 return;
             }
-            self.committed_by_focus_loss = None;
+            self.remembered_commit = None;
             if self.take_press(event.to_press()) {
                 return;
             }
@@ -489,7 +489,7 @@ impl Focus {
 
     fn set(&mut self, id: Id, ring: bool) {
         if self.focused != Some(id) {
-            self.lose_composition();
+            self.finish_and_remember_composition();
             self.space_held = None;
             self.reveal = ring.then_some(id);
         }
@@ -499,7 +499,7 @@ impl Focus {
     }
 
     fn clear(&mut self) {
-        self.lose_composition();
+        self.finish_and_remember_composition();
         self.focused = None;
         self.ring = false;
         self.reveal = None;
