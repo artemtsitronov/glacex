@@ -1,6 +1,7 @@
 use std::iter;
 use std::sync::Arc;
 
+use glyphon::FontSystem;
 use wgpu::{
     CommandEncoderDescriptor, CurrentSurfaceTexture, Device, DeviceDescriptor, Instance, LoadOp,
     Operations, Queue, RenderPassColorAttachment, RenderPassDescriptor, RequestAdapterOptions,
@@ -316,6 +317,10 @@ impl TextMeasurer for Painter {
 
     fn line_height(&self) -> f32 {
         self.text.line_height()
+    }
+
+    fn font_system(&mut self) -> &mut FontSystem {
+        self.text.font_system()
     }
 }
 

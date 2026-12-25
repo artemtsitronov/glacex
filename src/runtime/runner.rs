@@ -292,6 +292,12 @@ impl<A: App> ApplicationHandler for Runner<A> {
                     screen_reader.begin_frame(self.engine.accessibility_mut());
                 }
                 self.engine.begin_frame(self.ui.store.get_mut());
+                self.engine.edit_text(
+                    self.ui.store.get_mut(),
+                    self.ui.clipboard.as_mut(),
+                    painter,
+                    now,
+                );
                 self.ui.input = self.engine.input_snapshot();
                 self.app.update(&mut self.ui);
                 self.ui.apply_clipboard();

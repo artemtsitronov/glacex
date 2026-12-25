@@ -1,20 +1,24 @@
 use std::cell::RefCell;
 use std::collections::HashSet;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::tree::paint_tree;
 use crate::Interaction;
+use crate::clipboard::Clipboard;
 use crate::draw_queue::DrawQueue;
 use crate::geometry::{Point, Rect, Size};
 use crate::id::Id;
 use crate::input::HitMap;
 use crate::input::Mouse;
 use crate::input::Pointer;
-use crate::input::{Focus, FocusRequest, InputSnapshot, Keyboard};
+use crate::input::{Focus, FocusRequest, InputSnapshot, Key, Keyboard, Platform};
 use crate::store::Store;
 use crate::style::CursorIcon;
 use crate::text::TextMeasurer;
-use crate::widget::{ClickAction, FrameInfo, LayoutContext, PaintContext, Widget, root_rect};
+use crate::widget::{
+    ClickAction, EditContext, FindTextField, FrameInfo, LayoutContext, PaintContext, Widget,
+    root_rect,
+};
 
 const ROOT: Id = Id::new("root");
 
@@ -38,6 +42,8 @@ pub(crate) struct Engine {
     focus: Focus,
     focus_requests: Vec<FocusRequest>,
     click_actions: Vec<(Id, ClickAction)>,
+    text_fields: Vec<(Id, FindTextField)>,
+    edited_fields: Vec<(Id, FindTextField)>,
     cursor_icon: CursorIcon,
     #[cfg(feature = "accessibility")]
     accessibility: crate::accessibility::Accessibility,
@@ -105,6 +111,7 @@ impl Engine {
         let disabled_ids = std::mem::take(&mut paint_context.disabled_ids);
         let focus_frame = std::mem::take(&mut paint_context.focus_frame);
         self.click_actions = std::mem::take(&mut paint_context.click_actions);
+        self.text_fields = std::mem::take(&mut paint_context.text_fields);
         let cursor_icons = std::mem::take(&mut paint_context.cursor_icons);
         #[cfg(debug_assertions)]
         let unreachable_cursors = std::mem::take(&mut paint_context.unreachable_cursors);
@@ -254,6 +261,43 @@ impl Engine {
         }
     }
 
+    pub(crate) fn edit_text(
+        &mut self,
+        store: &mut Store,
+        clipboard: &mut dyn Clipboard,
+        text: &mut dyn TextMeasurer,
+        now: Instant,
+    ) {
+        for (id, find) in self.edited_fields.drain(..) {
+            if let Some(field) = find(store, id) {
+                field.clear_events();
+            }
+        }
+        for (id, find) in &self.text_fields {
+            let presses = self.focus.taken_presses(*id, 0);
+            let cancelled = self.focus.left_key(*id, Key::Escape);
+            if presses.is_empty() && !cancelled {
+                continue;
+            }
+            let Some(field) = find(store, *id) else {
+                continue;
+            };
+            self.edited_fields.push((*id, *find));
+            field.set_time(now);
+            if cancelled {
+                field.cancel();
+            }
+            for press in &presses {
+                let mut context = EditContext {
+                    platform: Platform::CURRENT,
+                    font_system: text.font_system(),
+                    clipboard,
+                };
+                field.press(press, &mut context);
+            }
+        }
+    }
+
     pub(crate) fn cursor_icon(&self) -> CursorIcon {
         self.cursor_icon
     }
@@ -262,7 +306,7 @@ impl Engine {
         InputSnapshot {
             focused: self.focus.focused(),
             modifiers: self.keyboard.modifiers(),
-            pressed: self.focus.untaken_keys().to_vec(),
+            pressed: self.focus.untaken_keys().collect(),
             held: self.keyboard.held_keys().collect(),
         }
     }
@@ -313,9 +357,11 @@ mod tests {
     use crate::draw_queue::DrawElement;
     use crate::geometry::PathShape;
     use crate::input::{Key, KeyPress, Modifiers, ScrollRoom};
-    use crate::layout::{Align, Justify};
+    use crate::layout::{Align, Justify, LayoutProps};
     use crate::style::Stateful;
-    use crate::widget::{ButtonStyle, CheckboxStyle, Label, Row, ScrollView, ScrollViewState};
+    use crate::widget::{
+        ButtonStyle, CheckboxStyle, Label, Row, ScrollView, ScrollViewState, TextField,
+    };
     use winit::keyboard::{Key as WindowKey, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 
     type Seen = Rc<RefCell<Vec<Interaction>>>;
@@ -2261,6 +2307,69 @@ mod tests {
         for tree in trees {
             assert_eq!(ring_size(tree.as_ref(), 4), whole_ring);
         }
+    }
+
+    #[derive(WidgetDerive)]
+    struct Field {
+        id: Option<Id>,
+        focusable: bool,
+        layout: LayoutProps,
+    }
+
+    impl Widget for Field {
+        fn measure(&self, _context: &mut LayoutContext, constraints: Constraints) -> Size {
+            constraints.max
+        }
+
+        fn paint(&self, context: &mut PaintContext<'_>, _rect: Rect) {
+            context.state_or_init(TextField::default);
+            context.add_text_field(|store, id| store.get::<TextField>(id), false);
+        }
+    }
+
+    #[test]
+    fn a_text_field_reports_what_the_user_did_for_one_frame_even_when_it_is_hidden() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let field = |visible: bool| {
+            let field = Field {
+                id: None,
+                focusable: true,
+                layout: LayoutProps::default(),
+            };
+            field.id("field").visible(visible)
+        };
+        let focus = || vec![FocusRequest::Focus(Id::new("field"))];
+        frame_with(&mut engine, &store, &field(true));
+        engine.request_focus(focus());
+        frame_with(&mut engine, &store, &field(true));
+
+        let events = |engine: &mut Engine| {
+            let mut store = store.borrow_mut();
+            let mut clipboard: Box<dyn Clipboard> = Box::default();
+            engine.begin_frame(&mut store);
+            engine.edit_text(
+                &mut store,
+                clipboard.as_mut(),
+                &mut FakeText::new(),
+                Instant::now(),
+            );
+            let field = store.get::<TextField>(Id::new("field")).unwrap();
+            (field.changed(), field.cancelled())
+        };
+        type_letter(&mut engine, "a");
+        assert_eq!(events(&mut engine), (true, false));
+        frame_with(&mut engine, &store, &field(false));
+        assert_eq!(events(&mut engine), (false, false));
+
+        frame_with(&mut engine, &store, &field(true));
+        engine.request_focus(focus());
+        frame_with(&mut engine, &store, &field(true));
+        press_key(&mut engine, NamedKey::Escape, KeyCode::Escape, false);
+        assert_eq!(events(&mut engine), (false, true));
+        assert_eq!(engine.input_snapshot().pressed, [Key::Escape]);
+        frame_with(&mut engine, &store, &field(true));
+        assert_eq!(events(&mut engine), (false, false));
     }
 
     type Taken = Rc<RefCell<Vec<(&'static str, KeyPress)>>>;

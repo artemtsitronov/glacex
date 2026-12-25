@@ -19,6 +19,7 @@ pub use scroll_view::{ScrollView, ScrollViewState, ScrollViewStyle};
 
 pub(crate) use axis::Axis;
 pub(crate) use placement::root_rect;
+pub(crate) use text_field::{EditContext, TextField};
 
 use std::time::Duration;
 
@@ -29,7 +30,8 @@ use crate::id::Id;
 use crate::input::HitMap;
 use crate::input::Mouse;
 use crate::input::{
-    Activation, Focus, FocusFrame, HitEntry, Interaction, KeyPress, Movement, Pointer, ScrollRoom,
+    Activation, Focus, FocusFrame, HitEntry, Interaction, KeyPress, Movement, Platform, Pointer,
+    ScrollRoom,
 };
 #[cfg(debug_assertions)]
 use crate::layout::{LayoutProps, Length};
@@ -79,6 +81,7 @@ pub(crate) struct FrameInfo {
 }
 
 pub(crate) type ClickAction = fn(&mut Store, Id);
+pub(crate) type FindTextField = fn(&mut Store, Id) -> Option<&mut TextField>;
 
 struct Appeared;
 
@@ -146,6 +149,7 @@ pub struct PaintContext<'a> {
     focus: Option<&'a Focus>,
     pub(crate) focus_frame: FocusFrame,
     pub(crate) click_actions: Vec<(Id, ClickAction)>,
+    pub(crate) text_fields: Vec<(Id, FindTextField)>,
     ancestors: Ancestors,
     is_interactive: bool,
     is_hit_testable: bool,
@@ -194,6 +198,7 @@ impl<'a> PaintContext<'a> {
             focus: None,
             focus_frame: FocusFrame::default(),
             click_actions: Vec::new(),
+            text_fields: Vec::new(),
             ancestors: Ancestors::default(),
             is_interactive: false,
             is_hit_testable: false,
@@ -348,6 +353,12 @@ impl<'a> PaintContext<'a> {
         if !self.click_actions.iter().any(|(id, _)| *id == self.id) {
             self.click_actions.push((self.id, action));
         }
+    }
+
+    #[cfg_attr(not(test), expect(dead_code, reason = "text inputs not written yet"))]
+    pub(crate) fn add_text_field(&mut self, find: FindTextField, single_line: bool) {
+        self.text_fields.push((self.id, find));
+        self.take_keys(move |press| text_field::takes(press, Platform::CURRENT, single_line));
     }
 
     pub fn is_focused(&self) -> bool {

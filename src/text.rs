@@ -1,5 +1,5 @@
 use crate::style::Color;
-use glyphon::{Attrs, Family, Metrics, Weight};
+use glyphon::{Attrs, Family, FontSystem, Metrics, Weight};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -122,4 +122,6 @@ pub(crate) trait TextMeasurer {
 
     /// Line height (logical pixels)
     fn line_height(&self) -> f32;
+
+    fn font_system(&mut self) -> &mut FontSystem;
 }

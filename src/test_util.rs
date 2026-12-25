@@ -21,15 +21,6 @@ impl FakeText {
             font_system: None,
         }
     }
-
-    pub(crate) fn font_system(&mut self) -> &mut FontSystem {
-        self.font_system.get_or_insert_with(|| {
-            let mut fonts = glyphon::fontdb::Database::new();
-            let geist = include_bytes!("../assets/fonts/Geist-Regular.ttf");
-            fonts.load_font_data(geist.to_vec());
-            FontSystem::new_with_locale_and_db("en-US".to_string(), fonts)
-        })
-    }
 }
 
 impl TextMeasurer for FakeText {
@@ -39,6 +30,15 @@ impl TextMeasurer for FakeText {
 
     fn line_height(&self) -> f32 {
         self.line_height
+    }
+
+    fn font_system(&mut self) -> &mut FontSystem {
+        self.font_system.get_or_insert_with(|| {
+            let mut fonts = glyphon::fontdb::Database::new();
+            let geist = include_bytes!("../assets/fonts/Geist-Regular.ttf");
+            fonts.load_font_data(geist.to_vec());
+            FontSystem::new_with_locale_and_db("en-US".to_string(), fonts)
+        })
     }
 }
 

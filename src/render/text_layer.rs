@@ -220,6 +220,10 @@ impl TextLayer {
         Ok(())
     }
 
+    pub(super) fn font_system(&mut self) -> &mut FontSystem {
+        &mut self.shaper.font_system
+    }
+
     pub(super) fn line_height(&self) -> f32 {
         self.metrics.line_height
     }

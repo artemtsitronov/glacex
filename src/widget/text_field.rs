@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use glyphon::FontSystem;
 
 use crate::advanced::KeyPress;
@@ -5,7 +7,7 @@ use crate::clipboard::Clipboard;
 use crate::input::{EditCommand, Key, KeyCommand, Platform, arrow_command, key_command};
 use crate::render::TextLayout;
 use crate::text::TextStyle;
-use crate::text_edit::{HorizontalDirection, TextEdit, TextLines};
+use crate::text_edit::{HorizontalDirection, LineMovement, TextEdit, TextLines};
 
 pub(crate) struct EditContext<'a> {
     pub(crate) platform: Platform,
@@ -18,6 +20,7 @@ pub(crate) struct TextField {
     layout: TextLayout,
     changed: bool,
     submitted: bool,
+    cancelled: bool,
 }
 
 impl Default for TextField {
@@ -27,6 +30,7 @@ impl Default for TextField {
             layout: TextLayout::new(&TextStyle::new()),
             changed: false,
             submitted: false,
+            cancelled: false,
         }
     }
 }
@@ -40,9 +44,22 @@ impl TextField {
         self.submitted
     }
 
+    pub(crate) fn cancelled(&self) -> bool {
+        self.cancelled
+    }
+
+    pub(crate) fn cancel(&mut self) {
+        self.cancelled = true;
+    }
+
     pub(crate) fn clear_events(&mut self) {
         self.changed = false;
         self.submitted = false;
+        self.cancelled = false;
+    }
+
+    pub(crate) fn set_time(&mut self, now: Instant) {
+        self.edit.set_time(now);
     }
 
     pub(crate) fn press(&mut self, press: &KeyPress, context: &mut EditContext<'_>) {
@@ -132,11 +149,25 @@ fn is_plain_enter(press: &KeyPress) -> bool {
     press.key() == Some(Key::Enter) && press.modifiers().only_shift_or_none()
 }
 
+pub(crate) fn takes(press: &KeyPress, platform: Platform, single_line: bool) -> bool {
+    let command = press
+        .key()
+        .and_then(|key| key_command(platform, press.modifiers(), key));
+    match command.map(|found| found.command) {
+        Some(EditCommand::MoveByLines(movement)) if single_line => {
+            matches!(movement, LineMovement::Start | LineMovement::End)
+        }
+        Some(_) => true,
+        None => is_plain_enter(press) || press.text().is_some(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::input::Modifiers;
     use crate::test_util::FakeText;
+    use crate::text::TextMeasurer;
     use winit::keyboard::ModifiersState;
 
     fn typed(letter: char) -> KeyPress {
@@ -247,5 +278,39 @@ mod tests {
         );
         assert_eq!(area.edit.text(), "adb\nc");
         assert!(area.changed() && !area.submitted());
+    }
+
+    #[test]
+    fn left_moves_forward_and_control_left_jumps_a_word_in_right_to_left_text() {
+        let mut clipboard: Box<dyn Clipboard> = Box::default();
+        let mut field = field("\u{5d0}\u{5d1} \u{5d2}\u{5d3}", true);
+        field.edit.select(0, 0);
+        for (modifiers, caret) in [(ModifiersState::empty(), 2), (ModifiersState::CONTROL, 4)] {
+            let left = pressed(Key::ArrowLeft, modifiers);
+            press_all(&mut field, clipboard.as_mut(), &[left]);
+            assert_eq!(field.edit.caret(), caret);
+        }
+    }
+
+    #[test]
+    fn a_field_leaves_keys_it_has_no_use_for() {
+        let none = ModifiersState::empty();
+        let control = ModifiersState::CONTROL;
+        for (press, in_input, in_area) in [
+            (typed('a'), true, true),
+            (typed(' '), true, true),
+            (pressed(Key::Enter, none), true, true),
+            (pressed(Key::Enter, control), false, false),
+            (pressed(Key::Character('z'), control), true, true),
+            (pressed(Key::Character('s'), control), false, false),
+            (pressed(Key::Escape, none), false, false),
+            (pressed(Key::Tab, none), false, false),
+            (pressed(Key::Home, none), true, true),
+            (pressed(Key::ArrowDown, none), false, true),
+            (pressed(Key::PageUp, none), false, true),
+        ] {
+            assert_eq!(takes(&press, Platform::Linux, true), in_input, "{press:?}");
+            assert_eq!(takes(&press, Platform::Linux, false), in_area, "{press:?}");
+        }
     }
 }

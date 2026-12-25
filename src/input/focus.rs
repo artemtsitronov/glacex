@@ -82,7 +82,7 @@ pub(crate) struct Focus {
     key_rules: Vec<(Id, KeyRule)>,
     reveal_deltas: Vec<(Id, Point)>,
     taken_presses: Vec<(Id, usize, KeyPress)>,
-    untaken_keys: Vec<Key>,
+    untaken_keys: Vec<(Option<Id>, Key)>,
 }
 
 impl Focus {
@@ -133,8 +133,12 @@ impl Focus {
             .map_or(Point::default(), |(_, delta)| *delta)
     }
 
-    pub(crate) fn untaken_keys(&self) -> &[Key] {
-        &self.untaken_keys
+    pub(crate) fn untaken_keys(&self) -> impl Iterator<Item = Key> {
+        self.untaken_keys.iter().map(|(_, key)| *key)
+    }
+
+    pub(crate) fn left_key(&self, id: Id, key: Key) -> bool {
+        self.untaken_keys.contains(&(Some(id), key))
     }
 
     fn take_press(&mut self, press: KeyPress) -> bool {
@@ -226,7 +230,9 @@ impl Focus {
             if self.take_press(event.to_press()) {
                 return;
             }
-            self.untaken_keys.extend(event.logical_key);
+            let focused = self.focused;
+            let key = event.logical_key.map(|key| (focused, key));
+            self.untaken_keys.extend(key);
         }
         match (event.logical_key, event.state) {
             (Some(Key::Tab), KeyState::Pressed) if event.modifiers.only_shift_or_none() => {
