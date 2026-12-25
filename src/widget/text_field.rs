@@ -7,16 +7,20 @@ use crate::advanced::KeyPress;
 use crate::clipboard::Clipboard;
 use crate::draw_queue::TextElement;
 use crate::geometry::{Point, Rect, snap_to_device_pixel};
-use crate::input::{EditCommand, Key, KeyCommand, Platform, arrow_command, key_command};
+use crate::input::{
+    EditCommand, FieldEvent, Key, KeyCommand, Platform, arrow_command, key_command,
+};
 use crate::render::TextLayout;
 use crate::scrolling::offset_showing;
 use crate::style::Color;
 use crate::text::TextStyle;
 use crate::text_edit::{
-    CaretSide, HorizontalDirection, LineMovement, TextEdit, TextLines, cleaned,
+    CaretSide, HorizontalDirection, LineMovement, SelectionUnit, TextEdit, TextLines, cleaned,
 };
 
 const CARET_WIDTH: f32 = 2.0;
+const DRAG_SCROLL_RATE: f32 = 15.0;
+const LONGEST_DRAG_STEP: f32 = 0.05;
 const BLINK_INTERVAL: Duration = Duration::from_millis(500);
 
 pub(crate) struct EditContext<'a> {
@@ -41,6 +45,20 @@ pub(crate) struct FieldView {
     pub(crate) selection: Vec<Rect>,
     pub(crate) caret: Option<Rect>,
     pub(crate) wake_after: Option<Duration>,
+    pub(crate) scrolls: bool,
+}
+
+struct Painted {
+    area: Rect,
+    origin: Point,
+    max_scroll: f32,
+}
+
+struct Drag {
+    origin: Range<usize>,
+    unit: SelectionUnit,
+    pointer: Point,
+    time: Instant,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -54,6 +72,9 @@ pub(crate) struct TextField {
     edit: TextEdit,
     layout: TextLayout,
     scroll: f32,
+    painted: Option<Painted>,
+    drag: Option<Drag>,
+    drag_scrolls: bool,
     shown_caret: Option<ShownCaret>,
     caret_solid_since: Option<Instant>,
     changed: bool,
@@ -67,6 +88,9 @@ impl Default for TextField {
             edit: TextEdit::default(),
             layout: TextLayout::new(&TextStyle::new()),
             scroll: 0.0,
+            painted: None,
+            drag: None,
+            drag_scrolls: false,
             shown_caret: None,
             caret_solid_since: None,
             changed: false,
@@ -128,7 +152,10 @@ impl TextField {
         let caret = self
             .layout
             .horizontal_offset(0, self.edit.caret(), self.edit.side());
-        self.scroll = if look.focused {
+        let drag_scrolls = std::mem::take(&mut self.drag_scrolls);
+        self.scroll = if drag_scrolls {
+            self.scroll.min(max_scroll)
+        } else if look.focused {
             let end = caret + CARET_WIDTH;
             offset_showing(caret, end, self.scroll, area.size.width, max_scroll)
         } else if right_to_left {
@@ -148,6 +175,11 @@ impl TextField {
             x: snapped(area.x() + start - self.scroll),
             y: snapped(area.y() + (area.size.height - line_height) / 2.0),
         };
+        self.painted = Some(Painted {
+            area,
+            origin,
+            max_scroll,
+        });
         let selection = self.edit.selection();
         let caret_active = look.focused && look.window_active && selection.is_empty();
         let (shows_caret, wake_after) = self.blink(caret_active, look.now);
@@ -175,6 +207,7 @@ impl TextField {
                 .collect(),
             caret: shows_caret.then_some(caret),
             wake_after,
+            scrolls: drag_scrolls,
         }
     }
 
@@ -199,9 +232,83 @@ impl TextField {
         (is_visible, Some(Duration::from_millis(left as u64)))
     }
 
-    pub(crate) fn enter_with_tab(&mut self) {
-        if self.edit.is_single_line() {
-            self.edit.select_all();
+    pub(crate) fn handle_event(
+        &mut self,
+        event: FieldEvent,
+        font_system: &mut FontSystem,
+        now: Instant,
+    ) {
+        match event {
+            FieldEvent::TabbedInto => {
+                if self.edit.is_single_line() {
+                    self.edit.select_all();
+                }
+            }
+            FieldEvent::Pressed {
+                position,
+                click_count,
+                extend,
+            } => {
+                self.layout.refresh(font_system, self.edit.text());
+                let Some(target) = self.position_under(position) else {
+                    return;
+                };
+                let unit = match click_count {
+                    0 | 1 => SelectionUnit::Character,
+                    2 => SelectionUnit::Word,
+                    _ => SelectionUnit::Paragraph,
+                };
+                let origin = if extend {
+                    self.edit.anchor()..self.edit.anchor()
+                } else {
+                    self.edit.unit_at(target, unit)
+                };
+                self.edit.select_units(origin.clone(), target, unit);
+                self.drag = Some(Drag {
+                    origin,
+                    unit,
+                    pointer: position,
+                    time: now,
+                });
+            }
+            FieldEvent::Dragged(position) => self.drag_to(position, font_system, now),
+        }
+    }
+
+    fn position_under(&self, pointer: Point) -> Option<(usize, CaretSide)> {
+        let painted = self.painted.as_ref()?;
+        let (left, right) = (painted.area.x(), painted.area.right().max(painted.area.x()));
+        Some(self.layout.hit(Point {
+            x: pointer.x.clamp(left, right) - painted.origin.x,
+            y: pointer.y - painted.origin.y,
+        }))
+    }
+
+    fn drag_to(&mut self, pointer: Point, font_system: &mut FontSystem, now: Instant) {
+        let (Some(drag), Some(painted)) = (&mut self.drag, &mut self.painted) else {
+            return;
+        };
+        let (left, right) = (painted.area.x(), painted.area.right().max(painted.area.x()));
+        let overshoot = pointer.x - pointer.x.clamp(left, right);
+        if drag.pointer == pointer && overshoot == 0.0 {
+            return;
+        }
+        let elapsed = now.saturating_duration_since(drag.time).as_secs_f32();
+        let step = overshoot * DRAG_SCROLL_RATE * elapsed.min(LONGEST_DRAG_STEP);
+        let scroll = (self.scroll + step).clamp(0.0, painted.max_scroll);
+        painted.origin.x -= scroll - self.scroll;
+        self.scroll = scroll;
+        self.drag_scrolls = if overshoot > 0.0 {
+            scroll < painted.max_scroll
+        } else {
+            overshoot < 0.0 && scroll > 0.0
+        };
+        drag.pointer = pointer;
+        drag.time = now;
+        let (origin, unit) = (drag.origin.clone(), drag.unit);
+        self.layout.refresh(font_system, self.edit.text());
+        if let Some(target) = self.position_under(pointer) {
+            self.edit.select_units(origin, target, unit);
         }
     }
 
@@ -585,5 +692,108 @@ mod tests {
         assert_eq!(blink(&mut field, 3000, false, true), (false, None));
         field.select(0..2);
         assert_eq!(blink(&mut field, 3100, true, true), (false, None));
+    }
+
+    fn mouse(
+        field: &mut TextField,
+        fonts: &mut FakeText,
+        start: Instant,
+        events: &[(u64, FieldEvent)],
+    ) {
+        for (milliseconds, event) in events {
+            let now = start + Duration::from_millis(*milliseconds);
+            field.handle_event(*event, fonts.font_system(), now);
+        }
+    }
+
+    fn click(x: f32, click_count: u32, extend: bool) -> FieldEvent {
+        FieldEvent::Pressed {
+            position: Point { x, y: 16.0 },
+            click_count,
+            extend,
+        }
+    }
+
+    fn drag(x: f32) -> FieldEvent {
+        FieldEvent::Dragged(Point { x, y: 16.0 })
+    }
+
+    #[test]
+    fn clicks_and_drags_select_by_characters_words_and_lines_in_both_directions() {
+        let mut fonts = FakeText::new();
+        let start = Instant::now();
+        let mut field = TextField::new("one two six", true);
+        field.view(fonts.font_system(), &look(true));
+        let offsets: Vec<f32> = (0..=11)
+            .map(|index| 10.0 + field.layout.horizontal_offset(0, index, CaretSide::Next))
+            .collect();
+        let middle = |index: usize| (offsets[index] + offsets[index + 1]) / 2.0;
+        for (events, anchor, caret) in [
+            (vec![click(offsets[5], 1, false)], 5, 5),
+            (vec![click(offsets[5], 1, false), drag(offsets[2])], 5, 2),
+            (
+                vec![click(offsets[5], 1, false), click(offsets[9], 1, true)],
+                5,
+                9,
+            ),
+            (vec![click(middle(6) + 1.0, 2, false)], 4, 7),
+            (vec![click(middle(5), 2, false), drag(middle(9))], 4, 11),
+            (vec![click(middle(5), 2, false), drag(middle(1))], 7, 0),
+            (vec![click(middle(5), 3, false), drag(middle(1))], 0, 11),
+            (vec![click(500.0, 1, false)], 11, 11),
+        ] {
+            field.select(0..11);
+            let events: Vec<_> = events.into_iter().map(|event| (0, event)).collect();
+            mouse(&mut field, &mut fonts, start, &events);
+            assert_eq!((field.edit.anchor(), field.edit.caret()), (anchor, caret));
+        }
+        assert!(!field.changed());
+
+        field.set_text("");
+        field.view(fonts.font_system(), &look(true));
+        mouse(
+            &mut field,
+            &mut fonts,
+            start,
+            &[(0, click(60.0, 2, false)), (0, drag(90.0))],
+        );
+        assert_eq!(field.selection(), 0..0);
+    }
+
+    #[test]
+    fn dragging_past_an_edge_scrolls_faster_further_out_and_stops_at_the_end() {
+        let mut fonts = FakeText::new();
+        let start = Instant::now();
+        let text = "a text that is a lot longer than the field that shows it";
+        let mut scrolled = |distance: f32| {
+            let mut field = TextField::new(text, true);
+            field.select(0..0);
+            field.view(fonts.font_system(), &look(true));
+            mouse(&mut field, &mut fonts, start, &[(0, click(12.0, 1, false))]);
+            for frame in 1..=5 {
+                mouse(
+                    &mut field,
+                    &mut fonts,
+                    start,
+                    &[(frame * 16, drag(110.0 + distance))],
+                );
+                assert!(field.view(fonts.font_system(), &look(true)).scrolls);
+            }
+            let scroll = field.scroll;
+            for frame in 6..1000 {
+                mouse(
+                    &mut field,
+                    &mut fonts,
+                    start,
+                    &[(frame * 16, drag(110.0 + distance))],
+                );
+                field.view(fonts.font_system(), &look(true));
+            }
+            assert_eq!(field.selection(), 0..text.len());
+            assert!(!field.view(fonts.font_system(), &look(true)).scrolls);
+            scroll
+        };
+        let (near, far) = (scrolled(10.0), scrolled(40.0));
+        assert!(near > 0.0 && (far / near - 4.0).abs() < 0.01);
     }
 }

@@ -56,6 +56,17 @@ impl Movement {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum FieldEvent {
+    TabbedInto,
+    Pressed {
+        position: Point,
+        click_count: u32,
+        extend: bool,
+    },
+    Dragged(Point),
+}
+
 pub(crate) type KeyRule = Box<dyn Fn(&KeyPress) -> bool>;
 
 #[derive(Default)]
@@ -83,7 +94,8 @@ pub(crate) struct Focus {
     reveal_deltas: Vec<(Id, Point)>,
     taken_presses: Vec<(Id, usize, KeyPress)>,
     untaken_keys: Vec<(Option<Id>, Key)>,
-    tabbed_into: Vec<(Id, usize)>,
+    field_events: Vec<(Id, usize, FieldEvent)>,
+    dragging: Option<Id>,
 }
 
 impl Focus {
@@ -117,7 +129,7 @@ impl Focus {
         self.scrolls.clear();
         self.taken_presses.clear();
         self.untaken_keys.clear();
-        self.tabbed_into.clear();
+        self.field_events.clear();
     }
 
     pub(crate) fn taken_presses(&self, id: Id, rule: usize) -> Vec<KeyPress> {
@@ -135,8 +147,27 @@ impl Focus {
             .map_or(Point::default(), |(_, delta)| *delta)
     }
 
-    pub(crate) fn tabbed_into(&self, id: Id, after_presses: usize) -> bool {
-        self.tabbed_into.contains(&(id, after_presses))
+    pub(crate) fn field_events(
+        &self,
+        id: Id,
+        after_presses: usize,
+    ) -> impl Iterator<Item = FieldEvent> + '_ {
+        self.field_events
+            .iter()
+            .filter(move |(field, after, _)| (*field, *after) == (id, after_presses))
+            .map(|(_, _, event)| *event)
+    }
+
+    fn add_field_event(&mut self, id: Id, event: FieldEvent) {
+        let presses = self.taken_presses(id, 0).len();
+        self.field_events.push((id, presses, event));
+    }
+
+    fn drag_to(&mut self, position: Point) {
+        self.dragging = self.dragging.filter(|id| self.focused == Some(*id));
+        if let Some(id) = self.dragging {
+            self.add_field_event(id, FieldEvent::Dragged(position));
+        }
     }
 
     pub(crate) fn untaken_keys(&self) -> impl Iterator<Item = Key> {
@@ -206,22 +237,43 @@ impl Focus {
             while let Some((_, key)) = keys.next_if(|(mouse_events, _)| *mouse_events <= index) {
                 self.handle_keyboard_event(key, hits);
             }
-            if let MouseEvent::Pressed {
-                button: MouseButton::Left,
-                position,
-                ..
-            } = *event
-            {
-                match hits.focus_target(position) {
-                    Some(id) if self.focused == Some(id) => {}
-                    Some(id) => self.set(id, false),
-                    None => self.clear(),
+            match *event {
+                MouseEvent::Pressed {
+                    button: MouseButton::Left,
+                    position,
+                    click_count,
+                } => {
+                    let target = hits.focus_target(position);
+                    match target {
+                        Some(id) if self.focused == Some(id) => {}
+                        Some(id) => self.set(id, false),
+                        None => self.clear(),
+                    }
+                    self.dragging = target;
+                    if let Some(id) = target {
+                        let press = FieldEvent::Pressed {
+                            position,
+                            click_count,
+                            extend: keyboard.modifiers().shift(),
+                        };
+                        self.add_field_event(id, press);
+                    }
                 }
+                MouseEvent::Released {
+                    button: MouseButton::Left,
+                    position,
+                } => {
+                    self.drag_to(position);
+                    self.dragging = None;
+                }
+                MouseEvent::Cancelled => self.dragging = None,
+                _ => {}
             }
         }
         for (_, key) in keys {
             self.handle_keyboard_event(key, hits);
         }
+        self.drag_to(mouse.position());
     }
 
     fn handle_keyboard_event(&mut self, event: &KeyboardEvent, hits: &HitMap) {
@@ -245,8 +297,7 @@ impl Focus {
                 let before = self.focused;
                 self.advance(event.modifiers.shift());
                 if let Some(id) = self.focused.filter(|_| self.focused != before) {
-                    let presses = self.taken_presses(id, 0).len();
-                    self.tabbed_into.push((id, presses));
+                    self.add_field_event(id, FieldEvent::TabbedInto);
                 }
             }
             (Some(Key::Enter), KeyState::Pressed)

@@ -267,6 +267,9 @@ impl Widget for TextInput {
                 context.draw_shape(shape);
             }
             context.draw_text(view.text);
+            if view.scrolls {
+                context.request_frame();
+            }
             if let Some(delay) = view.wake_after {
                 context.request_frame_in(delay);
             }

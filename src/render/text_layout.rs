@@ -225,7 +225,6 @@ impl TextLayout {
         }
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "text inputs not written yet"))]
     pub(crate) fn hit(&self, point: Point) -> (usize, CaretSide) {
         let last = self.count().saturating_sub(1);
         let line = ((point.y / self.style.line_height).max(0.0) as usize).min(last);

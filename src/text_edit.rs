@@ -59,6 +59,13 @@ pub(crate) trait TextLines {
     fn lines_per_page(&self) -> usize;
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SelectionUnit {
+    Character,
+    Word,
+    Paragraph,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct TextEdit {
     text: String,
@@ -362,6 +369,41 @@ impl TextEdit {
         self.goal_offset = Some(goal);
     }
 
+    pub(crate) fn unit_at(
+        &self,
+        (position, side): (usize, CaretSide),
+        unit: SelectionUnit,
+    ) -> Range<usize> {
+        let position = grapheme_boundary(&self.text, position);
+        let character = match side {
+            CaretSide::Next => position,
+            CaretSide::Previous => previous_grapheme(&self.text, position),
+        };
+        match unit {
+            SelectionUnit::Character => position..position,
+            SelectionUnit::Word if self.masked => 0..self.text.len(),
+            SelectionUnit::Word => segment_at(&self.text, character),
+            SelectionUnit::Paragraph => line_break_bounds(&self.text, character),
+        }
+    }
+
+    pub(crate) fn select_units(
+        &mut self,
+        origin: Range<usize>,
+        target: (usize, CaretSide),
+        unit: SelectionUnit,
+    ) {
+        let reached = self.unit_at(target, unit);
+        if reached.start < origin.start {
+            self.select(origin.end, reached.start);
+        } else {
+            self.select(origin.start, reached.end.max(origin.end));
+        }
+        if unit == SelectionUnit::Character {
+            self.side = target.1;
+        }
+    }
+
     fn place(&mut self, position: usize, extend: bool) {
         self.select(if extend { self.anchor } else { position }, position);
     }
@@ -453,6 +495,21 @@ fn words_from(text: &str, position: usize) -> impl Iterator<Item = Range<usize>>
         .split_word_bound_indices()
         .filter(|(_, segment)| is_word(segment))
         .map(move |(offset, segment)| start + offset..start + offset + segment.len())
+}
+
+fn line_break_bounds(text: &str, position: usize) -> Range<usize> {
+    let start = text[..position].rfind('\n').map_or(0, |index| index + 1);
+    let end = text[position..].find('\n');
+    start..end.map_or(text.len(), |index| position + index)
+}
+
+fn segment_at(text: &str, position: usize) -> Range<usize> {
+    let line = line_break_bounds(text, position);
+    text[line.clone()]
+        .split_word_bound_indices()
+        .map(|(offset, segment)| line.start + offset..line.start + offset + segment.len())
+        .find(|segment| segment.end > position)
+        .unwrap_or(line.end..line.end)
 }
 
 fn next_word_start(text: &str, position: usize) -> usize {

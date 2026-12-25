@@ -278,8 +278,9 @@ impl Engine {
         for (id, find) in &self.text_fields {
             let presses = self.focus.taken_presses(*id, 0);
             let cancelled = self.focus.left_key(*id, Key::Escape);
-            let tabbed = (0..=presses.len()).any(|index| self.focus.tabbed_into(*id, index));
-            if presses.is_empty() && !cancelled && !tabbed {
+            let has_events =
+                (0..=presses.len()).any(|index| self.focus.field_events(*id, index).count() > 0);
+            if presses.is_empty() && !cancelled && !has_events {
                 continue;
             }
             let Some(field) = find(store, *id) else {
@@ -291,8 +292,8 @@ impl Engine {
                 field.cancel();
             }
             for index in 0..=presses.len() {
-                if self.focus.tabbed_into(*id, index) {
-                    field.enter_with_tab();
+                for event in self.focus.field_events(*id, index) {
+                    field.handle_event(event, text.font_system(), now);
                 }
                 let Some(press) = presses.get(index) else {
                     break;
@@ -2452,6 +2453,34 @@ mod tests {
         assert_eq!((state.text(), state.selection()), ("oldx", 0..4));
         let state = ui.expect::<TextInputState>("b");
         assert_eq!((state.text(), state.selection()), ("y", 1..1));
+    }
+
+    #[test]
+    fn a_click_between_two_letters_of_one_frame_moves_the_caret_between_them() {
+        let mut ui = Ui::default();
+        let mut engine = Engine::default();
+        let input = TextInput::new().id("name").default_text("old");
+        frame_with(&mut engine, &ui.store, &input);
+        engine.request_focus(vec![FocusRequest::Focus(Id::new("name"))]);
+        frame_with(&mut engine, &ui.store, &input);
+        type_letter(&mut engine, "x");
+        engine.mouse.move_to(point(5.0, 10.0));
+        engine.mouse.set_left(true, Instant::now());
+        engine.mouse.set_left(false, Instant::now());
+        engine
+            .keyboard
+            .set_mouse_events(engine.mouse.events().len());
+        type_letter(&mut engine, "y");
+        engine.mouse.move_to(point(150.0, 10.0));
+        engine.begin_frame(ui.store.get_mut());
+        engine.edit_text(
+            ui.store.get_mut(),
+            ui.clipboard.as_mut(),
+            &mut FakeText::new(),
+            Instant::now(),
+        );
+        let state = ui.expect::<TextInputState>("name");
+        assert_eq!((state.text(), state.selection()), ("yoldx", 1..1));
     }
 
     type Taken = Rc<RefCell<Vec<(&'static str, KeyPress)>>>;
