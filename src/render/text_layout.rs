@@ -4,8 +4,9 @@ use glyphon::cosmic_text::LineEnding;
 use glyphon::{AttrsList, Buffer, BufferLine, FontSystem, LayoutGlyph, LayoutLine, Shaping};
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::geometry::Size;
+use crate::geometry::{Point, Size};
 use crate::text::TextStyle;
+use crate::text_edit::{CaretSide, TextLines};
 
 #[derive(Clone, Debug, PartialEq)]
 struct Cell {
@@ -31,6 +32,21 @@ impl Cell {
             self.right
         }
     }
+
+    fn distance(&self, horizontal_offset: f32) -> f32 {
+        (self.left - horizontal_offset)
+            .max(horizontal_offset - self.right)
+            .max(0.0)
+    }
+
+    fn nearest_position(&self, horizontal_offset: f32) -> usize {
+        let in_left_half = horizontal_offset < (self.left + self.right) / 2.0;
+        if in_left_half == self.right_to_left {
+            self.range.end
+        } else {
+            self.range.start
+        }
+    }
 }
 
 struct Line {
@@ -49,6 +65,7 @@ pub(crate) struct TextLayout {
     buffer: Buffer,
     style: TextStyle,
     paragraphs: Vec<Paragraph>,
+    page_height: f32,
 }
 
 impl TextLayout {
@@ -57,7 +74,12 @@ impl TextLayout {
             buffer: Buffer::new_empty(style.to_metrics()),
             style: *style,
             paragraphs: Vec::new(),
+            page_height: 0.0,
         }
+    }
+
+    pub(crate) fn set_page_height(&mut self, page_height: f32) {
+        self.page_height = page_height;
     }
 
     pub(crate) fn update(
@@ -99,6 +121,19 @@ impl TextLayout {
         }
     }
 
+    pub(crate) fn hit(&self, point: Point) -> (usize, CaretSide) {
+        let last = self.count().saturating_sub(1);
+        let line = ((point.y / self.style.line_height).max(0.0) as usize).min(last);
+        let position = self.position_at(line, point.x);
+        let range = self.range(line);
+        let side = if position == range.end && !range.is_empty() {
+            CaretSide::LineEnd
+        } else {
+            CaretSide::LineStart
+        };
+        (position, side)
+    }
+
     fn line(&self, line: usize) -> Option<(&Paragraph, &Line)> {
         let after = self
             .paragraphs
@@ -107,20 +142,22 @@ impl TextLayout {
         let line = paragraph.lines.get(line - paragraph.first_line)?;
         Some((paragraph, line))
     }
+}
 
-    pub(crate) fn count(&self) -> usize {
+impl TextLines for TextLayout {
+    fn count(&self) -> usize {
         self.paragraphs
             .last()
             .map_or(0, |last| last.first_line + last.lines.len())
     }
 
-    pub(crate) fn range(&self, line: usize) -> Range<usize> {
+    fn range(&self, line: usize) -> Range<usize> {
         self.line(line).map_or(0..0, |(paragraph, line)| {
             paragraph.start + line.range.start..paragraph.start + line.range.end
         })
     }
 
-    pub(crate) fn horizontal_offset(&self, line: usize, position: usize) -> f32 {
+    fn horizontal_offset(&self, line: usize, position: usize) -> f32 {
         let Some((paragraph, line)) = self.line(line) else {
             return 0.0;
         };
@@ -129,6 +166,28 @@ impl TextLayout {
             Some(cell) => cell.leading_edge(),
             None => line.cells.last().map_or(0.0, Cell::trailing_edge),
         }
+    }
+
+    fn position_at(&self, line: usize, horizontal_offset: f32) -> usize {
+        let Some((paragraph, line)) = self.line(line) else {
+            return 0;
+        };
+        let nearest = line
+            .cells
+            .iter()
+            .filter(|cell| cell.right > cell.left)
+            .min_by(|first, second| {
+                let distance = |cell: &Cell| cell.distance(horizontal_offset);
+                distance(first).total_cmp(&distance(second))
+            });
+        paragraph.start
+            + nearest.map_or(line.range.start, |cell| {
+                cell.nearest_position(horizontal_offset)
+            })
+    }
+
+    fn lines_per_page(&self) -> usize {
+        (self.page_height / self.style.line_height) as usize
     }
 }
 
@@ -227,6 +286,7 @@ fn laid_out_line(text: &str, range: Range<usize>, line: &LayoutLine) -> Line {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text_edit::{LineMovement, TextEdit};
 
     const MIXED: &str = "ab \u{5d0}\u{5d1}\u{5d2} cd";
 
@@ -261,11 +321,58 @@ mod tests {
     }
 
     #[test]
+    fn every_caret_position_can_be_hit_where_it_is_drawn() {
+        let text = format!("office e\u{301}t\u{e9} {MIXED}\n\n{MIXED} and more words");
+        let layout = layout(&text, Some(90.0));
+        for line in 0..layout.count() {
+            let range = layout.range(line);
+            for (index, _) in text[range.clone()].trim_end().grapheme_indices(true) {
+                let position = range.start + index;
+                let offset = layout.horizontal_offset(line, position);
+                let hits = [-0.1, 0.1].map(|nudge| layout.position_at(line, offset + nudge));
+                assert!(hits.contains(&position), "{position} was hit as {hits:?}");
+            }
+        }
+    }
+
+    #[test]
     fn right_to_left_letters_run_leftwards_inside_a_left_to_right_line() {
         let layout = layout(MIXED, None);
         let offsets = [0, 1, 3, 5, 7, 10].map(|position| layout.horizontal_offset(0, position));
         let [a, b, first, second, third, c] = offsets;
 
         assert!(a < b && b < third && third < second && second < first && first < c);
+    }
+
+    #[test]
+    fn a_click_past_a_wrapped_line_stays_on_that_line() {
+        let layout = layout("anextremelylongwordwithoutspaces", Some(80.0));
+        let end = layout.range(0).end;
+
+        let after_first = layout.hit(Point { x: 500.0, y: 5.0 });
+        let before_second = layout.hit(Point { x: -5.0, y: 25.0 });
+        assert_eq!(after_first, (end, CaretSide::LineEnd));
+        assert_eq!(before_second, (end, CaretSide::LineStart));
+
+        let below = layout.hit(Point { x: 500.0, y: 900.0 });
+        assert_eq!(below.0, "anextremelylongwordwithoutspaces".len());
+    }
+
+    #[test]
+    fn line_movement_follows_the_real_wrapping() {
+        let text = "several words that wrap here";
+        let mut layout = layout(text, Some(80.0));
+        layout.set_page_height(45.0);
+        let mut edit = TextEdit::new(text);
+        edit.select(0, 0);
+
+        edit.move_by_lines(LineMovement::Down, false, &layout);
+        assert_eq!(edit.caret(), layout.range(1).start);
+        edit.move_by_lines(LineMovement::End, false, &layout);
+        assert_eq!(edit.line(&layout), 1);
+        edit.move_by_lines(LineMovement::Up, false, &layout);
+        assert_eq!(edit.line(&layout), 0);
+        edit.move_by_lines(LineMovement::PageDown, false, &layout);
+        assert_eq!(edit.line(&layout), 2);
     }
 }
