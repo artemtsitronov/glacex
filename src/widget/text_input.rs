@@ -275,6 +275,8 @@ impl Widget for TextInput {
             max_length: self.max_length,
             focused,
             window_active: !context.window_inactive,
+            wheel: context.field_wheel(),
+            delta_time,
             now: Instant::now(),
             scale_factor: context.scale_factor(),
         };
@@ -293,6 +295,9 @@ impl Widget for TextInput {
                 let mut shape = ShapeElement::new(path, Fill::Solid(color));
                 shape.clip = Some(look.area);
                 context.draw_shape(shape);
+            }
+            if let Some(room) = view.room {
+                context.add_scroll_region(rect, room, false);
             }
             context.draw_text(view.text);
             if view.scrolls {

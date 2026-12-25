@@ -4,11 +4,12 @@ use std::time::{Duration, Instant};
 use glyphon::FontSystem;
 
 use crate::advanced::KeyPress;
+use crate::animation::{Motion, animate_towards};
 use crate::clipboard::Clipboard;
 use crate::draw_queue::TextElement;
 use crate::geometry::{Point, Rect, snap_to_device_pixel};
 use crate::input::{
-    EditCommand, FieldEvent, Key, KeyCommand, Platform, arrow_command, key_command,
+    EditCommand, FieldEvent, Key, KeyCommand, Platform, ScrollRoom, arrow_command, key_command,
 };
 use crate::render::{TextLayout, masked};
 use crate::scrolling::offset_showing;
@@ -29,6 +30,13 @@ pub(crate) struct EditContext<'a> {
     pub(crate) clipboard: &'a mut dyn Clipboard,
 }
 
+#[derive(Clone, Copy, Default)]
+pub(crate) struct FieldWheel {
+    pub(crate) sideways: bool,
+    pub(crate) delta: f32,
+    pub(crate) precise: f32,
+}
+
 pub(crate) struct FieldLook {
     pub(crate) area: Rect,
     pub(crate) text_style: TextStyle,
@@ -39,6 +47,8 @@ pub(crate) struct FieldLook {
     pub(crate) max_length: Option<usize>,
     pub(crate) focused: bool,
     pub(crate) window_active: bool,
+    pub(crate) wheel: FieldWheel,
+    pub(crate) delta_time: f32,
     pub(crate) now: Instant,
     pub(crate) scale_factor: f32,
 }
@@ -49,12 +59,22 @@ pub(crate) struct FieldView {
     pub(crate) caret: Option<Rect>,
     pub(crate) wake_after: Option<Duration>,
     pub(crate) scrolls: bool,
+    pub(crate) room: Option<ScrollRoom>,
 }
 
 struct Painted {
     area: Rect,
     origin: Point,
     max_scroll: f32,
+}
+
+#[derive(PartialEq)]
+struct Revealed {
+    ends: (usize, usize),
+    side: CaretSide,
+    revision: u64,
+    focused: bool,
+    widths: (f32, f32),
 }
 
 struct Drag {
@@ -75,6 +95,8 @@ pub(crate) struct TextField {
     edit: TextEdit,
     layout: TextLayout,
     scroll: f32,
+    scroll_target: f32,
+    revealed: Option<Revealed>,
     painted: Option<Painted>,
     drag: Option<Drag>,
     drag_scrolls: bool,
@@ -91,6 +113,8 @@ impl Default for TextField {
             edit: TextEdit::default(),
             layout: TextLayout::new(&TextStyle::new()),
             scroll: 0.0,
+            scroll_target: 0.0,
+            revealed: None,
             painted: None,
             drag: None,
             drag_scrolls: false,
@@ -165,16 +189,41 @@ impl TextField {
             .layout
             .horizontal_offset(0, self.edit.caret(), self.edit.side());
         let drag_scrolls = std::mem::take(&mut self.drag_scrolls);
-        self.scroll = if drag_scrolls {
-            self.scroll.min(max_scroll)
-        } else if look.focused {
-            let end = caret + CARET_WIDTH;
-            offset_showing(caret, end, self.scroll, area.size.width, max_scroll)
-        } else if right_to_left {
-            max_scroll
-        } else {
-            0.0
+        let revealed = Revealed {
+            ends: (self.edit.anchor(), self.edit.caret()),
+            side: self.edit.side(),
+            revision: self.edit.revision(),
+            focused: look.focused,
+            widths: (area.size.width, text_width),
         };
+        if drag_scrolls {
+            self.jump_to(self.scroll.min(max_scroll));
+        } else if !look.focused {
+            self.jump_to(if right_to_left { max_scroll } else { 0.0 });
+            self.revealed = None;
+        } else if self.revealed.as_ref() != Some(&revealed) {
+            let end = caret + CARET_WIDTH;
+            let width = area.size.width;
+            self.jump_to(offset_showing(caret, end, self.scroll, width, max_scroll));
+            self.revealed = Some(revealed);
+        } else {
+            self.turn_wheel(look, max_scroll, right_to_left);
+        }
+        let glides = self.scroll != self.scroll_target;
+        let room = (look.focused && !is_empty).then(|| {
+            let (left, right) = (self.scroll_target > 0.0, self.scroll_target < max_scroll);
+            let (up, down) = if right_to_left {
+                (right, left)
+            } else {
+                (left, right)
+            };
+            ScrollRoom {
+                left,
+                right,
+                up,
+                down,
+            }
+        });
 
         let start = if right_to_left {
             (area.size.width - text_width).max(0.0)
@@ -223,8 +272,35 @@ impl TextField {
                 .collect(),
             caret: shows_caret.then_some(caret),
             wake_after,
-            scrolls: drag_scrolls,
+            scrolls: drag_scrolls || glides,
+            room,
         }
+    }
+
+    fn jump_to(&mut self, scroll: f32) {
+        self.scroll = scroll;
+        self.scroll_target = scroll;
+    }
+
+    fn turn_wheel(&mut self, look: &FieldLook, max_scroll: f32, right_to_left: bool) {
+        let FieldWheel {
+            sideways,
+            delta,
+            precise,
+        } = look.wheel;
+        let direction = if right_to_left && !sideways {
+            1.0
+        } else {
+            -1.0
+        };
+        let target = self.scroll_target + delta * direction;
+        self.scroll_target = target.clamp(0.0, max_scroll);
+        let shown = (self.scroll + precise * direction).clamp(0.0, max_scroll);
+        self.scroll = if (shown - self.scroll_target).abs() * look.scale_factor < 0.5 {
+            self.scroll_target
+        } else {
+            animate_towards(shown, self.scroll_target, look.delta_time, Motion::SNAPPY)
+        };
     }
 
     fn blink(&mut self, active: bool, now: Instant) -> (bool, Option<Duration>) {
@@ -314,6 +390,7 @@ impl TextField {
         let scroll = (self.scroll + step).clamp(0.0, painted.max_scroll);
         painted.origin.x -= scroll - self.scroll;
         self.scroll = scroll;
+        self.scroll_target = scroll;
         self.drag_scrolls = if overshoot > 0.0 {
             scroll < painted.max_scroll
         } else {
@@ -631,6 +708,8 @@ mod tests {
             max_length: None,
             focused,
             window_active: true,
+            wheel: FieldWheel::default(),
+            delta_time: 0.016,
             now: Instant::now(),
             scale_factor: 1.0,
         }
@@ -996,5 +1075,100 @@ mod tests {
             let view = field.view(fonts.font_system(), &look);
             assert!(view.caret.is_some() && view.wake_after.is_none());
         }
+    }
+
+    fn turn(sideways: bool, delta: f32) -> FieldLook {
+        FieldLook {
+            wheel: FieldWheel {
+                sideways,
+                delta,
+                precise: delta,
+            },
+            ..look(true)
+        }
+    }
+
+    #[test]
+    fn a_wheel_scroll_lasts_until_the_text_the_caret_or_the_width_changes() {
+        let mut fonts = FakeText::new();
+        let mut clipboard: Box<dyn Clipboard> = Box::default();
+        let changes: [fn(&mut TextField, &mut dyn Clipboard) -> FieldLook; 4] = [
+            |field, clipboard| {
+                press_all(field, clipboard, &[typed('x')]);
+                look(true)
+            },
+            |field, clipboard| {
+                let right = pressed(Key::ArrowRight, ModifiersState::empty());
+                press_all(field, clipboard, &[right]);
+                look(true)
+            },
+            |field, _| {
+                field.set_text("another text that is much longer than the field");
+                look(true)
+            },
+            |_, _| FieldLook {
+                area: Rect::new(10.0, 0.0, 90.0, 32.0),
+                ..look(true)
+            },
+        ];
+        for change in changes {
+            let mut field = TextField::new("a text that is much longer than the field", true);
+            field.select(2..4);
+            field.view(fonts.font_system(), &look(true));
+            field.view(fonts.font_system(), &turn(false, -60.0));
+            assert_eq!(field.scroll, 60.0);
+            for milliseconds in [16, 600, 1100] {
+                let later = FieldLook {
+                    now: Instant::now() + Duration::from_millis(milliseconds),
+                    ..look(true)
+                };
+                field.view(fonts.font_system(), &later);
+                assert_eq!((field.scroll, field.selection()), (60.0, 2..4));
+            }
+
+            let changed = change(&mut field, clipboard.as_mut());
+            field.view(fonts.font_system(), &changed);
+            let caret = field
+                .layout
+                .horizontal_offset(0, field.edit.caret(), field.edit.side());
+            let shown = field.scroll..=field.scroll + changed.area.size.width;
+            assert!(shown.contains(&caret) && field.scroll != 60.0);
+        }
+    }
+
+    #[test]
+    fn the_wheel_turns_towards_the_end_of_the_text_and_sideways_stays_physical() {
+        let mut fonts = FakeText::new();
+        let hebrew = "\u{5d0}\u{5d1} ".repeat(20);
+        for (text, down) in [
+            ("a text much longer than its field", 20.0),
+            (&hebrew, -20.0),
+        ] {
+            for (sideways, moved) in [(false, down), (true, 20.0)] {
+                let mut field = TextField::new(text, true);
+                field.view(fonts.font_system(), &look(true));
+                let max_scroll = field.painted.as_ref().unwrap().max_scroll;
+                field.jump_to(max_scroll / 2.0);
+                field.view(fonts.font_system(), &turn(sideways, -20.0));
+                assert!((field.scroll - max_scroll / 2.0 - moved).abs() < 0.01);
+            }
+        }
+    }
+
+    #[test]
+    fn a_wheel_notch_glides_to_its_place() {
+        let mut fonts = FakeText::new();
+        let mut field = TextField::new("a text that is much longer than the field", true);
+        field.select(0..0);
+        field.view(fonts.font_system(), &look(true));
+        let mut notch = turn(false, -40.0);
+        notch.wheel.precise = 0.0;
+        assert!(field.view(fonts.font_system(), &notch).scrolls);
+        assert!(field.scroll > 0.0 && field.scroll < 40.0);
+        for _ in 0..60 {
+            field.view(fonts.font_system(), &look(true));
+        }
+        assert_eq!(field.scroll, 40.0);
+        assert!(!field.view(fonts.font_system(), &look(true)).scrolls);
     }
 }

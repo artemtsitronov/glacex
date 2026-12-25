@@ -112,6 +112,10 @@ impl Pointer {
         }
     }
 
+    pub(crate) fn wheel(&self) -> Point {
+        self.wheel
+    }
+
     pub(crate) fn scroll_delta(&self, id: Id) -> Point {
         self.taken_by(id, self.wheel)
     }

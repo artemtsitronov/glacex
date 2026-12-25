@@ -98,6 +98,7 @@ impl TextEdit {
     pub(crate) fn set_text(&mut self, text: &str) {
         self.text = cleaned(text, self.single_line);
         self.history.clear();
+        self.revision += 1;
         self.select(self.text.len(), self.text.len());
     }
 

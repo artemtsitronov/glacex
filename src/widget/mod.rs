@@ -20,7 +20,7 @@ pub use text_input::{TextInput, TextInputState, TextInputStyle};
 
 pub(crate) use axis::Axis;
 pub(crate) use placement::root_rect;
-pub(crate) use text_field::{EditContext, TextField};
+pub(crate) use text_field::{EditContext, FieldWheel, TextField};
 
 use std::time::Duration;
 
@@ -655,6 +655,16 @@ impl<'a> PaintContext<'a> {
         self.pointer.scroll_delta(self.id)
     }
 
+    pub(crate) fn field_wheel(&self) -> FieldWheel {
+        let whole = self.pointer.wheel();
+        let sideways = whole.x.abs() > whole.y.abs();
+        let along = |wheel: Point| if sideways { wheel.x } else { wheel.y };
+        FieldWheel {
+            sideways,
+            delta: along(self.wheel_delta()),
+            precise: along(self.precise_wheel_delta()),
+        }
+    }
     pub(crate) fn precise_wheel_delta(&self) -> Point {
         self.pointer.precise_scroll_delta(self.id)
     }

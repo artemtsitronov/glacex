@@ -1845,6 +1845,52 @@ mod tests {
     }
 
     #[test]
+    fn a_text_input_passes_the_wheel_on_without_focus_or_at_the_end_of_its_text() {
+        let long = "a text that is much longer than the field it is in";
+        let scrolled = |text: &'static str, focus: bool, wheels: &[Point]| {
+            let store = RefCell::new(Store::default());
+            let mut engine = Engine::default();
+            engine.mouse.move_to(point(25.0, 20.0));
+            let input = TextInput::new().id("name").default_text(text).width(50);
+            let content = Column::new()
+                .gap(0)
+                .child(Checkbox::new().height(10))
+                .child(input.height(20))
+                .child(Checkbox::new().height(100));
+            let view = ScrollView::new(content).id("view").height(50);
+            frame_with(&mut engine, &store, &view);
+            if focus {
+                click(&mut engine, &store, &view);
+                assert_eq!(focused(&engine), Some(Id::new("name")));
+            }
+            store
+                .borrow_mut()
+                .get::<TextInputState>(Id::new("name"))
+                .unwrap()
+                .set_caret(0);
+            frame_with(&mut engine, &store, &view);
+            for delta in wheels {
+                engine.mouse.add_wheel(*delta);
+                frame_with(&mut engine, &store, &view);
+            }
+            scroll_state(&store).offset().y
+        };
+        let (down, up) = (point(0.0, -5.0), point(0.0, 5.0));
+        let to_the_end = point(0.0, -1000.0);
+        assert_eq!(scrolled(long, true, &[down]), 0.0);
+        assert_eq!(scrolled(long, true, &[to_the_end, down]), 5.0);
+        assert_eq!(scrolled(long, true, &[to_the_end, down, up]), 5.0);
+        assert_eq!(scrolled(long, true, &[to_the_end, down, up, up]), 5.0);
+        let back = point(0.0, 1000.0);
+        assert_eq!(scrolled(long, true, &[to_the_end, down, back, up]), 0.0);
+        assert_eq!(scrolled(long, false, &[down]), 5.0);
+        assert_eq!(scrolled("ab", true, &[down]), 5.0);
+        assert_eq!(scrolled(long, true, &[point(-5.0, -2.0)]), 0.0);
+        let crooked = [to_the_end, point(-5.0, 2.0), down];
+        assert_eq!(scrolled(long, true, &crooked), 5.0);
+    }
+
+    #[test]
     fn the_wheel_scrolls_the_list_under_a_still_pointer() {
         for disabled in [false, true] {
             let store = RefCell::new(Store::default());
