@@ -128,6 +128,7 @@ pub struct TextInput {
     placeholder: String,
     password: bool,
     read_only: bool,
+    max_length: Option<usize>,
 }
 
 impl TextInput {
@@ -143,6 +144,7 @@ impl TextInput {
             placeholder: String::new(),
             password: false,
             read_only: false,
+            max_length: None,
         }
     }
 
@@ -163,6 +165,11 @@ impl TextInput {
 
     pub fn read_only(mut self, read_only: bool) -> Self {
         self.read_only = read_only;
+        self
+    }
+
+    pub fn max_length(mut self, max_length: usize) -> Self {
+        self.max_length = Some(max_length);
         self
     }
 
@@ -265,6 +272,7 @@ impl Widget for TextInput {
             placeholder_color: style.placeholder_color.resolve(weights),
             password: self.password,
             read_only: self.read_only,
+            max_length: self.max_length,
             focused,
             window_active: !context.window_inactive,
             now: Instant::now(),

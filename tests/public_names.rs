@@ -267,6 +267,7 @@ fn an_app_can_name_the_text_input_api() {
         .placeholder("Name")
         .password(true)
         .read_only(true)
+        .max_length(20)
         .style(
             TextInputStyle::new()
                 .fill(Fill::Solid(Color::WHITE))

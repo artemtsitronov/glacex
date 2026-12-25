@@ -36,6 +36,7 @@ pub(crate) struct FieldLook {
     pub(crate) placeholder_color: Color,
     pub(crate) password: bool,
     pub(crate) read_only: bool,
+    pub(crate) max_length: Option<usize>,
     pub(crate) focused: bool,
     pub(crate) window_active: bool,
     pub(crate) now: Instant,
@@ -140,6 +141,7 @@ impl TextField {
     pub(crate) fn view(&mut self, font_system: &mut FontSystem, look: &FieldLook) -> FieldView {
         self.edit.set_masked(look.password);
         self.edit.set_read_only(look.read_only);
+        self.edit.set_max_length(look.max_length);
         let is_empty = self.edit.text().is_empty();
         let (text, text_style) = if is_empty {
             let placeholder = cleaned(&look.placeholder, true);
@@ -626,6 +628,7 @@ mod tests {
             placeholder_color: Color::RED,
             password: false,
             read_only: false,
+            max_length: None,
             focused,
             window_active: true,
             now: Instant::now(),

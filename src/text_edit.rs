@@ -7,6 +7,8 @@ use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 use history::{EditKind, Ends, History, Step};
 
+const CHARACTERS_JOINED_BY_AN_INSERTION: usize = 2;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CaretMovement {
     PreviousCharacter,
@@ -76,6 +78,7 @@ pub(crate) struct TextEdit {
     masked: bool,
     single_line: bool,
     read_only: bool,
+    max_length: Option<usize>,
     revision: u64,
     history: History,
 }
@@ -104,6 +107,10 @@ impl TextEdit {
 
     pub(crate) fn set_read_only(&mut self, read_only: bool) {
         self.read_only = read_only;
+    }
+
+    pub(crate) fn set_max_length(&mut self, max_length: Option<usize>) {
+        self.max_length = max_length;
     }
 
     pub(crate) fn is_masked(&self) -> bool {
@@ -225,7 +232,10 @@ impl TextEdit {
             reach(self);
         }
         let selection = self.selection();
-        if selection.is_empty() && inserted.is_empty() {
+        let fitting = self.fitting(inserted);
+        let nothing_fits = fitting.is_empty() && !inserted.is_empty();
+        let inserted = fitting;
+        if nothing_fits || (selection.is_empty() && inserted.is_empty()) {
             self.history.resume_group(group);
             return;
         }
@@ -258,6 +268,24 @@ impl TextEdit {
             kind
         };
         self.history.record(step, kind, group);
+    }
+
+    fn fitting<'a>(&self, inserted: &'a str) -> &'a str {
+        let Some(max_length) = self.max_length else {
+            return inserted;
+        };
+        let selection = self.selection();
+        let (before, after) = (&self.text[..selection.start], &self.text[selection.end..]);
+        let length_with = |part: &str| [before, part, after].concat().graphemes(true).count();
+        let room = max_length.saturating_sub(length_with(""));
+        let most = room + CHARACTERS_JOINED_BY_AN_INSERTION;
+        let ends = inserted
+            .grapheme_indices(true)
+            .map(|(start, character)| start + character.len());
+        let ends: Vec<usize> = ends.take(most).collect();
+        let fits = |end: &usize| length_with(&inserted[..*end]) <= max_length;
+        let end = ends.into_iter().rev().find(fits).unwrap_or(0);
+        &inserted[..end]
     }
 
     fn ends(&self) -> Ends {
@@ -1018,5 +1046,70 @@ mod tests {
         }
         assert_eq!(undone(&mut edit).len(), 200);
         assert_eq!(edit.text(), "xxx");
+    }
+
+    const FAMILY: &str = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+    const ACCENTED: &str = "e\u{301}";
+
+    #[test]
+    fn a_paste_is_cut_to_the_characters_that_fit_and_never_inside_one() {
+        let pasted = format!("{FAMILY}{ACCENTED}b");
+        for (max_length, expected) in [
+            (1, "a".to_owned()),
+            (2, format!("a{FAMILY}")),
+            (3, format!("a{FAMILY}{ACCENTED}")),
+            (4, format!("a{pasted}")),
+            (9, format!("a{pasted}")),
+        ] {
+            let mut edit = TextEdit::new("a");
+            edit.set_max_length(Some(max_length));
+            edit.insert(&pasted);
+            assert_eq!(edit.text(), expected);
+        }
+
+        let mut full = TextEdit::new("abe");
+        full.set_max_length(Some(3));
+        full.type_text("\u{301}");
+        assert_eq!(full.text(), format!("ab{ACCENTED}"));
+        full.type_text("c");
+        assert_eq!(full.text(), format!("ab{ACCENTED}"));
+    }
+
+    #[test]
+    fn a_cut_paste_over_a_selection_is_one_undo_step_and_redo_keeps_it_cut() {
+        let mut edit = TextEdit::new("one two");
+        edit.set_max_length(Some(8));
+        edit.select(7, 4);
+        edit.insert("three four");
+        assert_eq!((edit.text(), edit.caret()), ("one thre", 8));
+        assert!(edit.undo());
+        assert_eq!(
+            (edit.text(), edit.anchor(), edit.caret()),
+            ("one two", 7, 4)
+        );
+        assert!(edit.redo());
+        assert_eq!(edit.text(), "one thre");
+    }
+
+    #[test]
+    fn a_paste_without_room_changes_nothing_and_adds_no_undo_step() {
+        let mut edit = TextEdit::new("");
+        edit.set_max_length(Some(4));
+        edit.set_text("too long");
+        assert_eq!(edit.text(), "too long");
+        edit.select(1, 3);
+        let revision = edit.revision();
+        edit.insert("x");
+        assert_eq!((edit.text(), edit.selection()), ("too long", 1..3));
+        assert_eq!(edit.revision(), revision);
+        assert!(!edit.undo());
+
+        edit.select(8, 1);
+        edit.delete(PreviousCharacter);
+        edit.insert("abcdef");
+        assert_eq!(edit.text(), "tabc");
+        edit.undo();
+        edit.undo();
+        assert_eq!(edit.text(), "too long");
     }
 }
