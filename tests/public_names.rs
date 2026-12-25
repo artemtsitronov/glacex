@@ -8,8 +8,8 @@ use glacex::{
     Column, CursorIcon, Edges, Error, Fill, FontFamily, FontWeight, Gradient, GradientKind,
     GradientStop, Id, ImageHandle, Interaction, IntoEdges, IntoId, IntoPixels, Justify, Key, Label,
     Length, Metrics, Modifiers, Point, Row, ScrollView, ScrollViewState, ScrollViewStyle,
-    ShadowStyle, Stateful, TextInput, TextInputState, TextInputStyle, TextStyle, Theme, Typography,
-    Ui, Widget,
+    ShadowStyle, Stateful, TextArea, TextAreaState, TextAreaStyle, TextInput, TextInputState,
+    TextInputStyle, TextStyle, Theme, Typography, Ui, Widget,
 };
 
 #[derive(Style, Clone, Debug)]
@@ -287,4 +287,35 @@ fn an_app_can_name_the_text_input_api() {
     assert_eq!((state.text(), state.selection()), ("Ada", 0..2));
     assert_eq!(state.caret(), 2);
     assert!(!state.changed() && !state.submitted() && !state.cancelled());
+}
+
+#[test]
+fn an_app_can_name_the_text_area_api() {
+    let _area = TextArea::new()
+        .id("notes")
+        .default_text("Ada\nLovelace")
+        .placeholder("Notes")
+        .read_only(true)
+        .max_length(200)
+        .style(
+            TextAreaStyle::new()
+                .fill(Fill::Solid(Color::WHITE))
+                .border(Border::new(1.0, Color::BLACK))
+                .text_style(TextStyle::new())
+                .placeholder_color(Color::BLACK)
+                .selection_color(Color::BLUE)
+                .caret_color(Color::BLACK)
+                .cursor(CursorIcon::Text),
+        );
+    let _from_theme: fn(Theme) -> TextAreaStyle = TextAreaStyle::from_theme;
+
+    let mut state = TextAreaState::default();
+    state.set_text("Ada\nLovelace");
+    state.set_caret(1);
+    state.set_selection(0..5);
+    state.set_offset(Point { x: 0.0, y: 20.0 });
+    assert_eq!((state.text(), state.selection()), ("Ada\nLovelace", 0..5));
+    assert_eq!((state.caret(), state.offset().y), (5, 20.0));
+    assert_eq!(state.max_offset(), Point::default());
+    assert!(!state.changed() && !state.cancelled());
 }

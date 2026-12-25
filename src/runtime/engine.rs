@@ -2842,6 +2842,226 @@ mod tests {
         assert_eq!(shapes(Some((0, 2))), hidden_caret + 2);
     }
 
+    mod text_area {
+        use super::*;
+        use crate::{TextArea, TextAreaState};
+
+        const LINES: &str = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight";
+
+        fn area() -> TextArea {
+            let area = TextArea::new().id("a").default_text(LINES);
+            area.width(100).height(72)
+        }
+
+        fn frame(engine: &mut Engine, ui: &mut Ui, root: &dyn Widget) {
+            edit(engine, ui);
+            let window = Size {
+                width: 400.0,
+                height: 100.0,
+            };
+            let frame_info = FrameInfo {
+                delta_time: 0.016,
+                scale_factor: 1.0,
+                theme: Theme::default(),
+            };
+            engine.paint_frame(root, &ui.store, window, &mut FakeText::new(), frame_info);
+        }
+
+        fn shown(root: &dyn Widget) -> (Engine, Ui) {
+            let (mut engine, mut ui) = (Engine::default(), Ui::default());
+            frame(&mut engine, &mut ui, root);
+            frame(&mut engine, &mut ui, root);
+            (engine, ui)
+        }
+
+        fn click(engine: &mut Engine, x: f32, y: f32) {
+            engine.mouse.move_to(point(x, y));
+            engine.mouse.set_left(true, Instant::now());
+            engine.mouse.set_left(false, Instant::now());
+        }
+
+        fn state(ui: &mut Ui) -> &mut TextAreaState {
+            ui.expect::<TextAreaState>("a")
+        }
+
+        fn drawn(engine: &Engine) -> (f32, usize) {
+            let mut texts = engine.draw_queue.iter().filter_map(|(_, element)| {
+                let DrawElement::Text(text) = element else {
+                    return None;
+                };
+                let lines = text.laid_out.as_ref()?.layout_runs().count();
+                Some((text.position.y, lines))
+            });
+            texts.next().unwrap()
+        }
+
+        #[test]
+        fn its_height_follows_the_text_and_width_in_the_same_frame() {
+            let text = "several words that wrap in a narrow field";
+            let sized = |width: i32| {
+                let area = TextArea::new().id("a").default_text(text);
+                area.width(width).height(32)
+            };
+            let (mut engine, mut ui) = (Engine::default(), Ui::default());
+            for width in [400, 100, 60, 400] {
+                frame(&mut engine, &mut ui, &sized(width));
+                let lines = drawn(&engine).1;
+                assert_eq!(lines == 1, width == 400);
+                let hidden = (lines - 1) as f32 * 20.0;
+                assert_eq!(state(&mut ui).max_offset(), point(0.0, hidden));
+            }
+            state(&mut ui).set_text("a\nb\n\n");
+            frame(&mut engine, &mut ui, &sized(400));
+            assert_eq!(state(&mut ui).max_offset().y, 60.0);
+        }
+
+        #[test]
+        fn the_offset_follows_the_wheel_and_the_app_even_when_disabled() {
+            for disabled in [false, true] {
+                let area = area().disabled(disabled);
+                let (mut engine, mut ui) = shown(&area);
+                assert_eq!(state(&mut ui).max_offset(), point(0.0, 100.0));
+                engine.mouse.move_to(point(50.0, 30.0));
+                engine.mouse.add_wheel(point(0.0, -30.0));
+                frame(&mut engine, &mut ui, &area);
+                assert_eq!(state(&mut ui).offset(), point(0.0, 30.0));
+                assert_eq!(drawn(&engine).0, 6.0 - 30.0);
+
+                state(&mut ui).set_offset(point(5.0, 500.0));
+                frame(&mut engine, &mut ui, &area);
+                assert_eq!(state(&mut ui).offset(), point(0.0, 100.0));
+                assert_eq!(drawn(&engine).0, 6.0 - 100.0);
+
+                click(&mut engine, 50.0, 30.0);
+                frame(&mut engine, &mut ui, &area);
+                assert_eq!(focused(&engine).is_none(), disabled);
+                assert_eq!(state(&mut ui).offset().y, 100.0);
+            }
+        }
+
+        #[test]
+        fn clicks_and_vertical_keys_find_the_right_line_after_scrolling() {
+            let (mut engine, mut ui) = shown(&area());
+            state(&mut ui).set_offset(point(0.0, 40.0));
+            frame(&mut engine, &mut ui, &area());
+            let caret = |text: &str| LINES.find(text).unwrap();
+            click(&mut engine, 10.0, 16.0);
+            frame(&mut engine, &mut ui, &area());
+            assert_eq!(state(&mut ui).caret(), caret("three"));
+            for (key, code, expected) in [
+                (NamedKey::ArrowDown, KeyCode::ArrowDown, "four"),
+                (NamedKey::ArrowUp, KeyCode::ArrowUp, "three"),
+                (NamedKey::PageDown, KeyCode::PageDown, "five"),
+                (NamedKey::PageUp, KeyCode::PageUp, "three"),
+            ] {
+                press_key(&mut engine, key, code, false);
+                frame(&mut engine, &mut ui, &area());
+                assert_eq!(state(&mut ui).caret(), caret(expected));
+            }
+            state(&mut ui).set_text("ab\ncd");
+            frame(&mut engine, &mut ui, &area());
+            click(&mut engine, 90.0, 68.0);
+            frame(&mut engine, &mut ui, &area());
+            assert_eq!(state(&mut ui).caret(), 5);
+        }
+
+        #[test]
+        fn a_press_on_the_scrollbar_focuses_without_moving_the_caret() {
+            let (mut engine, mut ui) = shown(&area());
+            state(&mut ui).set_selection(1..3);
+            engine.mouse.move_to(point(94.0, 60.0));
+            engine.mouse.set_left(true, Instant::now());
+            frame(&mut engine, &mut ui, &area());
+            engine.mouse.move_to(point(94.0, 5.0));
+            for _ in 0..60 {
+                frame(&mut engine, &mut ui, &area());
+            }
+            assert_eq!(focused(&engine), Some(Id::new("a")));
+            assert!(state(&mut ui).offset().y > 0.0);
+            assert_eq!(state(&mut ui).selection(), 1..3);
+        }
+
+        #[test]
+        fn the_last_text_pixel_places_the_caret_and_the_scrollbar_strip_does_not() {
+            for (x, caret) in [(87.5, 3), (88.0, 0), (99.5, 0)] {
+                let (mut engine, mut ui) = shown(&area());
+                state(&mut ui).set_caret(0);
+                click(&mut engine, x, 16.0);
+                frame(&mut engine, &mut ui, &area());
+                assert_eq!(focused(&engine), Some(Id::new("a")));
+                assert_eq!(state(&mut ui).caret(), caret, "{x}");
+                let mut texts = engine.draw_queue.iter().filter_map(|(_, element)| {
+                    let DrawElement::Text(text) = element else {
+                        return None;
+                    };
+                    Some(text.bounds.right())
+                });
+                assert_eq!(texts.next(), Some(88.0));
+            }
+        }
+
+        #[test]
+        fn a_selection_is_only_drawn_on_visible_lines_and_the_area_is_one_tab_stop() {
+            let text = "word\n".repeat(300);
+            let area = TextArea::new().id("a").default_text(text).height(72);
+            let input = TextInput::new().id("b");
+            let root = Column::new().gap(0).child(area).child(input);
+            let (mut engine, mut ui) = shown(&root);
+            state(&mut ui).set_selection(0..usize::MAX);
+            let before = engine.draw_queue.iter().count();
+            tab(&mut engine);
+            frame(&mut engine, &mut ui, &root);
+            frame(&mut engine, &mut ui, &root);
+            assert_eq!(state(&mut ui).selection(), 0..1500);
+            let added = engine.draw_queue.iter().count() - before;
+            assert!((3..=6).contains(&added), "{added}");
+            tab(&mut engine);
+            frame(&mut engine, &mut ui, &root);
+            assert_eq!(focused(&engine), Some(Id::new("b")));
+        }
+
+        #[test]
+        fn a_composition_on_a_later_line_places_the_candidates_there() {
+            let (mut engine, mut ui) = shown(&area());
+            engine.request_focus(vec![FocusRequest::Focus(Id::new("a"))]);
+            state(&mut ui).set_caret(5);
+            frame(&mut engine, &mut ui, &area());
+            frame(&mut engine, &mut ui, &area());
+            let target = engine.composition_target().unwrap();
+            assert_eq!((target.field, target.area.y()), (Id::new("a"), 26.0));
+            let preedit = Ime::Preedit("several words here".to_string(), Some((0, 18)));
+            compose(&mut engine, &InputMethodEvent::from_window(preedit));
+            frame(&mut engine, &mut ui, &area());
+            let target = engine.composition_target().unwrap();
+            assert_eq!(target.area.y(), 26.0);
+            assert!(target.area.x() >= 10.0 && target.area.right() <= 88.0);
+            assert!(target.area.width() > 20.0);
+            assert_eq!(state(&mut ui).text(), LINES);
+        }
+
+        #[test]
+        fn a_text_area_inside_a_scroll_view_passes_the_wheel_on_at_its_end() {
+            let below = Label::new("below").height(300);
+            let content = Column::new().gap(0).child(area()).child(below);
+            let view = ScrollView::new(content).id("outer").height(100);
+            let (mut engine, mut ui) = shown(&view);
+            engine.mouse.move_to(point(50.0, 30.0));
+            for (outer, inner) in [(0.0, 100.0), (30.0, 100.0)] {
+                engine.mouse.add_wheel(point(0.0, -100.0 - outer));
+                frame(&mut engine, &mut ui, &view);
+                assert_eq!(state(&mut ui).offset().y, inner);
+                let offset = ui.expect::<ScrollViewState>("outer").offset().y;
+                assert_eq!(offset > 0.0, outer > 0.0);
+            }
+            #[cfg(debug_assertions)]
+            {
+                let natural = TextArea::new().default_text(LINES);
+                let (engine, _) = shown(&ScrollView::new(natural).id("outer").height(50));
+                assert!(engine.warnings.is_empty(), "{:?}", engine.warnings);
+            }
+        }
+    }
+
     #[cfg(target_os = "linux")]
     mod primary_selection {
         use super::*;

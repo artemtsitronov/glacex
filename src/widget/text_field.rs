@@ -329,7 +329,6 @@ impl TextField {
         }
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "TextArea not written yet"))]
     pub(super) fn lay_out_lines(
         &mut self,
         font_system: &mut FontSystem,
@@ -342,7 +341,6 @@ impl TextField {
         (shown, self.layout.size().height)
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "TextArea not written yet"))]
     pub(super) fn view_lines(
         &mut self,
         shown: ShownText,

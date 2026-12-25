@@ -41,5 +41,6 @@ pub use theme::{Metrics, Theme, Typography};
 pub use ui::{App, Ui};
 pub use widget::{
     Button, ButtonStyle, Checkbox, CheckboxState, CheckboxStyle, Column, Label, Row, ScrollView,
-    ScrollViewState, ScrollViewStyle, TextInput, TextInputState, TextInputStyle, Widget,
+    ScrollViewState, ScrollViewStyle, TextArea, TextAreaState, TextAreaStyle, TextInput,
+    TextInputState, TextInputStyle, Widget,
 };

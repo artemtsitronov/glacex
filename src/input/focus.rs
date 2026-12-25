@@ -308,8 +308,8 @@ impl Focus {
                         Some(id) => self.focus_with_mouse(id),
                         None => self.clear(),
                     }
-                    self.dragging = target;
-                    if let Some(id) = target {
+                    self.dragging = target.filter(|_| !hits.is_scrollbar(position));
+                    if let Some(id) = self.dragging {
                         let press = FieldEvent::Pressed {
                             position,
                             click_count,
@@ -329,7 +329,7 @@ impl Focus {
                     button: MouseButton::Middle,
                     position,
                     ..
-                } if Platform::CURRENT == Platform::Linux => {
+                } if Platform::CURRENT == Platform::Linux && !hits.is_scrollbar(position) => {
                     let target = hits.focus_target(position);
                     if let Some(id) = target.filter(|id| self.text_fields.contains(id)) {
                         self.focus_with_mouse(id);

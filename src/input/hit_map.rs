@@ -47,6 +47,7 @@ pub(crate) struct HitEntry {
     pub(crate) interactive: bool,
     pub(crate) owner: Option<Id>,
     pub(crate) focus_target: Option<Id>,
+    pub(crate) is_scrollbar: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -202,6 +203,7 @@ impl HitMap {
             interactive: true,
             owner: None,
             focus_target: None,
+            is_scrollbar: false,
         });
     }
 
@@ -234,6 +236,10 @@ impl HitMap {
             },
             None => Target::default(),
         }
+    }
+
+    pub(crate) fn is_scrollbar(&self, point: Point) -> bool {
+        self.topmost(point).is_some_and(|entry| entry.is_scrollbar)
     }
 
     pub(crate) fn focus_target(&self, point: Point) -> Option<Id> {

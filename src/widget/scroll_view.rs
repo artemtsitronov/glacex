@@ -34,6 +34,12 @@ pub struct ScrollViewState {
     max_offset: Point,
 }
 
+impl ScrollViewState {
+    pub(super) fn jump_to(&mut self, offset: Point) {
+        self.offset = offset;
+    }
+}
+
 #[derive(Style, Debug, Clone)]
 pub struct ScrollViewStyle {
     track_fill: Stateful<Fill>,

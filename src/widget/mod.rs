@@ -7,6 +7,7 @@ mod optional;
 mod placement;
 mod row;
 mod scroll_view;
+mod text_area;
 mod text_field;
 mod text_input;
 
@@ -16,6 +17,7 @@ pub use column::Column;
 pub use label::Label;
 pub use row::Row;
 pub use scroll_view::{ScrollView, ScrollViewState, ScrollViewStyle};
+pub use text_area::{TextArea, TextAreaState, TextAreaStyle};
 pub use text_input::{TextInput, TextInputState, TextInputStyle};
 
 pub(crate) use axis::Axis;
@@ -463,6 +465,7 @@ impl<'a> PaintContext<'a> {
                 interactive,
                 owner: self.ancestors.pointer_owner,
                 focus_target: self.ancestors.focus_target,
+                is_scrollbar: false,
             });
         } else {
             self.hit_map.add_clipped(self.id);
@@ -526,6 +529,7 @@ impl<'a> PaintContext<'a> {
                     interactive: true,
                     owner: None,
                     focus_target: self.ancestors.focus_target,
+                    is_scrollbar: true,
                 });
             }
         }
