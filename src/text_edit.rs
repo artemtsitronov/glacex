@@ -211,7 +211,7 @@ impl TextEdit {
             before,
             after: self.ends(),
         };
-        let kind = if replaces_selection {
+        let kind = if replaces_selection && kind != EditKind::Typing {
             EditKind::Separate
         } else {
             kind
@@ -819,6 +819,26 @@ mod tests {
     }
 
     #[test]
+    fn typing_over_a_selection_is_undone_in_one_step() {
+        for (anchor, caret) in [(4, 7), (7, 4)] {
+            let mut edit = TextEdit::new("one two");
+            edit.type_text("!");
+            edit.select(anchor, caret);
+            type_each(&mut edit, "new");
+            assert_eq!(edit.text(), "one new!");
+
+            assert!(edit.undo());
+            assert_eq!(edit.text(), "one two!");
+            assert_eq!((edit.anchor(), edit.caret()), (anchor, caret));
+
+            assert!(edit.redo());
+            assert_eq!(edit.text(), "one new!");
+            assert_eq!((edit.anchor(), edit.caret()), (7, 7));
+            assert_eq!(undone(&mut edit), ["one two!", "one two"]);
+        }
+    }
+
+    #[test]
     fn deleted_characters_are_undone_together_but_apart_from_typing() {
         let mut edit = TextEdit::new("abcdef");
         edit.select(3, 3);
@@ -868,7 +888,7 @@ mod tests {
     }
 
     #[test]
-    fn typing_never_joins_a_paste_a_cut_or_a_replaced_selection() {
+    fn typing_never_joins_a_paste_a_cut_or_the_text_before_a_selection() {
         let mut edit = TextEdit::new("");
         type_each(&mut edit, "ab");
         edit.insert("P");
@@ -881,7 +901,7 @@ mod tests {
         assert_eq!(edit.text(), "efbghcd");
         assert_eq!(
             undone(&mut edit),
-            ["efbcd", "efbPcd", "ebPcd", "abPcd", "abP", "ab", ""]
+            ["efbcd", "efbPcd", "abPcd", "abP", "ab", ""]
         );
     }
 
