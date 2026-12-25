@@ -4,9 +4,11 @@ use glyphon::cosmic_text::LineEnding;
 use glyphon::{AttrsList, Buffer, BufferLine, FontSystem, LayoutGlyph, LayoutLine, Shaping};
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::geometry::{Point, Size};
+use crate::geometry::{Point, Rect, Size};
 use crate::text::TextStyle;
 use crate::text_edit::{CaretSide, TextLines};
+
+const SELECTED_LINE_BREAK_WIDTH: f32 = 0.3;
 
 #[derive(Clone, Debug, PartialEq)]
 struct Cell {
@@ -89,20 +91,45 @@ impl TextLayout {
         style: &TextStyle,
         width: Option<f32>,
     ) {
+        if !self.style.has_same_shape(style) {
+            self.buffer.lines.clear();
+            self.paragraphs.clear();
+            self.buffer.set_metrics(style.to_metrics());
+        }
         self.style = *style;
-        self.buffer.set_metrics(style.to_metrics());
-        self.buffer.set_size(width, None);
+
         let texts: Vec<&str> = text.split('\n').collect();
+        let lines = &mut self.buffer.lines;
+        let shorter = lines.len().min(texts.len());
+        let same = |(line, text): &(&BufferLine, &&str)| line.text() == **text;
+        let before = lines.iter().zip(&texts).take_while(same).count();
+        let after = lines.iter().rev().zip(texts.iter().rev());
+        let after = after.take_while(same).count().min(shorter - before);
+        let replaced = before..lines.len() - after;
+        let inserted = before..texts.len() - after;
+
         let attributes = AttrsList::new(&style.to_attributes());
-        let new_line = |text: &&str| {
-            BufferLine::new(*text, LineEnding::Lf, attributes.clone(), Shaping::Advanced)
-        };
-        self.buffer.lines = texts.iter().map(new_line).collect();
-        for line in 0..texts.len() {
+        lines.splice(
+            replaced.clone(),
+            texts[inserted.clone()].iter().map(|text| {
+                BufferLine::new(*text, LineEnding::Lf, attributes.clone(), Shaping::Advanced)
+            }),
+        );
+        let old_width = self.buffer.size().0;
+        self.buffer.set_size(width, None);
+        let rewrapped = self.buffer.size().0 != old_width;
+        self.buffer.shape_until_scroll(font_system, false);
+        for line in inserted.clone() {
             self.buffer.line_layout(font_system, line);
         }
-        self.paragraphs = self.buffer.lines.iter().map(paragraph).collect();
 
+        let lines = &self.buffer.lines;
+        if rewrapped {
+            self.paragraphs = lines.iter().map(paragraph).collect();
+        } else {
+            self.paragraphs
+                .splice(replaced, lines[inserted].iter().map(paragraph));
+        }
         let mut start = 0;
         let mut first_line = 0;
         for (paragraph, text) in self.paragraphs.iter_mut().zip(texts) {
@@ -132,6 +159,45 @@ impl TextLayout {
             CaretSide::LineStart
         };
         (position, side)
+    }
+
+    pub(crate) fn selection_rects(&self, selection: Range<usize>) -> Vec<Rect> {
+        let mut rects = Vec::new();
+        for paragraph in &self.paragraphs {
+            for (index, line) in paragraph.lines.iter().enumerate() {
+                let start = paragraph.start + line.range.start;
+                let end = paragraph.start + line.range.end;
+                if selection.end <= start || selection.start > end {
+                    continue;
+                }
+                let mut spans: Vec<(f32, f32)> = line
+                    .cells
+                    .iter()
+                    .filter(|cell| {
+                        paragraph.start + cell.range.start < selection.end
+                            && paragraph.start + cell.range.end > selection.start
+                    })
+                    .map(|cell| (cell.left, cell.right))
+                    .collect();
+                if index + 1 == paragraph.lines.len() && selection.end > end {
+                    let width = self.style.font_size * SELECTED_LINE_BREAK_WIDTH;
+                    spans.push(match line.cells.last() {
+                        Some(cell) if cell.right_to_left => (cell.left - width, cell.left),
+                        Some(cell) => (cell.right, cell.right + width),
+                        None => (0.0, width),
+                    });
+                }
+                let top = (paragraph.first_line + index) as f32 * self.style.line_height;
+                rects.extend(joined(spans).map(|(left, right)| Rect {
+                    origin: Point { x: left, y: top },
+                    size: Size {
+                        width: right - left,
+                        height: self.style.line_height,
+                    },
+                }));
+            }
+        }
+        rects
     }
 
     fn line(&self, line: usize) -> Option<(&Paragraph, &Line)> {
@@ -283,6 +349,18 @@ fn laid_out_line(text: &str, range: Range<usize>, line: &LayoutLine) -> Line {
     }
 }
 
+fn joined(mut spans: Vec<(f32, f32)>) -> impl Iterator<Item = (f32, f32)> {
+    spans.sort_by(|first, second| first.0.total_cmp(&second.0));
+    let mut joined: Vec<(f32, f32)> = Vec::new();
+    for (left, right) in spans {
+        match joined.last_mut() {
+            Some(last) if left <= last.1 + 0.01 => last.1 = last.1.max(right),
+            _ => joined.push((left, right)),
+        }
+    }
+    joined.into_iter().filter(|(left, right)| right > left)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -374,5 +452,81 @@ mod tests {
         assert_eq!(edit.line(&layout), 0);
         edit.move_by_lines(LineMovement::PageDown, false, &layout);
         assert_eq!(edit.line(&layout), 2);
+    }
+
+    #[test]
+    fn a_selection_across_a_direction_change_is_drawn_in_pieces() {
+        let layout = layout(MIXED, None);
+        let rects = layout.selection_rects(1..5);
+        let offset = |position| layout.horizontal_offset(0, position);
+
+        assert_eq!(rects.len(), 2);
+        assert_eq!(rects[0].x(), offset(1));
+        assert_eq!(rects[1].x(), offset(5));
+        assert_eq!(rects[1].right(), offset(3));
+        assert_eq!(layout.selection_rects(0..MIXED.len()).len(), 1);
+    }
+
+    #[test]
+    fn a_selected_line_break_is_visible_but_a_wrap_is_not() {
+        let text = "one\n\nanextremelylongwordwithoutspaces";
+        let layout = layout(text, Some(80.0));
+        let rects = layout.selection_rects(3..text.len());
+
+        assert_eq!(rects.len(), layout.count());
+        assert!(rects[0].size.width > 0.0);
+        assert!((rects[0].size.width - rects[1].size.width).abs() < 0.01);
+        assert!(rects[2].right() <= 80.0);
+        assert!(layout.selection_rects(3..3).is_empty());
+    }
+
+    #[test]
+    fn updating_a_layout_gives_the_same_result_as_a_new_one() {
+        let mut fonts = fonts();
+        let style = TextStyle::new();
+        let large = style.font_size(20.0);
+        let mut updated = TextLayout::new(&style);
+        for (text, style, width) in [
+            ("one\ntwo\nthree", style, Some(80.0)),
+            ("one\ntwo and a half that wraps\nthree", style, Some(80.0)),
+            (
+                "one\none\ntwo and a half that wraps\nthree",
+                style,
+                Some(80.0),
+            ),
+            ("one\nthree", style, Some(80.0)),
+            ("one\nthree and more words", style, Some(50.0)),
+            ("one\nthree and more words", large, Some(50.0)),
+            ("three and more words", large, None),
+            ("", large, None),
+        ] {
+            updated.update(&mut fonts, text, &style, width);
+            let mut fresh = TextLayout::new(&style);
+            fresh.update(&mut fonts, text, &style, width);
+
+            assert_eq!(updated.count(), fresh.count());
+            assert_eq!(updated.size(), fresh.size());
+            for line in 0..fresh.count() {
+                assert_eq!(updated.range(line), fresh.range(line));
+                let cells = |layout: &TextLayout| layout.line(line).unwrap().1.cells.clone();
+                assert_eq!(cells(&updated), cells(&fresh));
+            }
+        }
+    }
+
+    #[test]
+    fn typing_in_one_paragraph_keeps_the_layout_of_the_others() {
+        let mut fonts = fonts();
+        let style = TextStyle::new();
+        let mut layout = TextLayout::new(&style);
+        layout.update(&mut fonts, "one\ntwo\nthree", &style, Some(80.0));
+        for line in &mut layout.buffer.lines {
+            line.set_metadata(1);
+        }
+        layout.update(&mut fonts, "one\ntwo!\nthree", &style, Some(80.0));
+
+        let lines = layout.buffer.lines.iter();
+        let kept: Vec<bool> = lines.map(|line| line.metadata().is_some()).collect();
+        assert_eq!(kept, [true, false, true]);
     }
 }

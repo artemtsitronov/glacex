@@ -93,6 +93,13 @@ impl TextStyle {
             .weight(self.weight.to_glyphon())
             .family(self.font_family.to_glyphon())
     }
+
+    pub(crate) fn has_same_shape(&self, other: &TextStyle) -> bool {
+        TextStyle {
+            color: other.color,
+            ..*self
+        } == *other
+    }
 }
 
 impl Default for TextStyle {
