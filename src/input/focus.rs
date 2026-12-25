@@ -1,3 +1,4 @@
+use crate::geometry::Point;
 use crate::id::Id;
 use crate::input::keyboard::{KeyEvent, KeyState};
 use crate::input::{
@@ -63,6 +64,7 @@ pub(crate) struct FocusFrame {
     pub(crate) first_default: Option<Id>,
     pub(crate) without_activation: Vec<Id>,
     pub(crate) key_rules: Vec<(Id, KeyRule)>,
+    pub(crate) reveal_deltas: Vec<(Id, Point)>,
 }
 
 #[derive(Default)]
@@ -78,6 +80,7 @@ pub(crate) struct Focus {
     without_activation: Vec<Id>,
     scrolls: Vec<(Id, Axis, Movement)>,
     key_rules: Vec<(Id, KeyRule)>,
+    reveal_deltas: Vec<(Id, Point)>,
     taken_presses: Vec<(Id, usize, KeyPress)>,
     untaken_keys: Vec<Key>,
 }
@@ -121,6 +124,13 @@ impl Focus {
             .filter(|(taker, by_rule, _)| *taker == id && *by_rule == rule)
             .map(|(_, _, press)| press.clone())
             .collect()
+    }
+
+    pub(crate) fn reveal_delta(&self, id: Id) -> Point {
+        let mut deltas = self.reveal_deltas.iter();
+        deltas
+            .find(|(scroller, _)| *scroller == id)
+            .map_or(Point::default(), |(_, delta)| *delta)
     }
 
     pub(crate) fn untaken_keys(&self) -> &[Key] {
@@ -269,6 +279,7 @@ impl Focus {
         self.reveal = None;
         self.without_activation = frame.without_activation;
         self.key_rules = frame.key_rules;
+        self.reveal_deltas = frame.reveal_deltas;
         let mut seen = HashSet::new();
         let order = frame.order.into_iter().filter(|id| seen.insert(*id));
         let previous = std::mem::replace(&mut self.order, order.collect());

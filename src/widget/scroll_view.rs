@@ -17,7 +17,8 @@ use crate::id::Id;
 use crate::input::{Movement, ScrollRoom};
 use crate::layout::{Edges, LayoutProps, Length};
 use crate::scrolling::{
-    ScrollAnim, ScrollAxisState, compute_geometry, handle_drag, offset_showing,
+    ScrollAnim, ScrollAxisState, compute_geometry, handle_drag, nearest_offset_showing,
+    offset_showing,
 };
 use crate::store::Store;
 use crate::style::{Color, Fill, StateWeights, Stateful};
@@ -317,6 +318,29 @@ impl ScrollView {
         }
         offset
     }
+}
+
+pub(crate) fn delta_showing(viewport: Rect, rect: Rect) -> (Point, Rect) {
+    let show = |axis: Axis| {
+        let size = axis.main(viewport.size);
+        let origin = axis.along(viewport.origin);
+        let start = axis.along(rect.origin) - origin;
+        let end = start + axis.main(rect.size);
+        let delta = -nearest_offset_showing(start, end, 0.0, size);
+        let inside = |edge: f32| (edge + delta).clamp(0.0, size);
+        (delta, origin + inside(start), inside(end) - inside(start))
+    };
+    let (delta_x, x, width) = show(Axis::Horizontal);
+    let (delta_y, y, height) = show(Axis::Vertical);
+    let delta = Point {
+        x: delta_x,
+        y: delta_y,
+    };
+    let shown = Rect {
+        origin: Point { x, y },
+        size: Size { width, height },
+    };
+    (delta, shown)
 }
 
 pub(crate) fn show_in_view(store: &mut Store, frame: &ScrollFrame, rect: Rect) -> Rect {

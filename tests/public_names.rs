@@ -249,3 +249,11 @@ fn a_widget_author_can_name_the_key_press_api() {
     let _take_keys: fn(&mut PaintContext<'_>) -> Vec<KeyPress> =
         |context| context.take_keys(|press| press.text().is_some());
 }
+
+#[test]
+fn a_widget_author_can_name_the_scrolling_methods() {
+    let _scroll_delta: fn(&mut PaintContext<'_>, Rect) -> Point =
+        |context, rect| context.scroll_delta(rect);
+    let _reveal_delta: fn(&mut PaintContext<'_>, Rect) -> Point =
+        |context, rect| context.reveal_delta(rect);
+}

@@ -98,6 +98,7 @@ pub(crate) struct ScrollFrame {
     pub(crate) rect: Rect,
     pub(crate) offset: Point,
     pub(crate) max_offset: Point,
+    scrolls_itself: bool,
     parent: Option<usize>,
 }
 
@@ -301,10 +302,19 @@ impl<'a> PaintContext<'a> {
         let mut next = self.ancestors.scroll_frame;
         while let Some(frame) = next.map(|index| self.scroll_frames[index]) {
             next = frame.parent;
-            if frame.id != self.id {
-                rect = scroll_view::show_in_view(self.store, &frame, rect);
-                self.request_frame();
+            if frame.id == self.id {
+                continue;
             }
+            if frame.scrolls_itself {
+                let (delta, shown) = scroll_view::delta_showing(frame.rect, rect);
+                rect = shown;
+                if delta != Point::default() {
+                    self.focus_frame.reveal_deltas.push((frame.id, delta));
+                }
+            } else {
+                rect = scroll_view::show_in_view(self.store, &frame, rect);
+            }
+            self.request_frame();
         }
     }
 
@@ -565,6 +575,19 @@ impl<'a> PaintContext<'a> {
         self.pointer.unturned_scroll_delta(self.id)
     }
 
+    pub fn reveal_delta(&mut self, rect: Rect) -> Point {
+        self.push_scroll_frame(ScrollFrame {
+            id: self.id,
+            rect,
+            offset: Point::default(),
+            max_offset: Point::default(),
+            scrolls_itself: true,
+            parent: self.ancestors.scroll_frame,
+        });
+        self.focus
+            .map_or(Point::default(), |focus| focus.reveal_delta(self.id))
+    }
+
     pub fn take_keys(&mut self, takes: impl Fn(&KeyPress) -> bool + 'static) -> Vec<KeyPress> {
         if self.disabled {
             return Vec::new();
@@ -627,13 +650,18 @@ impl<'a> PaintContext<'a> {
     }
 
     pub(crate) fn add_scroll_frame(&mut self, rect: Rect, offset: Point, max_offset: Point) {
-        self.scroll_frames.push(ScrollFrame {
+        self.push_scroll_frame(ScrollFrame {
             id: self.id,
             rect,
             offset,
             max_offset,
+            scrolls_itself: false,
             parent: self.ancestors.scroll_frame,
         });
+    }
+
+    fn push_scroll_frame(&mut self, frame: ScrollFrame) {
+        self.scroll_frames.push(frame);
         self.ancestors.scroll_frame = Some(self.scroll_frames.len() - 1);
     }
 

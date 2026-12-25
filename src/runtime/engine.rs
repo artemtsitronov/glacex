@@ -2156,6 +2156,113 @@ mod tests {
         }
     }
 
+    #[derive(WidgetDerive)]
+    struct CustomScroller {
+        id: Option<Id>,
+        content: [Box<dyn Widget>; 1],
+    }
+
+    impl CustomScroller {
+        fn new(content: impl Widget + 'static) -> CustomScroller {
+            CustomScroller {
+                id: None,
+                content: [Box::new(content)],
+            }
+        }
+
+        fn content_size(&self, context: &mut LayoutContext, width: f32) -> Size {
+            let height = f32::INFINITY;
+            self.content[0].measure(context, Constraints::loose(Size { width, height }))
+        }
+    }
+
+    impl Widget for CustomScroller {
+        fn measure(&self, _context: &mut LayoutContext, constraints: Constraints) -> Size {
+            constraints.constrain(WINDOW)
+        }
+
+        fn paint(&self, context: &mut PaintContext<'_>, rect: Rect) {
+            let wheel = context.scroll_delta(rect);
+            let reveal = context.reveal_delta(rect);
+            let offset = context.state_or_init(Point::default);
+            offset.y = (offset.y - wheel.y - reveal.y).max(0.0);
+            let offset = *offset;
+            context.clip_children(rect);
+            context.offset_children(point(-offset.x, -offset.y));
+        }
+
+        fn children(&self) -> &[Box<dyn Widget>] {
+            &self.content
+        }
+
+        fn arrange(&self, context: &mut LayoutContext, rect: Rect) -> Vec<Rect> {
+            let size = self.content_size(context, rect.size.width);
+            vec![Rect {
+                origin: rect.origin,
+                size,
+            }]
+        }
+    }
+
+    fn checkboxes() -> Column {
+        let boxes = (0..6).map(|index| Checkbox::new().id(index));
+        Column::new().gap(10).padding(10).children(boxes)
+    }
+
+    #[test]
+    fn a_custom_scroller_reveals_a_focused_child_like_a_scroll_view() {
+        let store = RefCell::new(Store::default());
+        let custom_store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let mut custom_engine = Engine::default();
+        let view = ScrollView::new(checkboxes()).id("view");
+        let custom = CustomScroller::new(checkboxes()).id("custom");
+        frame_with(&mut engine, &store, &view);
+        frame_with(&mut custom_engine, &custom_store, &custom);
+
+        let mut offsets = Vec::new();
+        for index in [4, 3, 5, 0, 2] {
+            let request = vec![FocusRequest::Focus(index.into_id())];
+            engine.request_focus(request.clone());
+            custom_engine.request_focus(request);
+            glide(&mut engine, &store, &view);
+            for _ in 0..3 {
+                frame_with(&mut custom_engine, &custom_store, &custom);
+            }
+            let mut custom_store = custom_store.borrow_mut();
+            let offset = custom_store.get::<Point>(Id::new("custom")).unwrap().y;
+            assert!((offset - scroll_state(&store).offset().y).abs() < 0.01);
+            offsets.push(offset);
+        }
+        assert!(offsets[0] > 0.0 && offsets[2] > offsets[0]);
+    }
+
+    #[test]
+    fn a_focused_child_is_revealed_through_nested_scrollers_of_both_kinds() {
+        fn spaced(inner: impl Widget + 'static) -> Column {
+            Column::new()
+                .gap(0)
+                .child(fixed(50.0, 90.0))
+                .child(inner)
+                .child(fixed(50.0, 90.0))
+        }
+        let ring_size = |tree: &dyn Widget, id: usize| {
+            let store = RefCell::new(Store::default());
+            let mut engine = Engine::default();
+            frame_with(&mut engine, &store, tree);
+            engine.request_focus(vec![FocusRequest::Focus(id.into_id())]);
+            glide(&mut engine, &store, tree);
+            focus_ring(&engine).unwrap().size
+        };
+        let whole_ring = ring_size(&checkboxes(), 0);
+        let view_outside = ScrollView::new(spaced(CustomScroller::new(checkboxes())));
+        let custom_outside = CustomScroller::new(spaced(ScrollView::new(checkboxes()).height(50)));
+        let trees: [Box<dyn Widget>; 2] = [Box::new(view_outside), Box::new(custom_outside)];
+        for tree in trees {
+            assert_eq!(ring_size(tree.as_ref(), 4), whole_ring);
+        }
+    }
+
     type Taken = Rc<RefCell<Vec<(&'static str, KeyPress)>>>;
 
     #[derive(WidgetDerive)]

@@ -59,17 +59,20 @@ pub(crate) fn offset_showing(
     viewport: f32,
     max_scroll: f32,
 ) -> f32 {
+    nearest_offset_showing(start, end, offset, viewport).clamp(0.0, max_scroll)
+}
+
+pub(crate) fn nearest_offset_showing(start: f32, end: f32, offset: f32, viewport: f32) -> f32 {
     let viewport_end = offset + viewport;
     let fits_inside = start >= offset && end <= viewport_end;
     let covers_viewport = start <= offset && end >= viewport_end;
-    let target = if fits_inside || covers_viewport {
+    if fits_inside || covers_viewport {
         offset
     } else if start < offset || end - start > viewport {
         start
     } else {
         end - viewport
-    };
-    target.clamp(0.0, max_scroll)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
