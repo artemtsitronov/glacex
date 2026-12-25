@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 use glyphon::cosmic_text::LineEnding;
-use glyphon::{AttrsList, Buffer, BufferLine, FontSystem, LayoutGlyph, LayoutLine, Shaping};
+use glyphon::{AttrsList, Buffer, BufferLine, FontSystem, LayoutGlyph, LayoutLine, Shaping, Wrap};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::geometry::{Point, Rect, Size};
@@ -139,6 +139,15 @@ impl TextLayout {
             self.buffer.line_layout(font_system, line);
         }
 
+        let laid_out = if rewrapped {
+            0..self.buffer.lines.len()
+        } else {
+            inserted.clone()
+        };
+        for line in laid_out {
+            self.restore_lost_glyphs(font_system, line);
+        }
+
         let lines = &self.buffer.lines;
         if rewrapped {
             self.paragraphs = lines.iter().map(paragraph).collect();
@@ -153,6 +162,30 @@ impl TextLayout {
             paragraph.first_line = first_line;
             start += text.len() + 1;
             first_line += paragraph.lines.len();
+        }
+    }
+
+    fn restore_lost_glyphs(&mut self, font_system: &mut FontSystem, line: usize) {
+        let (width, _) = self.buffer.size();
+        let (ellipsize, monospace_width) = (self.buffer.ellipsize(), self.buffer.monospace_width());
+        let (tab_width, hinting) = (self.buffer.tab_width(), self.buffer.hinting());
+        let line = &mut self.buffer.lines[line];
+        let is_lost = |part: &LayoutLine| part.glyphs.is_empty() && part.w > 0.0;
+        if line
+            .layout_opt()
+            .is_some_and(|parts| parts.iter().any(is_lost))
+        {
+            line.reset_layout();
+            line.layout(
+                font_system,
+                self.style.font_size,
+                width,
+                Wrap::Word,
+                ellipsize,
+                monospace_width,
+                tab_width,
+                hinting,
+            );
         }
     }
 
@@ -267,18 +300,13 @@ impl TextLines for TextLayout {
 fn paragraph(line: &BufferLine) -> Paragraph {
     let text = line.text();
     let layout = line.layout_opt().map_or(&[][..], Vec::as_slice);
-    let starts: Vec<usize> = layout
-        .iter()
-        .enumerate()
-        .map(|(index, line)| {
-            let starts = line.glyphs.iter().map(|glyph| glyph.start);
-            if index == 0 {
-                0
-            } else {
-                starts.min().unwrap_or(text.len())
-            }
-        })
-        .collect();
+    let mut starts = vec![0; layout.len()];
+    let mut next_start = text.len();
+    for (start, line) in starts.iter_mut().zip(layout).skip(1).rev() {
+        let first = line.glyphs.iter().map(|glyph| glyph.start).min();
+        next_start = first.map_or(next_start, |first| first.min(next_start));
+        *start = next_start;
+    }
     let lines = layout.iter().enumerate().map(|(index, line)| {
         let end = starts.get(index + 1).copied().unwrap_or(text.len());
         laid_out_line(text, starts[index]..end, line)
@@ -403,6 +431,22 @@ mod tests {
         assert!(layout.count() > 6);
         assert!(layout.size().width <= 80.0);
         assert_eq!(layout.size().height, layout.count() as f32 * 20.0);
+    }
+
+    #[test]
+    fn a_long_word_against_the_paragraph_direction_keeps_every_letter() {
+        let text = "\u{5d0}.W1 longword";
+        let mut layout = layout(text, Some(60.0));
+        for width in 20..80 {
+            layout.update(&mut fonts(), text, &TextStyle::new(), Some(width as f32));
+            let lines = layout.paragraphs[0].lines.iter();
+            let drawn = lines
+                .flat_map(|line| &line.cells)
+                .filter(|cell| cell.right > cell.left)
+                .map(|cell| &text[cell.range.clone()])
+                .filter(|letter| *letter != " ");
+            assert_eq!(drawn.collect::<String>(), text.replace(' ', ""));
+        }
     }
 
     #[test]
