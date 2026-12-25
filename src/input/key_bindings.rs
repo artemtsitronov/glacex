@@ -1,5 +1,5 @@
 use super::{Key, Modifiers};
-use crate::text_edit::{CaretMovement, LineMovement};
+use crate::text_edit::{CaretMovement, HorizontalDirection, LineMovement};
 
 use CaretMovement::*;
 use EditCommand::*;
@@ -27,6 +27,7 @@ impl Platform {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EditCommand {
     Move(CaretMovement),
+    MoveBeside(HorizontalDirection),
     MoveByLines(LineMovement),
     Delete(CaretMovement),
     DeleteByLines(LineMovement),
@@ -169,6 +170,25 @@ pub(crate) fn key_command(
         })
 }
 
+pub(crate) fn arrow_command(
+    platform: Platform,
+    modifiers: Modifiers,
+    direction: HorizontalDirection,
+    right_to_left: bool,
+) -> Option<KeyCommand> {
+    let key = if (direction == HorizontalDirection::Right) == right_to_left {
+        Key::ArrowLeft
+    } else {
+        Key::ArrowRight
+    };
+    let found = key_command(platform, modifiers, key)?;
+    let command = match found.command {
+        Move(PreviousCharacter | NextCharacter) => MoveBeside(direction),
+        command => command,
+    };
+    Some(KeyCommand { command, ..found })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -256,5 +276,24 @@ mod tests {
         };
         let found = key_command(Linux, event.modifiers, event.logical_key.unwrap());
         assert_eq!(found.map(|found| found.command), Some(Redo));
+    }
+
+    #[test]
+    fn arrows_with_modifiers_are_mirrored_in_a_right_to_left_paragraph() {
+        let left = HorizontalDirection::Left;
+        let right = HorizontalDirection::Right;
+        for (platform, modifiers, direction, right_to_left, expected) in [
+            (Windows, CONTROL, left, false, Move(PreviousWordStart)),
+            (Windows, CONTROL, left, true, Move(NextWordStart)),
+            (Linux, CONTROL, left, true, Move(NextWordEnd)),
+            (Linux, CONTROL, right, true, Move(PreviousWordStart)),
+            (MacOs, COMMAND, left, true, MoveByLines(Line::End)),
+            (MacOs, NONE, left, false, MoveBeside(left)),
+            (MacOs, NONE, left, true, MoveBeside(left)),
+        ] {
+            let found = arrow_command(platform, modifiers, direction, right_to_left);
+            assert_eq!(found.map(|found| found.command), Some(expected));
+        }
+        assert!(arrow_command(Linux, SHIFT, left, true).unwrap().extend);
     }
 }
