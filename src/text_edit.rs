@@ -1055,6 +1055,7 @@ mod tests {
     fn a_paste_is_cut_to_the_characters_that_fit_and_never_inside_one() {
         let pasted = format!("{FAMILY}{ACCENTED}b");
         for (max_length, expected) in [
+            (0, "a".to_owned()),
             (1, "a".to_owned()),
             (2, format!("a{FAMILY}")),
             (3, format!("a{FAMILY}{ACCENTED}")),

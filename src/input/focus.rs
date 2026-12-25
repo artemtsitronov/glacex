@@ -223,6 +223,7 @@ impl Focus {
         let Some((id, (axes, movement))) = self.focused.zip(Movement::of_key(key)) else {
             return;
         };
+        self.ring = true;
         let target = axes
             .iter()
             .find_map(|axis| Some((hits.key_target(id, *axis, movement)?, *axis)));
@@ -236,6 +237,9 @@ impl Focus {
         for (index, event) in mouse.events().iter().enumerate() {
             while let Some((_, key)) = keys.next_if(|(mouse_events, _)| *mouse_events <= index) {
                 self.handle_keyboard_event(key, hits);
+            }
+            if matches!(event, MouseEvent::Pressed { .. }) {
+                self.ring = false;
             }
             match *event {
                 MouseEvent::Pressed {
@@ -304,6 +308,7 @@ impl Focus {
                 if event.modifiers.only_shift_or_none() && !event.repeat =>
             {
                 if let Some(id) = self.activated() {
+                    self.ring = true;
                     self.pressed.push(id);
                     self.clicked.push(id);
                 }
@@ -312,6 +317,7 @@ impl Focus {
                 if event.modifiers.only_shift_or_none() && !event.repeat =>
             {
                 if let Some(id) = self.activated() {
+                    self.ring = true;
                     self.pressed.push(id);
                     self.space_held = Some(id);
                 }

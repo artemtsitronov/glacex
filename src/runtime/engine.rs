@@ -1310,6 +1310,35 @@ mod tests {
     }
 
     #[test]
+    fn a_click_on_the_focused_widget_hides_its_ring_until_the_next_key() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let tree = three_boxes(Checkbox::new(), Checkbox::new(), Checkbox::new());
+        let shows_ring = |engine: &mut Engine| {
+            frame_with(engine, &store, &tree);
+            focus_ring(engine).is_some()
+        };
+        shows_ring(&mut engine);
+        move_to_second_box(&mut engine);
+        for key in [NamedKey::Tab, NamedKey::ArrowDown, NamedKey::Space] {
+            engine.request_focus(vec![FocusRequest::Focus(Id::new("b"))]);
+            shows_ring(&mut engine);
+            assert!(shows_ring(&mut engine));
+            click(&mut engine, &store, &tree);
+            assert!(!shows_ring(&mut engine));
+            assert_eq!(focused(&engine), Some(Id::new("b")));
+            press_key(&mut engine, key, KeyCode::F1, false);
+            assert!(shows_ring(&mut engine), "{key:?}");
+            engine.keyboard.release(PhysicalKey::Code(KeyCode::F1));
+        }
+
+        tab(&mut engine);
+        assert!(shows_ring(&mut engine));
+        engine.mouse.set_right(true);
+        assert!(!shows_ring(&mut engine));
+    }
+
+    #[test]
     fn a_requested_focus_shows_the_ring_and_reaches_a_widget_added_in_the_same_frame() {
         let store = RefCell::new(Store::default());
         let mut engine = Engine::default();
