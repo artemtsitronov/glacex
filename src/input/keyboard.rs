@@ -199,6 +199,7 @@ pub(crate) enum InputMethodEvent {
     Preedit(String),
     Commit(String),
     Disabled,
+    WindowDeactivated,
 }
 
 impl InputMethodEvent {

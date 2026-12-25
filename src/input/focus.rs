@@ -112,7 +112,8 @@ pub(crate) struct Focus {
     field_events: Vec<(Id, usize, FieldInput)>,
     dragging: Option<Id>,
     composing_fields: Vec<Id>,
-    composing: bool,
+    preedit: Option<String>,
+    committed_by_focus_loss: Option<String>,
 }
 
 impl Focus {
@@ -157,8 +158,15 @@ impl Focus {
         self.field_events.clear();
     }
 
+    pub(crate) fn finishes_composition(&self, id: Id) -> bool {
+        let finished = FieldInput::Composition(CompositionEvent::Finished);
+        self.field_events
+            .iter()
+            .any(|(field, _, event)| *field == id && *event == finished)
+    }
+
     pub(crate) fn is_composing(&self) -> bool {
-        self.composing
+        self.preedit.is_some()
     }
 
     pub(crate) fn taken_presses(&self, id: Id, rule: usize) -> Vec<KeyPress> {
@@ -276,6 +284,7 @@ impl Focus {
             }
             if matches!(event, MouseEvent::Pressed { .. }) {
                 self.ring = false;
+                self.committed_by_focus_loss = None;
             }
             match *event {
                 MouseEvent::Pressed {
@@ -329,34 +338,44 @@ impl Focus {
     fn handle_input_method(&mut self, event: &InputMethodEvent) {
         let field = self.focused.filter(|id| self.composing_fields.contains(id));
         match event {
-            InputMethodEvent::Enabled => {}
-            InputMethodEvent::Disabled => self.finish_composition(),
+            InputMethodEvent::Enabled => self.committed_by_focus_loss = None,
+            InputMethodEvent::Disabled => {
+                self.finish_composition();
+            }
+            InputMethodEvent::WindowDeactivated => self.lose_composition(),
             InputMethodEvent::Preedit(text) if text.is_empty() => {
                 if let Some(id) = field
-                    && std::mem::take(&mut self.composing)
+                    && self.preedit.take().is_some()
                 {
                     self.compose(id, CompositionEvent::Preedit(String::new()));
                 }
             }
             InputMethodEvent::Preedit(text) => {
+                self.committed_by_focus_loss = None;
                 if let Some(id) = field {
-                    self.composing = true;
+                    self.preedit = Some(text.clone());
                     self.compose(id, CompositionEvent::Preedit(text.clone()));
                 }
             }
             InputMethodEvent::Commit(text) => {
-                self.composing = false;
-                if let Some(id) = field {
+                self.preedit = None;
+                let repeats = self.committed_by_focus_loss.take().as_ref() == Some(text);
+                if let Some(id) = field.filter(|_| !repeats) {
                     self.compose(id, CompositionEvent::Committed(text.clone()));
                 }
             }
         }
     }
 
-    fn finish_composition(&mut self) {
-        if let Some(id) = self.focused.filter(|_| self.composing) {
-            self.composing = false;
-            self.compose(id, CompositionEvent::Finished);
+    fn finish_composition(&mut self) -> Option<String> {
+        let (id, preedit) = self.focused.zip(self.preedit.take())?;
+        self.compose(id, CompositionEvent::Finished);
+        Some(preedit)
+    }
+
+    fn lose_composition(&mut self) {
+        if let Some(preedit) = self.finish_composition() {
+            self.committed_by_focus_loss = Some(preedit);
         }
     }
 
@@ -365,6 +384,7 @@ impl Focus {
             if self.is_composing() {
                 return;
             }
+            self.committed_by_focus_loss = None;
             if self.take_press(event.to_press()) {
                 return;
             }
@@ -446,11 +466,17 @@ impl Focus {
         if let Some(id) = frame.first_default {
             self.set(id, true);
         }
+        if !self
+            .focused
+            .is_some_and(|id| self.composing_fields.contains(&id))
+        {
+            self.preedit = None;
+        }
     }
 
     fn set(&mut self, id: Id, ring: bool) {
         if self.focused != Some(id) {
-            self.finish_composition();
+            self.lose_composition();
             self.space_held = None;
             self.reveal = ring.then_some(id);
         }
@@ -460,7 +486,7 @@ impl Focus {
     }
 
     fn clear(&mut self) {
-        self.finish_composition();
+        self.lose_composition();
         self.focused = None;
         self.ring = false;
         self.reveal = None;

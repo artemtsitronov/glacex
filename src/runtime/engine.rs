@@ -11,7 +11,9 @@ use crate::id::Id;
 use crate::input::HitMap;
 use crate::input::Mouse;
 use crate::input::Pointer;
-use crate::input::{FieldInput, Focus, FocusRequest, InputSnapshot, Key, Keyboard, Platform};
+use crate::input::{
+    FieldInput, Focus, FocusRequest, InputMethodEvent, InputSnapshot, Key, Keyboard, Platform,
+};
 use crate::store::Store;
 use crate::style::CursorIcon;
 use crate::text::TextMeasurer;
@@ -113,7 +115,8 @@ impl Engine {
         let disabled_ids = std::mem::take(&mut paint_context.disabled_ids);
         let focus_frame = std::mem::take(&mut paint_context.focus_frame);
         self.click_actions = std::mem::take(&mut paint_context.click_actions);
-        self.text_fields = std::mem::take(&mut paint_context.text_fields);
+        let text_fields = std::mem::take(&mut paint_context.text_fields);
+        let previous_fields = std::mem::replace(&mut self.text_fields, text_fields);
         let cursor_icons = std::mem::take(&mut paint_context.cursor_icons);
         #[cfg(debug_assertions)]
         let unreachable_cursors = std::mem::take(&mut paint_context.unreachable_cursors);
@@ -156,6 +159,12 @@ impl Engine {
                 self.warn_not_focusable(id);
             }
         }
+        let hidden_fields = previous_fields.into_iter().filter(|(id, _)| {
+            self.focus.finishes_composition(*id)
+                && !self.text_fields.iter().any(|(shown, _)| shown == id)
+        });
+        let hidden_fields: Vec<_> = hidden_fields.collect();
+        self.text_fields.extend(hidden_fields);
         let focused = self.focus.focused();
         request.wants_frame |= self.focus.wants_reveal()
             || focused != focused_while_painting
@@ -339,6 +348,8 @@ impl Engine {
         self.window_inactive = !active;
         if !active {
             self.cancel_input();
+            self.keyboard_mut()
+                .push_input_method(InputMethodEvent::WindowDeactivated);
         }
     }
 
@@ -374,7 +385,6 @@ mod tests {
     use crate::advanced::{Capabilities, State, Widget as WidgetDerive, take_pending_change};
     use crate::geometry::Constraints;
     use crate::id::IntoId;
-    use crate::input::InputMethodEvent;
     use crate::input::Interaction;
     use crate::test_util::{FakeText, fixed};
     use crate::widget::{Button, Checkbox, CheckboxState, Column};
@@ -2715,6 +2725,126 @@ mod tests {
         type_letter(&mut engine, "x");
         edit(&mut engine, &mut ui);
         assert_eq!(ui.expect::<TextInputState>("a").text(), "kadx");
+    }
+
+    #[test]
+    fn losing_focus_commits_once_and_ignores_only_the_repeated_commit() {
+        use InputMethodEvent::*;
+        let commit = || Commit("ka".to_string());
+        let empty = || Preedit(String::new());
+        let lose_focus: [fn(&mut Engine); 2] = [
+            |engine| click_at(engine, point(5.0, 30.0)),
+            |engine| engine.request_focus(vec![FocusRequest::Focus(Id::new("b"))]),
+        ];
+        let nothing: fn(&mut Engine) = |_| {};
+        for lose_focus in lose_focus {
+            for (events, action, expected) in [
+                (vec![empty(), commit(), Disabled], nothing, "old"),
+                (vec![Disabled, empty(), commit()], nothing, "old"),
+                (vec![empty(), commit(), commit()], nothing, "oldka"),
+                (
+                    vec![empty(), Commit("ki".to_string()), commit()],
+                    nothing,
+                    "oldkika",
+                ),
+                (vec![Enabled, commit()], nothing, "oldka"),
+                (
+                    vec![Preedit("k".to_string()), empty(), commit()],
+                    nothing,
+                    "oldka",
+                ),
+                (
+                    vec![commit()],
+                    |engine: &mut Engine| type_letter(engine, "x"),
+                    "oldxka",
+                ),
+                (
+                    vec![commit()],
+                    |engine| click_at(engine, point(45.0, 30.0)),
+                    "oldka",
+                ),
+            ] {
+                let (mut ui, mut engine) = composing_in_a();
+                compose(&mut engine, &[Preedit("ka".to_string())]);
+                edit(&mut engine, &mut ui);
+                finish_frame(&mut engine, &mut ui, &two_inputs());
+                lose_focus(&mut engine);
+                edit(&mut engine, &mut ui);
+                finish_frame(&mut engine, &mut ui, &two_inputs());
+                let state = ui.expect::<TextInputState>("a");
+                assert_eq!(state.text(), "kad");
+                assert_eq!(focused(&engine), Some(Id::new("b")));
+                ui.expect::<TextInputState>("b").set_caret(3);
+
+                finish_frame(&mut engine, &mut ui, &two_inputs());
+                action(&mut engine);
+                compose(&mut engine, &events);
+                edit(&mut engine, &mut ui);
+                let state = ui.expect::<TextInputState>("b");
+                assert_eq!(state.text(), expected);
+                assert_eq!(ui.expect::<TextInputState>("a").text(), "kad");
+            }
+        }
+    }
+
+    #[test]
+    fn a_cancelled_composition_is_never_inserted_when_the_input_method_is_then_disabled() {
+        use InputMethodEvent::*;
+        let empty = || Preedit(String::new());
+        for (ending, expected) in [
+            (vec![empty(), Disabled], "old"),
+            (vec![empty(), Commit(String::new()), Disabled], "old"),
+            (vec![Disabled], "kad"),
+        ] {
+            for frames in [1, 2] {
+                let (mut ui, mut engine) = composing_in_a();
+                compose(&mut engine, &[Enabled, Preedit("ka".to_string())]);
+                if frames == 2 {
+                    edit(&mut engine, &mut ui);
+                    finish_frame(&mut engine, &mut ui, &two_inputs());
+                }
+                compose(&mut engine, &ending);
+                edit(&mut engine, &mut ui);
+                let state = ui.expect::<TextInputState>("a");
+                assert_eq!(state.text(), expected);
+                assert_eq!(state.changed(), expected != "old");
+                if expected == "old" {
+                    assert_eq!(state.selection(), 0..2);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_inactive_window_commits_and_ignores_one_repeated_commit() {
+        let (mut ui, mut engine) = composing_in_a();
+        let commit = InputMethodEvent::Commit("ka".to_string());
+        compose(&mut engine, &[InputMethodEvent::Preedit("ka".to_string())]);
+        edit(&mut engine, &mut ui);
+        engine.set_window_active(false);
+        for expected in ["kad", "kad", "kakad"] {
+            edit(&mut engine, &mut ui);
+            assert_eq!(ui.expect::<TextInputState>("a").text(), expected);
+            finish_frame(&mut engine, &mut ui, &two_inputs());
+            compose(&mut engine, std::slice::from_ref(&commit));
+        }
+    }
+
+    #[test]
+    fn a_field_that_changes_while_composing_commits_or_drops_its_preedit() {
+        let input = || TextInput::new().id("a");
+        for (changed, expected) in [
+            (input().visible(false), "kad"),
+            (input().read_only(true), "old"),
+            (input().disabled(true), "old"),
+        ] {
+            let (mut ui, mut engine) = composing_in_a();
+            compose(&mut engine, &[InputMethodEvent::Preedit("ka".to_string())]);
+            edit(&mut engine, &mut ui);
+            finish_frame(&mut engine, &mut ui, &Column::new().child(changed));
+            let state = ui.expect::<TextInputState>("a");
+            assert_eq!(state.text(), expected);
+        }
     }
 
     type Taken = Rc<RefCell<Vec<(&'static str, KeyPress)>>>;

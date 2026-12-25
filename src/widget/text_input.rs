@@ -271,7 +271,7 @@ impl Widget for TextInput {
             placeholder: self.placeholder.clone(),
             placeholder_color: style.placeholder_color.resolve(weights),
             password: self.password,
-            read_only: self.read_only,
+            read_only: self.read_only || disabled,
             max_length: self.max_length,
             focused,
             window_active: !context.window_inactive,
