@@ -134,9 +134,24 @@ pub(crate) struct Keyboard {
     modifiers: Modifiers,
     held: Vec<(PhysicalKey, Option<Key>)>,
     events: Vec<KeyboardEvent>,
+    mouse_events: usize,
+    mouse_events_before: Vec<usize>,
 }
 
 impl Keyboard {
+    pub(crate) fn set_mouse_events(&mut self, count: usize) {
+        self.mouse_events = count;
+    }
+
+    fn push(&mut self, event: KeyboardEvent) {
+        self.events.push(event);
+        self.mouse_events_before.push(self.mouse_events);
+    }
+
+    pub(crate) fn events_in_order(&self) -> impl Iterator<Item = (usize, &KeyboardEvent)> {
+        self.mouse_events_before.iter().copied().zip(&self.events)
+    }
+
     pub(crate) fn set_modifiers(&mut self, modifiers: Modifiers) {
         self.modifiers = modifiers;
     }
@@ -155,7 +170,7 @@ impl Keyboard {
         let logical_key = logical_key(window_key, physical_key, self.modifiers);
         self.held.retain(|(held, _)| *held != physical_key);
         self.held.push((physical_key, logical_key));
-        self.events.push(KeyboardEvent::Key(KeyEvent {
+        self.push(KeyboardEvent::Key(KeyEvent {
             physical_key,
             logical_key,
             text: text.map(str::to_owned),
@@ -170,7 +185,7 @@ impl Keyboard {
             return;
         };
         let (_, logical_key) = self.held.remove(index);
-        self.events.push(KeyboardEvent::Key(KeyEvent {
+        self.push(KeyboardEvent::Key(KeyEvent {
             physical_key,
             logical_key,
             text: None,
@@ -184,7 +199,7 @@ impl Keyboard {
         self.modifiers = Modifiers::default();
         if !self.held.is_empty() {
             self.held.clear();
-            self.events.push(KeyboardEvent::Cancelled);
+            self.push(KeyboardEvent::Cancelled);
         }
     }
 
@@ -205,6 +220,8 @@ impl Keyboard {
 
     pub(crate) fn end_frame(&mut self) {
         self.events.clear();
+        self.mouse_events_before.clear();
+        self.mouse_events = 0;
     }
 }
 

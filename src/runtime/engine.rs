@@ -273,10 +273,11 @@ impl Engine {
 
     pub(crate) fn cancel_input(&mut self) {
         self.mouse.cancel();
-        self.keyboard.cancel();
+        self.keyboard_mut().cancel();
     }
 
     pub(crate) fn keyboard_mut(&mut self) -> &mut Keyboard {
+        self.keyboard.set_mouse_events(self.mouse.events().len());
         &mut self.keyboard
     }
 
@@ -2112,6 +2113,27 @@ mod tests {
             glide(&mut engine, &store, &tree);
             assert_eq!(scroll_state(&store).offset(), point(0.0, expected));
         }
+    }
+
+    #[test]
+    fn a_key_pressed_before_a_click_goes_to_the_widget_that_had_focus() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let tree = three_boxes(Checkbox::new(), Checkbox::new(), Checkbox::new());
+        frame_with(&mut engine, &store, &tree);
+        engine.request_focus(vec![FocusRequest::Focus(Id::new("a"))]);
+        frame_with(&mut engine, &store, &tree);
+
+        let enter = WindowKey::Named(NamedKey::Enter);
+        let code = PhysicalKey::Code(KeyCode::Enter);
+        engine.keyboard_mut().press(code, &enter, None, false);
+        move_to_second_box(&mut engine);
+        engine.mouse_mut().set_left(true, Instant::now());
+        frame_with(&mut engine, &store, &tree);
+
+        assert!(interaction_of(&store, "a").clicked());
+        assert!(!interaction_of(&store, "b").clicked());
+        assert_eq!(focused(&engine), Some(Id::new("b")));
     }
 
     #[test]

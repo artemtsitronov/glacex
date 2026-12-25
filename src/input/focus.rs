@@ -147,7 +147,11 @@ impl Focus {
     }
 
     pub(crate) fn update(&mut self, mouse: &Mouse, hits: &HitMap, keyboard: &Keyboard) {
-        for event in mouse.events() {
+        let mut keys = keyboard.events_in_order().peekable();
+        for (index, event) in mouse.events().iter().enumerate() {
+            while let Some((_, key)) = keys.next_if(|(mouse_events, _)| *mouse_events <= index) {
+                self.handle_keyboard_event(key, hits);
+            }
             if let MouseEvent::Pressed {
                 button: MouseButton::Left,
                 position,
@@ -161,11 +165,15 @@ impl Focus {
                 }
             }
         }
-        for event in keyboard.events() {
-            match event {
-                KeyboardEvent::Key(event) => self.handle_key(event, hits),
-                KeyboardEvent::Cancelled => self.space_held = None,
-            }
+        for (_, key) in keys {
+            self.handle_keyboard_event(key, hits);
+        }
+    }
+
+    fn handle_keyboard_event(&mut self, event: &KeyboardEvent, hits: &HitMap) {
+        match event {
+            KeyboardEvent::Key(event) => self.handle_key(event, hits),
+            KeyboardEvent::Cancelled => self.space_held = None,
         }
     }
 
