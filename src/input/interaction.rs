@@ -221,7 +221,7 @@ impl Pointer {
                 }
                 MouseEvent::Entered => self.outside = false,
                 MouseEvent::Left => self.outside = true,
-                MouseEvent::Cancelled => {
+                MouseEvent::Cancelled { .. } => {
                     self.active = Target::default();
                     self.right_active = Target::default();
                     self.pressed_on = Target::default();

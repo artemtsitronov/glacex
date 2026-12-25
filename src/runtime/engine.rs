@@ -2853,7 +2853,7 @@ mod tests {
             area.width(100).height(72)
         }
 
-        fn frame(engine: &mut Engine, ui: &mut Ui, root: &dyn Widget) {
+        fn frame(engine: &mut Engine, ui: &mut Ui, root: &dyn Widget) -> bool {
             edit(engine, ui);
             let window = Size {
                 width: 400.0,
@@ -2864,7 +2864,13 @@ mod tests {
                 scale_factor: 1.0,
                 theme: Theme::default(),
             };
-            engine.paint_frame(root, &ui.store, window, &mut FakeText::new(), frame_info);
+            let mut text = FakeText::new();
+            let request = engine.paint_frame(root, &ui.store, window, &mut text, frame_info);
+            request.wants_frame
+        }
+
+        fn settle(engine: &mut Engine, ui: &mut Ui, root: &dyn Widget) {
+            assert!((0..300).any(|_| !frame(engine, ui, root)));
         }
 
         fn shown(root: &dyn Widget) -> (Engine, Ui) {
@@ -3226,6 +3232,164 @@ mod tests {
                 frame(&mut engine, &mut ui, &area());
             }
             assert!((15.0..=37.0).contains(&caret_top(&engine)));
+        }
+
+        #[test]
+        fn a_held_drag_catches_up_with_the_wheel_without_moving_the_pointer() {
+            for text in long_texts() {
+                for precise in [true, false] {
+                    let (mut engine, mut ui) = focused_on(&area(), &text);
+                    scroll_away(&mut engine, &mut ui, 0.0);
+                    engine.mouse.move_to(point(50.0, 10.0));
+                    engine.mouse.set_left(true, Instant::now());
+                    frame(&mut engine, &mut ui, &area());
+                    let anchor = state(&mut ui).caret();
+                    engine.mouse.move_to(point(50.0, 50.0));
+                    settle(&mut engine, &mut ui, &area());
+                    let before = state(&mut ui).caret();
+                    if precise {
+                        engine.mouse.add_wheel(point(0.0, -100.0));
+                    } else {
+                        engine.mouse.add_wheel_notches(point(0.0, -100.0));
+                    }
+                    settle(&mut engine, &mut ui, &area());
+                    assert_eq!(state(&mut ui).offset().y, 100.0);
+                    let caught_up = state(&mut ui).caret();
+                    assert!(caught_up > before);
+                    assert_eq!(state(&mut ui).selection(), anchor..caught_up);
+                    engine.mouse.move_to(point(50.5, 50.0));
+                    settle(&mut engine, &mut ui, &area());
+                    assert_eq!(state(&mut ui).caret(), caught_up);
+                }
+            }
+        }
+
+        #[test]
+        fn keys_win_over_a_drag_whose_release_never_arrived() {
+            for text in long_texts() {
+                let (mut engine, mut ui) = focused_on(&area(), &text);
+                scroll_away(&mut engine, &mut ui, 215.0);
+                engine.mouse.move_to(point(50.0, 30.0));
+                engine.mouse.set_left(true, Instant::now());
+                frame(&mut engine, &mut ui, &area());
+                engine.mouse.move_to(point(50.0, 100.0));
+                frame(&mut engine, &mut ui, &area());
+                engine.mouse.add_wheel(point(0.0, -30.0));
+                frame(&mut engine, &mut ui, &area());
+                assert!(!state(&mut ui).selection().is_empty());
+                press_key(
+                    &mut engine,
+                    NamedKey::ArrowRight,
+                    KeyCode::ArrowRight,
+                    false,
+                );
+                frame(&mut engine, &mut ui, &area());
+                let caret = state(&mut ui).caret();
+                settle(&mut engine, &mut ui, &area());
+                assert_eq!(state(&mut ui).selection(), caret..caret);
+                type_letter(&mut engine, "a");
+                settle(&mut engine, &mut ui, &area());
+                assert_eq!(state(&mut ui).selection(), caret + 1..caret + 1);
+
+                engine.mouse.move_to(point(50.0, 40.0));
+                frame(&mut engine, &mut ui, &area());
+                assert!(!state(&mut ui).selection().is_empty());
+                state(&mut ui).set_caret(caret);
+                engine.mouse.enter();
+                engine.mouse.move_to(point(20.0, 20.0));
+                settle(&mut engine, &mut ui, &area());
+                assert_eq!(state(&mut ui).selection(), caret..caret);
+            }
+        }
+
+        fn inside_a_view(area_height: i32, above: i32) -> ScrollView {
+            let space = |height: i32| Label::new("").height(height);
+            let content = Column::new()
+                .gap(0)
+                .child(space(above))
+                .child(area().height(area_height))
+                .child(space(300));
+            ScrollView::new(content).id("outer").height(100)
+        }
+
+        fn outer(ui: &mut Ui) -> &mut ScrollViewState {
+            ui.expect::<ScrollViewState>("outer")
+        }
+
+        #[test]
+        fn an_outer_view_follows_the_caret_of_a_taller_text_area_and_nothing_else() {
+            for text in long_texts() {
+                for height in [2000, 300] {
+                    let view = inside_a_view(height, 30);
+                    let (mut engine, mut ui) = focused_on(&view, &text);
+                    settle(&mut engine, &mut ui, &view);
+                    let middle = text.len() / 2;
+                    for caret in [usize::MAX, 0, middle] {
+                        state(&mut ui).set_caret(caret);
+                        settle(&mut engine, &mut ui, &view);
+                        let top = caret_top(&engine);
+                        assert!((1.0..=79.0).contains(&top), "{height} {caret} {top}");
+                    }
+                    for (key, code) in [
+                        (NamedKey::ArrowDown, KeyCode::ArrowDown),
+                        (NamedKey::ArrowUp, KeyCode::ArrowUp),
+                        (NamedKey::PageUp, KeyCode::PageUp),
+                        (NamedKey::Enter, KeyCode::Enter),
+                        (NamedKey::Backspace, KeyCode::Backspace),
+                    ] {
+                        for away in [0.0, 5000.0] {
+                            state(&mut ui).set_caret(middle);
+                            settle(&mut engine, &mut ui, &view);
+                            outer(&mut ui).set_offset(point(0.0, away));
+                            settle(&mut engine, &mut ui, &view);
+                            let hidden = !(1.0..=79.0).contains(&caret_top(&engine));
+                            assert!(hidden || height == 300);
+                            press_key(&mut engine, key, code, false);
+                            settle(&mut engine, &mut ui, &view);
+                            let top = caret_top(&engine);
+                            let first_line = height == 2000 && code == KeyCode::PageUp;
+                            let highest = if first_line { 6.0 } else { 19.0 };
+                            assert!((highest..=61.0).contains(&top), "{height} {code:?} {top}");
+                        }
+                    }
+
+                    let inner = state(&mut ui).offset();
+                    let before = outer(&mut ui).offset().y;
+                    engine.mouse.leave();
+                    outer(&mut ui).set_offset(point(0.0, before + 7.0));
+                    for _ in 0..5 {
+                        frame(&mut engine, &mut ui, &view);
+                        assert_eq!(outer(&mut ui).offset().y, before + 7.0);
+                        assert_eq!(state(&mut ui).offset(), inner);
+                    }
+                    for y in [1.0, 99.0] {
+                        engine.mouse.enter();
+                        click(&mut engine, 50.0, y);
+                        settle(&mut engine, &mut ui, &view);
+                        assert_eq!(outer(&mut ui).offset().y, before + 7.0);
+                        assert_eq!(state(&mut ui).offset(), inner);
+                    }
+                }
+            }
+        }
+
+        #[test]
+        fn an_outer_view_stays_still_while_the_whole_text_area_is_visible() {
+            for text in long_texts() {
+                let view = inside_a_view(72, 100);
+                let (mut engine, mut ui) = focused_on(&view, &text);
+                settle(&mut engine, &mut ui, &view);
+                for shift in [72.0, 86.0, 100.0] {
+                    outer(&mut ui).set_offset(point(0.0, shift));
+                    for caret in [0, usize::MAX, text.len() / 2] {
+                        state(&mut ui).set_caret(caret);
+                        frame(&mut engine, &mut ui, &view);
+                        type_letter(&mut engine, "a");
+                        settle(&mut engine, &mut ui, &view);
+                        assert_eq!(outer(&mut ui).offset().y, shift);
+                    }
+                }
+            }
         }
 
         #[test]

@@ -24,7 +24,9 @@ pub(crate) enum MouseEvent {
     },
     Entered,
     Left,
-    Cancelled,
+    Cancelled {
+        position: Point,
+    },
 }
 
 #[derive(Default)]
@@ -47,6 +49,12 @@ impl Mouse {
         }
     }
 
+    pub(crate) fn enter(&mut self) {
+        if !self.outside {
+            self.cancel();
+        }
+    }
+
     pub(crate) fn leave(&mut self) {
         if !self.outside {
             self.outside = true;
@@ -57,7 +65,8 @@ impl Mouse {
     pub(crate) fn cancel(&mut self) {
         if self.held.contains(&true) {
             self.held = [false; 3];
-            self.events.push(MouseEvent::Cancelled);
+            let position = self.position;
+            self.events.push(MouseEvent::Cancelled { position });
         }
     }
 
@@ -70,6 +79,9 @@ impl Mouse {
     }
 
     fn set_button(&mut self, button: MouseButton, held: bool, click_count: u32) {
+        if held && self.is_held(button) {
+            self.cancel();
+        }
         let was_held = std::mem::replace(&mut self.held[button as usize], held);
         let position = self.position;
         if held && !was_held {
@@ -85,7 +97,7 @@ impl Mouse {
 
     /// Window layer calls this on button events (left). Also responsible for click_count
     pub(crate) fn set_left(&mut self, held: bool, now: Instant) {
-        if held && !self.is_held(MouseButton::Left) {
+        if held {
             let is_repeat = match self.last_press {
                 Some((last_time, last_position)) => {
                     let delta_x = self.position.x - last_position.x;
@@ -219,5 +231,34 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn a_release_that_never_arrived_ends_when_the_pointer_enters_or_presses_again() {
+        let now = Instant::now();
+        let pressed = || {
+            let mut mouse = Mouse::default();
+            mouse.set_left(true, now);
+            mouse.end_frame();
+            mouse
+        };
+        let mut mouse = pressed();
+        mouse.enter();
+        assert!(!mouse.is_held(MouseButton::Left));
+        assert!(matches!(mouse.events(), [MouseEvent::Cancelled { .. }]));
+
+        let mut mouse = pressed();
+        mouse.set_left(true, now);
+        assert!(mouse.is_held(MouseButton::Left));
+        assert!(matches!(
+            mouse.events(),
+            [MouseEvent::Cancelled { .. }, MouseEvent::Pressed { .. }]
+        ));
+
+        let mut mouse = pressed();
+        mouse.leave();
+        mouse.enter();
+        mouse.move_to(Point { x: 5.0, y: 5.0 });
+        assert!(mouse.is_held(MouseButton::Left));
     }
 }

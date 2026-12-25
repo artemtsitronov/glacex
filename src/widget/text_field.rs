@@ -170,6 +170,11 @@ pub(super) struct ShownText {
     is_empty: bool,
 }
 
+pub(super) enum Scrolled {
+    ToCaret(f32),
+    ByDragging(f32),
+}
+
 struct ShownCaretSpan {
     line: usize,
     left: f32,
@@ -192,11 +197,15 @@ struct Revealed {
     sizes: [f32; 3],
 }
 
+type EditMark = (usize, usize, u64);
+
 struct Drag {
     origin: Range<usize>,
     unit: SelectionUnit,
     pointer: Point,
     time: Instant,
+    follows_wheel: bool,
+    left_at: EditMark,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -379,13 +388,27 @@ impl TextField {
         }
     }
 
+    pub(super) fn follow_wheel(&mut self) {
+        if let Some(drag) = &mut self.drag {
+            drag.follows_wheel = true;
+        }
+    }
+
+    pub(super) fn caret_rect(&self, shown: &ShownText, look: &FieldLook, offset: f32) -> Rect {
+        let caret = self.shown_caret_span(shown.preedit.start);
+        let line_height = shown.style.line_height;
+        let top = look.area.y() + caret.line as f32 * line_height - offset;
+        let left = look.area.x() + caret.left;
+        Rect::new(left, top, CARET_WIDTH, line_height)
+    }
+
     pub(super) fn offset_showing_caret(
         &mut self,
         shown: &ShownText,
         look: &FieldLook,
         viewport: Rect,
         offset: f32,
-    ) -> Option<f32> {
+    ) -> Option<Scrolled> {
         let text_height = self.layout.size().height;
         let padding = viewport.height() - look.area.height();
         let max_scroll = (text_height + padding - viewport.height()).max(0.0);
@@ -401,7 +424,7 @@ impl TextField {
         self.revealed = revealed;
         let placed_by_pointer = std::mem::take(&mut self.placed_by_pointer);
         if let Some(dragged_to) = self.dragged_to.take() {
-            return Some(dragged_to.min(max_scroll));
+            return Some(Scrolled::ByDragging(dragged_to.min(max_scroll)));
         }
         if !look.focused || !changed || placed_by_pointer {
             return None;
@@ -409,14 +432,14 @@ impl TextField {
         let line_height = shown.style.line_height;
         let line = self.shown_caret_span(shown.preedit.start).line;
         let top = look.area.y() - viewport.y() + line as f32 * line_height;
-        Some(offset_showing_with_margin(
+        Some(Scrolled::ToCaret(offset_showing_with_margin(
             top,
             top + line_height,
             offset.clamp(0.0, max_scroll),
             viewport.height(),
             max_scroll,
             line_height.min(look.area.height() / 4.0),
-        ))
+        )))
     }
 
     pub(crate) fn view(&mut self, font_system: &mut FontSystem, look: &FieldLook) -> FieldView {
@@ -742,6 +765,8 @@ impl TextField {
                     unit,
                     pointer: position,
                     time: now,
+                    follows_wheel: false,
+                    left_at: self.edit_mark(),
                 });
             }
             FieldEvent::ScrollbarPressed => {}
@@ -837,7 +862,12 @@ impl TextField {
         }))
     }
 
+    fn edit_mark(&self) -> EditMark {
+        (self.edit.anchor(), self.edit.caret(), self.edit.revision())
+    }
+
     fn drag_to(&mut self, pointer: Point, font_system: &mut FontSystem, now: Instant) {
+        let left_at = self.edit_mark();
         let (Some(drag), Some(painted)) = (&mut self.drag, &mut self.painted) else {
             return;
         };
@@ -848,7 +878,8 @@ impl TextField {
         } else {
             pointer.y - pointer.y.clamp(area.y(), area.bottom().max(area.y()))
         };
-        if drag.pointer == pointer && overshoot == 0.0 {
+        let rests = overshoot == 0.0 && !drag.follows_wheel;
+        if drag.pointer == pointer && (rests || drag.left_at != left_at) {
             return;
         }
         let elapsed = now.saturating_duration_since(drag.time).as_secs_f32();
@@ -873,6 +904,10 @@ impl TextField {
         refresh(&mut self.layout, &self.edit, font_system);
         if let Some(target) = self.position_under(pointer) {
             self.edit.select_units(origin, target, unit);
+        }
+        let left_at = self.edit_mark();
+        if let Some(drag) = &mut self.drag {
+            drag.left_at = left_at;
         }
     }
 

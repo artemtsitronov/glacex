@@ -342,8 +342,8 @@ impl Focus {
                         self.add_field_input(id, FieldInput::PrimaryPaste(position));
                     }
                 }
-                MouseEvent::Cancelled => {
-                    self.drag_to(mouse.position());
+                MouseEvent::Cancelled { position } => {
+                    self.drag_to(position);
                     self.dragging = None;
                 }
                 _ => {}

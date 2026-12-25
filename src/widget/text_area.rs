@@ -4,8 +4,8 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use super::text_field::{
-    self, FieldColors, FieldLook, FieldWheel, NATURAL_WIDTH, ShownText, TextField, draw_box,
-    state_weights,
+    self, FieldColors, FieldLook, FieldWheel, NATURAL_WIDTH, Scrolled, ShownText, TextField,
+    draw_box, state_weights,
 };
 use super::{LayoutContext, PaintContext, ScrollView, ScrollViewState, Widget, scroll_view};
 use crate::Theme;
@@ -24,6 +24,7 @@ pub struct TextAreaState {
     field: TextField,
     offset: Point,
     max_offset: Point,
+    outer_views_follow: bool,
 }
 
 impl Default for TextAreaState {
@@ -38,6 +39,7 @@ impl TextAreaState {
             field: TextField::new(text, false),
             offset: Point::default(),
             max_offset: Point::default(),
+            outer_views_follow: false,
         }
     }
 
@@ -264,6 +266,20 @@ fn padding(theme: Theme) -> Edges {
     }
 }
 
+fn show_in_outer_views(context: &mut PaintContext<'_>, caret: Rect, area: Rect) {
+    let mut room = caret.height();
+    let mut next = context.ancestors.scroll_frame;
+    while let Some(frame) = next.map(|index| &context.scroll_frames[index]) {
+        room = room.min((frame.rect.height() - caret.height()) / 2.0);
+        next = frame.parent;
+    }
+    let room = room.max(0.0);
+    let top = (caret.y() - room).max(area.y());
+    let bottom = (caret.bottom() + room).min(area.bottom());
+    let shown = Rect::new(caret.x(), top, caret.width(), (bottom - top).max(0.0));
+    context.scroll_into_view(shown);
+}
+
 fn field_of(store: &mut Store, id: Id) -> Option<&mut TextField> {
     store.get::<TextAreaState>(id).map(|state| &mut state.field)
 }
@@ -336,16 +352,32 @@ impl Widget for TextArea {
             text: look.text_style.color.unwrap_or(theme.text_primary),
             caret: style.caret_color.resolve(weights),
         };
+        let revealed_whole = context.focus.is_some_and(|focus| focus.reveals(field));
+        let turns_wheel = context.pointer.wheel() != Point::default();
         let shared = self.laid_out.clone();
         context.paint_with_fonts(move |context, font_system| {
             let page_height = look.area.size.height - look.text_style.line_height;
             let state = context.state_or_init(TextAreaState::default);
             let offset = state.offset;
             let (shown, height) = state.field.lay_out_lines(font_system, &look, page_height);
-            if let Some(y) = state
+            let scrolled = state
                 .field
-                .offset_showing_caret(&shown, &look, rect, offset.y)
-            {
+                .offset_showing_caret(&shown, &look, rect, offset.y);
+            state.outer_views_follow |= matches!(scrolled, Some(Scrolled::ToCaret(_)));
+            let follows = state.outer_views_follow && !revealed_whole;
+            state.outer_views_follow &= !follows;
+            if turns_wheel {
+                state.field.follow_wheel();
+            }
+            let y = match scrolled {
+                Some(Scrolled::ToCaret(y) | Scrolled::ByDragging(y)) => Some(y),
+                None => None,
+            };
+            let caret = state.field.caret_rect(&shown, &look, y.unwrap_or(offset.y));
+            if follows {
+                show_in_outer_views(context, caret, rect);
+            }
+            if let Some(y) = y {
                 scroll_view::stop_at(context.store, scroll_view, Point { x: 0.0, y });
             } else {
                 context

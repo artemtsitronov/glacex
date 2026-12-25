@@ -218,6 +218,10 @@ impl<A: App> ApplicationHandler for Runner<A> {
                 });
                 window.request_redraw();
             }
+            WindowEvent::CursorEntered { .. } => {
+                self.engine.mouse_mut().enter();
+                window.request_redraw();
+            }
             WindowEvent::CursorLeft { .. } => {
                 self.engine.mouse_mut().leave();
                 window.request_redraw();
