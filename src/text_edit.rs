@@ -33,15 +33,21 @@ pub(crate) enum LineMovement {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum CaretSide {
     #[default]
-    LineStart,
-    LineEnd,
+    Next,
+    Previous,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HorizontalDirection {
+    Left,
+    Right,
 }
 
 pub(crate) trait TextLines {
     fn count(&self) -> usize;
     fn range(&self, line: usize) -> Range<usize>;
-    fn horizontal_offset(&self, line: usize, position: usize) -> f32;
-    fn position_at(&self, line: usize, horizontal_offset: f32) -> usize;
+    fn horizontal_offset(&self, line: usize, position: usize, side: CaretSide) -> f32;
+    fn position_at(&self, line: usize, horizontal_offset: f32) -> (usize, CaretSide);
     fn lines_per_page(&self) -> usize;
 }
 
@@ -186,6 +192,9 @@ impl TextEdit {
             next_grapheme(&self.text, end)
         };
         self.select(caret, caret);
+        if kind != EditKind::DeletingForward {
+            self.side = CaretSide::Previous;
+        }
 
         let step = Step {
             position,
@@ -211,6 +220,10 @@ impl TextEdit {
 
     pub(crate) fn caret(&self) -> usize {
         self.caret
+    }
+
+    pub(crate) fn side(&self) -> CaretSide {
+        self.side
     }
 
     pub(crate) fn anchor(&self) -> usize {
@@ -268,7 +281,7 @@ impl TextEdit {
                 break;
             }
             found = line;
-            if self.side == CaretSide::LineEnd && self.caret <= range.end {
+            if self.side == CaretSide::Previous && self.caret <= range.end {
                 break;
             }
         }
@@ -288,7 +301,7 @@ impl TextEdit {
             LineMovement::Start => return self.place(lines.range(line).start, extend),
             LineMovement::End => {
                 self.place(lines.range(line).end, extend);
-                self.side = CaretSide::LineEnd;
+                self.side = CaretSide::Previous;
                 return;
             }
             LineMovement::Up => line.saturating_sub(1),
@@ -298,12 +311,11 @@ impl TextEdit {
         };
         let goal = self
             .goal_offset
-            .unwrap_or_else(|| lines.horizontal_offset(line, self.caret));
+            .unwrap_or_else(|| lines.horizontal_offset(line, self.caret, self.side));
         if target != line {
-            self.place(lines.position_at(target, goal), extend);
-            if self.caret == lines.range(target).end {
-                self.side = CaretSide::LineEnd;
-            }
+            let (position, side) = lines.position_at(target, goal);
+            self.place(position, extend);
+            self.side = side;
         } else if !extend {
             self.anchor = self.caret;
         }
@@ -560,20 +572,27 @@ mod tests {
         fn range(&self, line: usize) -> Range<usize> {
             self.ranges[line].clone()
         }
-        fn horizontal_offset(&self, line: usize, position: usize) -> f32 {
+        fn horizontal_offset(&self, line: usize, position: usize, _side: CaretSide) -> f32 {
             self.text[self.ranges[line].start..position]
                 .chars()
                 .map(|character| if character == 'i' { 4.0 } else { 10.0 })
                 .sum()
         }
-        fn position_at(&self, line: usize, horizontal_offset: f32) -> usize {
+        fn position_at(&self, line: usize, horizontal_offset: f32) -> (usize, CaretSide) {
             let distance = |position: &usize| {
-                (self.horizontal_offset(line, *position) - horizontal_offset).abs()
+                (self.horizontal_offset(line, *position, CaretSide::Next) - horizontal_offset).abs()
             };
             let range = self.range(line);
-            (range.start..=range.end)
+            let position = (range.start..=range.end)
                 .min_by(|first, second| distance(first).total_cmp(&distance(second)))
-                .unwrap()
+                .unwrap();
+            let at_end = position == range.end;
+            let side = if at_end {
+                CaretSide::Previous
+            } else {
+                CaretSide::Next
+            };
+            (position, side)
         }
         fn lines_per_page(&self) -> usize {
             3

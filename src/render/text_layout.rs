@@ -6,7 +6,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::geometry::{Point, Rect, Size};
 use crate::text::TextStyle;
-use crate::text_edit::{CaretSide, TextLines};
+use crate::text_edit::{CaretSide, HorizontalDirection, TextLines};
 
 const SELECTED_LINE_BREAK_WIDTH: f32 = 0.3;
 
@@ -19,19 +19,23 @@ struct Cell {
 }
 
 impl Cell {
-    fn leading_edge(&self) -> f32 {
-        if self.right_to_left {
+    fn edge(&self, side: CaretSide) -> f32 {
+        if self.is_right_edge(side) {
             self.right
         } else {
             self.left
         }
     }
 
-    fn trailing_edge(&self) -> f32 {
-        if self.right_to_left {
-            self.left
+    fn is_right_edge(&self, side: CaretSide) -> bool {
+        (side == CaretSide::Previous) != self.right_to_left
+    }
+
+    fn position_on(&self, direction: HorizontalDirection) -> (usize, CaretSide) {
+        if (direction == HorizontalDirection::Right) == self.right_to_left {
+            (self.range.start, CaretSide::Next)
         } else {
-            self.right
+            (self.range.end, CaretSide::Previous)
         }
     }
 
@@ -41,13 +45,12 @@ impl Cell {
             .max(0.0)
     }
 
-    fn nearest_position(&self, horizontal_offset: f32) -> usize {
-        let in_left_half = horizontal_offset < (self.left + self.right) / 2.0;
-        if in_left_half == self.right_to_left {
-            self.range.end
+    fn nearest_position(&self, horizontal_offset: f32) -> (usize, CaretSide) {
+        self.position_on(if horizontal_offset < (self.left + self.right) / 2.0 {
+            HorizontalDirection::Left
         } else {
-            self.range.start
-        }
+            HorizontalDirection::Right
+        })
     }
 }
 
@@ -55,6 +58,19 @@ struct Line {
     range: Range<usize>,
     width: f32,
     cells: Vec<Cell>,
+}
+
+impl Line {
+    fn cell_beside(&self, position: usize, side: CaretSide) -> Option<(&Cell, CaretSide)> {
+        let before = self.cells.iter().find(|cell| cell.range.end == position);
+        let after = self.cells.iter().find(|cell| cell.range.end > position);
+        let before = before.map(|cell| (cell, CaretSide::Previous));
+        let after = after.map(|cell| (cell, CaretSide::Next));
+        match side {
+            CaretSide::Previous => before.or(after),
+            CaretSide::Next => after.or(before),
+        }
+    }
 }
 
 struct Paragraph {
@@ -151,14 +167,7 @@ impl TextLayout {
     pub(crate) fn hit(&self, point: Point) -> (usize, CaretSide) {
         let last = self.count().saturating_sub(1);
         let line = ((point.y / self.style.line_height).max(0.0) as usize).min(last);
-        let position = self.position_at(line, point.x);
-        let range = self.range(line);
-        let side = if position == range.end && !range.is_empty() {
-            CaretSide::LineEnd
-        } else {
-            CaretSide::LineStart
-        };
-        (position, side)
+        self.position_at(line, point.x)
     }
 
     pub(crate) fn selection_rects(&self, selection: Range<usize>) -> Vec<Rect> {
@@ -223,20 +232,18 @@ impl TextLines for TextLayout {
         })
     }
 
-    fn horizontal_offset(&self, line: usize, position: usize) -> f32 {
+    fn horizontal_offset(&self, line: usize, position: usize, side: CaretSide) -> f32 {
         let Some((paragraph, line)) = self.line(line) else {
             return 0.0;
         };
         let position = position.saturating_sub(paragraph.start);
-        match line.cells.iter().find(|cell| cell.range.end > position) {
-            Some(cell) => cell.leading_edge(),
-            None => line.cells.last().map_or(0.0, Cell::trailing_edge),
-        }
+        line.cell_beside(position, side)
+            .map_or(0.0, |(cell, side)| cell.edge(side))
     }
 
-    fn position_at(&self, line: usize, horizontal_offset: f32) -> usize {
+    fn position_at(&self, line: usize, horizontal_offset: f32) -> (usize, CaretSide) {
         let Some((paragraph, line)) = self.line(line) else {
-            return 0;
+            return (0, CaretSide::Next);
         };
         let nearest = line
             .cells
@@ -246,10 +253,10 @@ impl TextLines for TextLayout {
                 let distance = |cell: &Cell| cell.distance(horizontal_offset);
                 distance(first).total_cmp(&distance(second))
             });
-        paragraph.start
-            + nearest.map_or(line.range.start, |cell| {
-                cell.nearest_position(horizontal_offset)
-            })
+        let (position, side) = nearest.map_or((line.range.start, CaretSide::Next), |cell| {
+            cell.nearest_position(horizontal_offset)
+        });
+        (paragraph.start + position, side)
     }
 
     fn lines_per_page(&self) -> usize {
@@ -326,7 +333,7 @@ fn laid_out_line(text: &str, range: Range<usize>, line: &LayoutLine) -> Line {
     }
 
     let first = cells.iter().find_map(|(_, cell)| cell.as_ref());
-    let mut edge = first.map_or(0.0, Cell::leading_edge);
+    let mut edge = first.map_or(0.0, |cell| cell.edge(CaretSide::Next));
     let mut right_to_left = first.is_some_and(|cell| cell.right_to_left);
     let cells = cells
         .into_iter()
@@ -337,7 +344,7 @@ fn laid_out_line(text: &str, range: Range<usize>, line: &LayoutLine) -> Line {
                 right: edge,
                 right_to_left,
             });
-            edge = cell.trailing_edge();
+            edge = cell.edge(CaretSide::Previous);
             right_to_left = cell.right_to_left;
             cell
         })
@@ -406,8 +413,8 @@ mod tests {
             let range = layout.range(line);
             for (index, _) in text[range.clone()].trim_end().grapheme_indices(true) {
                 let position = range.start + index;
-                let offset = layout.horizontal_offset(line, position);
-                let hits = [-0.1, 0.1].map(|nudge| layout.position_at(line, offset + nudge));
+                let offset = layout.horizontal_offset(line, position, CaretSide::Next);
+                let hits = [-0.1, 0.1].map(|nudge| layout.position_at(line, offset + nudge).0);
                 assert!(hits.contains(&position), "{position} was hit as {hits:?}");
             }
         }
@@ -416,7 +423,8 @@ mod tests {
     #[test]
     fn right_to_left_letters_run_leftwards_inside_a_left_to_right_line() {
         let layout = layout(MIXED, None);
-        let offsets = [0, 1, 3, 5, 7, 10].map(|position| layout.horizontal_offset(0, position));
+        let offsets = [0, 1, 3, 5, 7, 10]
+            .map(|position| layout.horizontal_offset(0, position, CaretSide::Next));
         let [a, b, first, second, third, c] = offsets;
 
         assert!(a < b && b < third && third < second && second < first && first < c);
@@ -429,8 +437,8 @@ mod tests {
 
         let after_first = layout.hit(Point { x: 500.0, y: 5.0 });
         let before_second = layout.hit(Point { x: -5.0, y: 25.0 });
-        assert_eq!(after_first, (end, CaretSide::LineEnd));
-        assert_eq!(before_second, (end, CaretSide::LineStart));
+        assert_eq!(after_first, (end, CaretSide::Previous));
+        assert_eq!(before_second, (end, CaretSide::Next));
 
         let below = layout.hit(Point { x: 500.0, y: 900.0 });
         assert_eq!(below.0, "anextremelylongwordwithoutspaces".len());
@@ -458,7 +466,7 @@ mod tests {
     fn a_selection_across_a_direction_change_is_drawn_in_pieces() {
         let layout = layout(MIXED, None);
         let rects = layout.selection_rects(1..5);
-        let offset = |position| layout.horizontal_offset(0, position);
+        let offset = |position| layout.horizontal_offset(0, position, CaretSide::Next);
 
         assert_eq!(rects.len(), 2);
         assert_eq!(rects[0].x(), offset(1));
@@ -528,5 +536,20 @@ mod tests {
         let lines = layout.buffer.lines.iter();
         let kept: Vec<bool> = lines.map(|line| line.metadata().is_some()).collect();
         assert_eq!(kept, [true, false, true]);
+    }
+
+    #[test]
+    fn a_letter_typed_before_right_to_left_text_keeps_the_caret_beside_it() {
+        let mut edit = TextEdit::new("a\u{5d0}\u{5d1}");
+        edit.select(1, 1);
+        edit.type_text("b");
+        let layout = layout(edit.text(), None);
+
+        let caret = layout.horizontal_offset(0, edit.caret(), edit.side());
+        let end_of_line = layout.size().width;
+        assert_eq!(edit.caret(), 2);
+        assert!(caret > layout.horizontal_offset(0, 1, CaretSide::Next));
+        assert!(caret < end_of_line);
+        assert_eq!(layout.horizontal_offset(0, 2, CaretSide::Next), end_of_line);
     }
 }
