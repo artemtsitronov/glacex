@@ -1,11 +1,15 @@
 use std::ops::Range;
 use std::time::Instant;
 
+#[cfg(feature = "accessibility")]
+use super::AccessibilityContext;
 use super::text_field::{
-    FieldColors, FieldLook, NATURAL_WIDTH, TextField, draw_box, padding, state_weights,
+    FieldColors, FieldLook, NATURAL_WIDTH, TextField, draw_box, padding, spoken_name, state_weights,
 };
 use super::{LayoutContext, PaintContext, Widget};
 use crate::Theme;
+#[cfg(feature = "accessibility")]
+use crate::accessibility::{Role, TextFieldDescription};
 use crate::advanced::derive_support::mark_changed;
 use crate::advanced::{LayoutProps, Style, StyleMask, Widget as WidgetDerive};
 use crate::geometry::{Constraints, Rect, Size};
@@ -119,6 +123,7 @@ pub struct TextInput {
     style: TextInputStyle,
     default_text: String,
     placeholder: String,
+    accessibility_label: String,
     password: bool,
     read_only: bool,
     max_length: Option<usize>,
@@ -135,6 +140,7 @@ impl TextInput {
             style: TextInputStyle::new(),
             default_text: String::new(),
             placeholder: String::new(),
+            accessibility_label: String::new(),
             password: false,
             read_only: false,
             max_length: None,
@@ -148,6 +154,11 @@ impl TextInput {
 
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
         self.placeholder = placeholder.into();
+        self
+    }
+
+    pub fn accessibility_label(mut self, accessibility_label: impl Into<String>) -> Self {
+        self.accessibility_label = accessibility_label.into();
         self
     }
 
@@ -210,6 +221,7 @@ impl Widget for TextInput {
         context.state_or_init(|| TextInputState::new(&self.default_text));
         context.set_cursor_icon(style.cursor.resolve(weights));
         context.ignore_activation();
+        context.expect_name(spoken_name(&self.accessibility_label, &self.placeholder));
         if self.read_only {
             context.add_read_only_text_field(field_of, true);
         } else {
@@ -261,6 +273,24 @@ impl Widget for TextInput {
                 context.add_scroll_region(rect, room, false);
             }
             view.draw(context, field, colors, takes_compositions);
+        });
+    }
+
+    #[cfg(feature = "accessibility")]
+    fn accessibility(&self, context: &mut AccessibilityContext) {
+        let text = context
+            .state::<TextInputState>()
+            .map(|state| state.text().to_owned());
+        context.set_text_field(TextFieldDescription {
+            role: if self.password {
+                Role::PasswordInput
+            } else {
+                Role::TextInput
+            },
+            name: spoken_name(&self.accessibility_label, &self.placeholder),
+            placeholder: &self.placeholder,
+            text: &text.unwrap_or_default(),
+            read_only: self.read_only,
         });
     }
 }

@@ -124,6 +124,12 @@ struct FieldMotion {
     focus: Fade,
 }
 
+pub(super) fn spoken_name<'a>(label: &'a str, placeholder: &'a str) -> Option<&'a str> {
+    [label, placeholder]
+        .into_iter()
+        .find(|name| !name.trim().is_empty())
+}
+
 pub(super) fn padding(theme: Theme) -> Edges {
     Edges {
         top: theme.metrics.control_pad_y,

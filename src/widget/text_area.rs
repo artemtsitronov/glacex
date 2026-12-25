@@ -3,12 +3,16 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::time::Instant;
 
+#[cfg(feature = "accessibility")]
+use super::AccessibilityContext;
 use super::text_field::{
     self, FieldColors, FieldLook, FieldWheel, NATURAL_WIDTH, Scrolled, ShownText, TextField,
-    draw_box, state_weights,
+    draw_box, spoken_name, state_weights,
 };
 use super::{LayoutContext, PaintContext, ScrollView, ScrollViewState, Widget, scroll_view};
 use crate::Theme;
+#[cfg(feature = "accessibility")]
+use crate::accessibility::{Role, TextFieldDescription};
 use crate::advanced::derive_support::mark_changed;
 use crate::advanced::{Capabilities, LayoutProps, Style, StyleMask, Widget as WidgetDerive};
 use crate::geometry::{Constraints, Point, Rect, Size};
@@ -196,6 +200,7 @@ pub struct TextArea {
     style: TextAreaStyle,
     default_text: String,
     placeholder: String,
+    accessibility_label: String,
     read_only: bool,
     max_length: Option<usize>,
     laid_out: SharedLayout,
@@ -217,6 +222,7 @@ impl TextArea {
             style: TextAreaStyle::new(),
             default_text: String::new(),
             placeholder: String::new(),
+            accessibility_label: String::new(),
             read_only: false,
             max_length: None,
             laid_out,
@@ -231,6 +237,11 @@ impl TextArea {
 
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
         self.placeholder = placeholder.into();
+        self
+    }
+
+    pub fn accessibility_label(mut self, accessibility_label: impl Into<String>) -> Self {
+        self.accessibility_label = accessibility_label.into();
         self
     }
 
@@ -309,6 +320,7 @@ impl Widget for TextArea {
         context.state_or_init(|| TextAreaState::new(&self.default_text));
         context.set_cursor_icon(style.cursor.resolve(weights));
         context.ignore_activation();
+        context.expect_name(spoken_name(&self.accessibility_label, &self.placeholder));
         if self.read_only {
             context.add_read_only_text_field(field_of, false);
         } else {
@@ -403,5 +415,19 @@ impl Widget for TextArea {
 
     fn arrange(&self, _context: &mut LayoutContext, rect: Rect) -> Vec<Rect> {
         vec![rect]
+    }
+
+    #[cfg(feature = "accessibility")]
+    fn accessibility(&self, context: &mut AccessibilityContext) {
+        let text = context
+            .state::<TextAreaState>()
+            .map(|state| state.text().to_owned());
+        context.set_text_field(TextFieldDescription {
+            role: Role::MultilineTextInput,
+            name: spoken_name(&self.accessibility_label, &self.placeholder),
+            placeholder: &self.placeholder,
+            text: &text.unwrap_or_default(),
+            read_only: self.read_only,
+        });
     }
 }

@@ -168,6 +168,8 @@ pub struct PaintContext<'a> {
     pub(crate) unreachable_cursors: Vec<(Id, String)>,
     #[cfg(debug_assertions)]
     pub(crate) unscrollable_views: Vec<(Id, String)>,
+    #[cfg(debug_assertions)]
+    pub(crate) unnamed_fields: Vec<(Id, String)>,
     focus_outline: Option<FocusOutline>,
     focus_ring: Option<FocusOutline>,
     font_paint: Option<FontPaint>,
@@ -220,6 +222,8 @@ impl<'a> PaintContext<'a> {
             unreachable_cursors: Vec::new(),
             #[cfg(debug_assertions)]
             unscrollable_views: Vec::new(),
+            #[cfg(debug_assertions)]
+            unnamed_fields: Vec::new(),
             focus_outline: None,
             focus_ring: None,
             font_paint: None,
@@ -316,6 +320,17 @@ impl<'a> PaintContext<'a> {
             self.cursor_icons.push((self.id, icon));
         }
     }
+
+    #[cfg(debug_assertions)]
+    fn expect_name(&mut self, name: Option<&str>) {
+        if name.is_none() {
+            self.unnamed_fields
+                .push((self.id, self.explicit_ids.path()));
+        }
+    }
+
+    #[cfg(not(debug_assertions))]
+    fn expect_name(&mut self, _name: Option<&str>) {}
 
     fn scroll_into_view(&mut self, mut rect: Rect) {
         let mut next = self.ancestors.scroll_frame;

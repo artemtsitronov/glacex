@@ -61,6 +61,8 @@ pub(crate) struct Engine {
     #[cfg(debug_assertions)]
     warned_scroll_ids: HashSet<Id>,
     #[cfg(debug_assertions)]
+    warned_name_ids: HashSet<Id>,
+    #[cfg(debug_assertions)]
     warned_ids: HashSet<Id>,
     #[cfg(all(test, debug_assertions))]
     warnings: Vec<String>,
@@ -127,6 +129,8 @@ impl Engine {
         let unreachable_cursors = std::mem::take(&mut paint_context.unreachable_cursors);
         #[cfg(debug_assertions)]
         let unscrollable_views = std::mem::take(&mut paint_context.unscrollable_views);
+        #[cfg(debug_assertions)]
+        let unnamed_fields = std::mem::take(&mut paint_context.unnamed_fields);
         #[cfg(feature = "accessibility")]
         let nodes = paint_context.accessibility.take();
         #[cfg(debug_assertions)]
@@ -205,6 +209,14 @@ impl Engine {
                 eprintln!("{warning}");
                 #[cfg(test)]
                 self.warnings.push(warning);
+            }
+        }
+        #[cfg(debug_assertions)]
+        for (id, path) in unnamed_fields {
+            if self.warned_name_ids.insert(id) {
+                log::warn!(
+                    "glacex: the text field at {path} has no name for screen readers. Give it an accessibility_label or a placeholder."
+                );
             }
         }
         request
@@ -3411,6 +3423,38 @@ mod tests {
             assert_eq!(state(&mut ui).text(), LINES);
         }
 
+        #[cfg(feature = "accessibility")]
+        #[test]
+        fn a_screen_reader_sees_one_node_that_scrolls_and_no_unfinished_text() {
+            use accesskit::Action::{ScrollDown, ScrollUp};
+            let (mut engine, mut ui) = (Engine::default(), Ui::default());
+            engine.accessibility.set_active(true);
+            settle(&mut engine, &mut ui, &area());
+            let node = reported(&engine, "a");
+            assert_eq!(engine.accessibility.tree("window", 1.0).nodes.len(), 2);
+            assert!(node.children().is_empty() && node.clips_children());
+            assert_eq!(
+                (node.scroll_y(), node.scroll_y_max()),
+                (Some(0.0), Some(100.0))
+            );
+            assert!(node.supports_action(ScrollDown) && !node.supports_action(ScrollUp));
+
+            engine
+                .accessibility
+                .receive(&request(ScrollDown, Id::new("a")));
+            settle(&mut engine, &mut ui, &area());
+            let offset = state(&mut ui).offset().y;
+            assert!(offset > 0.0);
+            assert_eq!(reported(&engine, "a").scroll_y(), Some(f64::from(offset)));
+
+            let (mut engine, mut ui) = focused_on(&area(), "one");
+            engine.accessibility.set_active(true);
+            let preedit = Ime::Preedit("two".to_string(), None);
+            compose(&mut engine, &InputMethodEvent::from_window(preedit));
+            settle(&mut engine, &mut ui, &area());
+            assert_eq!(reported(&engine, "a").value(), Some("one"));
+        }
+
         #[test]
         fn a_text_area_inside_a_scroll_view_passes_the_wheel_on_at_its_end() {
             let below = Label::new("below").height(300);
@@ -4370,5 +4414,87 @@ mod tests {
         assert_eq!(node.scroll_y_max(), Some(100.0));
         assert!(node.supports_action(ScrollUp) && node.supports_action(ScrollDown));
         assert!(!node.supports_action(Click));
+    }
+
+    #[cfg(feature = "accessibility")]
+    fn reported(engine: &Engine, id: &'static str) -> accesskit::Node {
+        let update = engine.accessibility.tree("window", 1.0);
+        let id = accesskit::NodeId(Id::new(id).to_hash());
+        let mut nodes = update.nodes.into_iter();
+        nodes.find(|(other, _)| *other == id).unwrap().1
+    }
+
+    #[cfg(feature = "accessibility")]
+    #[test]
+    fn text_fields_report_their_role_name_text_and_state() {
+        use accesskit::Action::{Click, Focus};
+        use accesskit::Role::{MultilineTextInput, PasswordInput, TextInput as SingleLine};
+        let (mut engine, mut ui) = (Engine::default(), Ui::default());
+        engine.accessibility.set_active(true);
+        let input = |id: &'static str| TextInput::new().id(id);
+        let secret = "a\u{1f44d}\u{1f3fd}hunter2";
+        let labelled = input("both").accessibility_label("Name").placeholder("Ada");
+        let blank = input("blank")
+            .accessibility_label(" ")
+            .placeholder("Search");
+        let password = input("password").password(true).default_text(secret);
+        let root = Column::new()
+            .child(labelled)
+            .child(blank)
+            .child(input("filled").placeholder("Search").default_text("x"))
+            .child(
+                password
+                    .accessibility_label("Password")
+                    .placeholder("Secret"),
+            )
+            .child(input("fixed").read_only(true))
+            .child(
+                crate::TextArea::new()
+                    .id("off")
+                    .default_text("a\nb")
+                    .disabled(true),
+            );
+        edit(&mut engine, &mut ui);
+        frame_with(&mut engine, &ui.store, &root);
+        for (id, role, name, placeholder, text) in [
+            ("both", SingleLine, Some("Name"), Some("Ada"), ""),
+            ("blank", SingleLine, Some("Search"), None, ""),
+            ("filled", SingleLine, Some("Search"), None, "x"),
+            (
+                "password",
+                PasswordInput,
+                Some("Password"),
+                None,
+                "\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}",
+            ),
+            ("fixed", SingleLine, None, None, ""),
+            ("off", MultilineTextInput, None, None, "a\nb"),
+        ] {
+            let node = reported(&engine, id);
+            assert_eq!(node.role(), role);
+            assert_eq!((node.label(), node.placeholder()), (name, placeholder));
+            assert_eq!(node.value(), Some(text));
+            assert_eq!(node.is_read_only(), id == "fixed");
+            assert_eq!(node.is_disabled(), id == "off");
+            assert_eq!(node.supports_action(Focus), id != "off");
+            assert!(!node.supports_action(Click));
+        }
+        let tree = format!("{:?}", engine.accessibility.tree("window", 1.0));
+        assert!(!tree.contains("hunter2"));
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn a_text_field_without_a_label_or_placeholder_is_noticed() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let root = Column::new()
+            .child(TextInput::new().id("labelled").accessibility_label("Name"))
+            .child(crate::TextArea::new().id("hinted").placeholder("Notes"))
+            .child(TextInput::new().id("empty").accessibility_label(""))
+            .child(crate::TextArea::new().id("neither"));
+        frame_with(&mut engine, &store, &root);
+        let unnamed = HashSet::from([Id::new("empty"), Id::new("neither")]);
+        assert_eq!(engine.warned_name_ids, unnamed);
     }
 }

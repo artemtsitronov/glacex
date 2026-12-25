@@ -14,6 +14,7 @@ use winit::window::Window;
 use crate::geometry::{Point, Rect};
 use crate::id::Id;
 use crate::input::Movement;
+use crate::render::masked;
 use crate::widget::{AccessibilityContext, Axis, PaintContext, Widget};
 
 const WINDOW_NODE: NodeId = NodeId(0);
@@ -26,10 +27,31 @@ pub(crate) enum Role {
     Button,
     CheckBox,
     ScrollView,
+    TextInput,
+    PasswordInput,
+    MultilineTextInput,
+}
+
+impl Role {
+    fn is_text_field(self) -> bool {
+        matches!(
+            self,
+            Role::TextInput | Role::PasswordInput | Role::MultilineTextInput
+        )
+    }
+}
+
+pub(crate) struct TextFieldDescription<'a> {
+    pub(crate) role: Role,
+    pub(crate) name: Option<&'a str>,
+    pub(crate) placeholder: &'a str,
+    pub(crate) text: &'a str,
+    pub(crate) read_only: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct ScrollPosition {
+    scroller: Id,
     offset: Point,
     max_offset: Point,
 }
@@ -38,6 +60,9 @@ struct ScrollPosition {
 pub(crate) struct Description {
     role: Role,
     label: Option<String>,
+    name: Option<String>,
+    placeholder: Option<String>,
+    read_only: bool,
     checked: Option<bool>,
     scroll: Option<ScrollPosition>,
 }
@@ -58,7 +83,26 @@ impl AccessibilityContext<'_> {
 
     pub(crate) fn set_scroll(&mut self, offset: Point, max_offset: Point) {
         self.description.role = Role::ScrollView;
-        self.description.scroll = Some(ScrollPosition { offset, max_offset });
+        self.description.scroll = Some(ScrollPosition {
+            scroller: self.id,
+            offset,
+            max_offset,
+        });
+    }
+
+    pub(crate) fn set_text_field(&mut self, field: TextFieldDescription<'_>) {
+        let description = &mut self.description;
+        let placeholder = (!field.placeholder.is_empty()).then_some(field.placeholder);
+        description.role = field.role;
+        description.name = field.name.map(str::to_owned);
+        description.placeholder = placeholder
+            .filter(|_| field.text.is_empty() && field.name != placeholder)
+            .map(str::to_owned);
+        description.label = Some(match field.role {
+            Role::PasswordInput => masked(field.text),
+            _ => field.text.to_owned(),
+        });
+        description.read_only = field.read_only;
     }
 
     pub(crate) fn state<S: 'static>(&mut self) -> Option<&mut S> {
@@ -76,23 +120,40 @@ struct WidgetNode {
     children: Vec<Id>,
 }
 
+#[derive(Clone, Copy, Default)]
+pub(crate) enum Parent {
+    #[default]
+    Window,
+    Node(usize),
+    TextField(usize),
+}
+
 #[derive(Default)]
 pub(crate) struct NodeList {
     nodes: Vec<WidgetNode>,
     known: HashSet<Id>,
     roots: Vec<Id>,
-    parent: Option<usize>,
+    parent: Parent,
 }
 
 impl NodeList {
-    fn open(&mut self, node: WidgetNode) -> Option<usize> {
+    fn open(&mut self, node: WidgetNode) -> Parent {
         let outer = self.parent;
+        if let Parent::TextField(field) = outer {
+            let scroll = &mut self.nodes[field].description.scroll;
+            *scroll = scroll.or(node.description.scroll);
+            return outer;
+        }
         if self.known.insert(node.id) {
             match outer {
-                Some(parent) => self.nodes[parent].children.push(node.id),
-                None => self.roots.push(node.id),
+                Parent::Node(parent) => self.nodes[parent].children.push(node.id),
+                _ => self.roots.push(node.id),
             }
-            self.parent = Some(self.nodes.len());
+            self.parent = if node.description.role.is_text_field() {
+                Parent::TextField(self.nodes.len())
+            } else {
+                Parent::Node(self.nodes.len())
+            };
             self.nodes.push(node);
         }
         outer
@@ -100,7 +161,7 @@ impl NodeList {
 }
 
 impl PaintContext<'_> {
-    pub(crate) fn open_node(&mut self, widget: &dyn Widget, bounds: Rect) -> Option<usize> {
+    pub(crate) fn open_node(&mut self, widget: &dyn Widget, bounds: Rect) -> Option<Parent> {
         self.accessibility.as_ref()?;
         let id = self.widget_id();
         let mut context = AccessibilityContext {
@@ -117,11 +178,11 @@ impl PaintContext<'_> {
             focusable: widget.is_focusable() && !self.is_disabled(),
             children: Vec::new(),
         };
-        self.accessibility.as_mut()?.open(node)
+        Some(self.accessibility.as_mut()?.open(node))
     }
 
-    pub(crate) fn close_node(&mut self, parent: Option<usize>) {
-        if let Some(list) = &mut self.accessibility {
+    pub(crate) fn close_node(&mut self, parent: Option<Parent>) {
+        if let (Some(list), Some(parent)) = (&mut self.accessibility, parent) {
             list.parent = parent;
         }
     }
@@ -173,17 +234,19 @@ impl Accessibility {
         let Some(node) = self.list.nodes.iter().find(|node| node.id == id) else {
             return;
         };
-        let scrolls = node.description.scroll.is_some();
+        let scroller = node.description.scroll.map(|scroll| scroll.scroller);
+        let scrolls = scroller.is_some();
+        let clickable = node.focusable && !node.description.role.is_text_field();
         let scroll = |axis: Axis, direction: f32| {
             let movement = match request.data {
                 Some(ActionData::ScrollUnit(ScrollUnit::Item)) => Movement::Lines(direction),
                 _ => Movement::Pages(direction),
             };
-            Action::Scroll(id, axis, movement)
+            Action::Scroll(scroller.unwrap_or(id), axis, movement)
         };
         let action = match request.action {
             accesskit::Action::Focus if node.focusable => Action::Focus(id),
-            accesskit::Action::Click if node.focusable => Action::Click(id),
+            accesskit::Action::Click if clickable => Action::Click(id),
             accesskit::Action::ScrollIntoView => Action::ScrollIntoView(id),
             accesskit::Action::ScrollUp if scrolls => scroll(Axis::Vertical, -1.0),
             accesskit::Action::ScrollDown if scrolls => scroll(Axis::Vertical, 1.0),
@@ -232,10 +295,22 @@ fn platform_node(widget: &WidgetNode, scale_factor: f64) -> Node {
         Role::Button => accesskit::Role::Button,
         Role::CheckBox => accesskit::Role::CheckBox,
         Role::ScrollView => accesskit::Role::ScrollView,
+        Role::TextInput => accesskit::Role::TextInput,
+        Role::PasswordInput => accesskit::Role::PasswordInput,
+        Role::MultilineTextInput => accesskit::Role::MultilineTextInput,
     };
     let mut node = Node::new(role);
     if let Some(label) = &widget.description.label {
         node.set_value(label.as_str());
+    }
+    if let Some(name) = &widget.description.name {
+        node.set_label(name.as_str());
+    }
+    if let Some(placeholder) = &widget.description.placeholder {
+        node.set_placeholder(placeholder.as_str());
+    }
+    if widget.description.read_only {
+        node.set_read_only();
     }
     if let Some(checked) = widget.description.checked {
         node.set_toggled(Toggled::from(checked));
@@ -252,11 +327,15 @@ fn platform_node(widget: &WidgetNode, scale_factor: f64) -> Node {
     }
     if widget.focusable {
         node.add_action(accesskit::Action::Focus);
-        if widget.description.scroll.is_none() {
+        let is_text_field = widget.description.role.is_text_field();
+        if widget.description.scroll.is_none() && !is_text_field {
             node.add_action(accesskit::Action::Click);
         }
     }
-    if let Some(ScrollPosition { offset, max_offset }) = widget.description.scroll {
+    if let Some(ScrollPosition {
+        offset, max_offset, ..
+    }) = widget.description.scroll
+    {
         node.set_clips_children();
         node.add_child_action(accesskit::Action::ScrollIntoView);
         node.set_scroll_x_min(0.0);
