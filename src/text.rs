@@ -1,5 +1,5 @@
 use crate::style::Color;
-use glyphon::{Family, Weight};
+use glyphon::{Attrs, Family, Metrics, Weight};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -82,6 +82,16 @@ impl TextStyle {
     pub const fn font_family(mut self, font_family: FontFamily) -> Self {
         self.font_family = font_family;
         self
+    }
+
+    pub(crate) fn to_metrics(self) -> Metrics {
+        Metrics::new(self.font_size, self.line_height)
+    }
+
+    pub(crate) fn to_attributes(self) -> Attrs<'static> {
+        Attrs::new()
+            .weight(self.weight.to_glyphon())
+            .family(self.font_family.to_glyphon())
     }
 }
 

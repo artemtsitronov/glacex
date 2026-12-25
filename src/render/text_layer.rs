@@ -4,8 +4,8 @@ use std::hash::{Hash, Hasher};
 
 use glyphon::cosmic_text::{Fallback, PlatformFallback};
 use glyphon::{
-    Attrs, Cache, ColorMode, FontSystem, Metrics, Resolution, Shaping, SwashCache, TextArea,
-    TextAtlas, TextBounds, TextRenderer, Viewport,
+    Cache, ColorMode, FontSystem, Metrics, Resolution, Shaping, SwashCache, TextArea, TextAtlas,
+    TextBounds, TextRenderer, Viewport,
 };
 use unicode_script::Script;
 use wgpu::{Device, MultisampleState, Queue, RenderPass, TextureFormat};
@@ -139,16 +139,10 @@ impl TextShaper {
             return key;
         }
 
-        let mut buffer = glyphon::Buffer::new(
-            &mut self.font_system,
-            Metrics::new(style.font_size, style.line_height),
-        );
+        let mut buffer = glyphon::Buffer::new(&mut self.font_system, style.to_metrics());
         buffer.set_size(None, None);
 
-        let attrs = Attrs::new()
-            .weight(style.weight.to_glyphon())
-            .family(style.font_family.to_glyphon());
-        buffer.set_text(text, &attrs, Shaping::Advanced, None);
+        buffer.set_text(text, &style.to_attributes(), Shaping::Advanced, None);
         buffer.shape_until_scroll(&mut self.font_system, false);
 
         let width = buffer
