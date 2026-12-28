@@ -165,6 +165,32 @@ impl TextEdit {
         }
     }
 
+    #[cfg(feature = "accessibility")]
+    pub(crate) fn replace_selection(&mut self, text: &str) {
+        let replacement = cleaned(text, self.single_line);
+        if !replacement.is_empty() || text.is_empty() {
+            self.edit(EditKind::Separate, &replacement, |_| {});
+        }
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub(crate) fn replace_all(&mut self, text: &str) {
+        let (anchor, caret) = (self.anchor, self.caret);
+        let (side, goal_offset) = (self.side, self.goal_offset);
+        let group = self.history.take_group();
+        self.select_all();
+        let replacement = cleaned(text, self.single_line);
+        let revision = self.revision;
+        if self.fitting(&replacement) != self.text {
+            self.replace_selection(text);
+        }
+        if self.revision == revision {
+            self.select(anchor, caret);
+            (self.side, self.goal_offset) = (side, goal_offset);
+            self.history.resume_group(group);
+        }
+    }
+
     fn insert_as(&mut self, kind: EditKind, inserted: &str) {
         let inserted = cleaned(inserted, self.single_line);
         if !inserted.is_empty() {
@@ -340,6 +366,14 @@ impl TextEdit {
         self.side = CaretSide::default();
         self.goal_offset = None;
         self.history.take_group();
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub(crate) fn select_to(&mut self, anchor: usize, (caret, side): (usize, CaretSide)) {
+        self.select(anchor, caret);
+        if self.caret == caret {
+            self.side = side;
+        }
     }
 
     pub(crate) fn select_all(&mut self) {

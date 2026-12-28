@@ -392,6 +392,9 @@ impl Widget for TextArea {
             let caret = state.field.caret_rect(&shown, &look, y.unwrap_or(offset.y));
             if follows {
                 show_in_outer_views(context, caret, rect);
+                if let Some(field) = field_of(context.store, field) {
+                    field.finish_showing();
+                }
             }
             if let Some(y) = y {
                 scroll_view::stop_at(context.store, scroll_view, Point { x: 0.0, y });

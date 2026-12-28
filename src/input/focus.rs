@@ -5,6 +5,8 @@ use crate::input::{
     HitMap, InputMethodEvent, Key, KeyPress, Keyboard, KeyboardEvent, Mouse, MouseButton,
     MouseEvent, Platform, TypedEvent,
 };
+#[cfg(feature = "accessibility")]
+use crate::text_edit::CaretSide;
 use crate::widget::Axis;
 use std::collections::HashSet;
 use std::ops::Range;
@@ -78,8 +80,22 @@ pub(crate) enum CompositionEvent {
     Finished,
 }
 
+#[cfg(feature = "accessibility")]
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum TextRequest {
+    SetText(String),
+    ReplaceSelection(String),
+    Select {
+        anchor: usize,
+        caret: (usize, CaretSide),
+    },
+    Show(usize),
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum FieldInput {
+    #[cfg(feature = "accessibility")]
+    Request(TextRequest),
     Event(FieldEvent),
     PrimaryPaste(Point),
     Composition(CompositionEvent),
@@ -251,6 +267,14 @@ impl Focus {
         if !self.without_activation.contains(&id) {
             self.clicked.push(id);
         }
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub(crate) fn request_text(&mut self, id: Id, request: TextRequest) {
+        if self.focused == Some(id) {
+            self.finish_and_remember_composition();
+        }
+        self.add_field_input(id, FieldInput::Request(request));
     }
 
     #[cfg(feature = "accessibility")]

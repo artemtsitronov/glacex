@@ -14,6 +14,8 @@ use crate::clipboard::Clipboard;
 use crate::draw_queue::{ShapeElement, TextElement};
 use crate::geometry::{MeasurablePath, Point, Rect, snap_to_device_pixel};
 use crate::id::Id;
+#[cfg(feature = "accessibility")]
+use crate::input::TextRequest;
 use crate::input::{
     CompositionEvent, EditCommand, FieldEvent, Key, KeyCommand, Platform, ScrollRoom,
     arrow_command, key_command,
@@ -239,6 +241,13 @@ struct ShownCaret {
     composition: u64,
 }
 
+#[cfg(feature = "accessibility")]
+struct Committed {
+    replaced: Range<usize>,
+    inserted_end: usize,
+    revisions: [u64; 2],
+}
+
 pub(crate) struct TextField {
     edit: TextEdit,
     preedit: String,
@@ -263,6 +272,9 @@ pub(crate) struct TextField {
     cancelled: bool,
     #[cfg(feature = "accessibility")]
     spoken: Option<((u64, u64), SpokenText)>,
+    #[cfg(feature = "accessibility")]
+    committed: Option<Committed>,
+    shown_position: Option<usize>,
 }
 
 impl Default for TextField {
@@ -291,6 +303,9 @@ impl Default for TextField {
             cancelled: false,
             #[cfg(feature = "accessibility")]
             spoken: None,
+            #[cfg(feature = "accessibility")]
+            committed: None,
+            shown_position: None,
         }
     }
 }
@@ -422,11 +437,30 @@ impl TextField {
     }
 
     pub(super) fn caret_rect(&self, shown: &ShownText, look: &FieldLook, offset: f32) -> Rect {
-        let caret = self.shown_caret_span(shown.preedit.start);
+        let caret = self.revealed_span(shown);
         let line_height = shown.style.line_height;
         let top = look.area.y() + caret.line as f32 * line_height - offset;
         let left = look.area.x() + caret.left;
         Rect::new(left, top, CARET_WIDTH, line_height)
+    }
+
+    fn revealed_span(&self, shown: &ShownText) -> ShownCaretSpan {
+        let Some(position) = self.shown_position else {
+            return self.shown_caret_span(shown.preedit.start);
+        };
+        let line = line_of((position, CaretSide::Next), &self.layout);
+        let offset = self
+            .layout
+            .horizontal_offset(line, position, CaretSide::Next);
+        ShownCaretSpan {
+            line,
+            left: offset,
+            right: offset,
+        }
+    }
+
+    pub(super) fn finish_showing(&mut self) {
+        self.shown_position = None;
     }
 
     pub(super) fn offset_showing_caret(
@@ -453,11 +487,12 @@ impl TextField {
         if let Some(dragged_to) = self.dragged_to.take() {
             return Some(Scrolled::ByDragging(dragged_to.min(max_scroll)));
         }
-        if !look.focused || !changed || placed_by_pointer {
+        let follows_caret = look.focused && changed && !placed_by_pointer;
+        if !follows_caret && self.shown_position.is_none() {
             return None;
         }
         let line_height = shown.style.line_height;
-        let line = self.shown_caret_span(shown.preedit.start).line;
+        let line = self.revealed_span(shown).line;
         let top = look.area.y() - viewport.y() + line as f32 * line_height;
         Some(Scrolled::ToCaret(offset_showing_with_margin(
             top,
@@ -863,7 +898,57 @@ impl TextField {
 
     fn commit(&mut self, text: &str) {
         let revision = self.edit.revision();
+        #[cfg(feature = "accessibility")]
+        let (replaced, length) = (self.edit.selection(), self.edit.text().len());
         self.edit.type_text(text);
+        self.changed |= self.edit.revision() != revision;
+        #[cfg(feature = "accessibility")]
+        if self.edit.revision() != revision {
+            self.committed = Some(Committed {
+                inserted_end: replaced.end + self.edit.text().len() - length,
+                replaced,
+                revisions: [revision, self.edit.revision()],
+            });
+        }
+    }
+
+    #[cfg(feature = "accessibility")]
+    fn reported_position(&self, position: usize) -> usize {
+        let reported = self.spoken.as_ref().map(|((revision, _), _)| *revision);
+        let committed = self.committed.as_ref().filter(|committed| {
+            reported == Some(committed.revisions[0])
+                && self.edit.revision() == committed.revisions[1]
+        });
+        match committed {
+            Some(committed)
+                if position >= committed.replaced.end && position > committed.replaced.start =>
+            {
+                position - committed.replaced.end + committed.inserted_end
+            }
+            Some(committed) => position.min(committed.replaced.start),
+            None => position,
+        }
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub(crate) fn handle_request(&mut self, request: &TextRequest) {
+        self.placed_by_pointer = false;
+        let revision = self.edit.revision();
+        match request {
+            TextRequest::SetText(text) => self.edit.replace_all(text),
+            TextRequest::ReplaceSelection(text) => self.edit.replace_selection(text),
+            TextRequest::Select {
+                anchor,
+                caret: (caret, side),
+            } => {
+                let anchor = self.reported_position(*anchor);
+                let caret = self.reported_position(*caret);
+                self.edit.select_to(anchor, (caret, *side));
+            }
+            TextRequest::Show(position) => {
+                self.shown_position = Some(self.reported_position(*position));
+            }
+        }
         self.changed |= self.edit.revision() != revision;
     }
 

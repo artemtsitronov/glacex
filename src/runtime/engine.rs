@@ -252,6 +252,10 @@ impl Engine {
                     self.focus.click(id);
                     Ok(())
                 }
+                crate::accessibility::Action::Text(id, request) => {
+                    self.focus.request_text(id, request);
+                    Ok(())
+                }
                 crate::accessibility::Action::ScrollIntoView(id) => {
                     self.focus.scroll_into_view(id);
                     Ok(())
@@ -336,6 +340,8 @@ impl Engine {
                             field.paste_primary(*position, is_dragging, &mut context);
                         }
                         FieldInput::Composition(event) => field.compose(event),
+                        #[cfg(feature = "accessibility")]
+                        FieldInput::Request(request) => field.handle_request(request),
                     }
                 }
                 let Some(press) = presses.get(index) else {
@@ -3580,6 +3586,253 @@ mod tests {
             );
             settle(&mut engine, &mut ui, &area());
             assert_eq!(read(&engine), ("xyz two".to_string(), String::new()));
+        }
+
+        #[cfg(feature = "accessibility")]
+        fn ask(engine: &mut Engine, action: accesskit::Action, data: accesskit::ActionData) {
+            let data = Some(data);
+            engine.accessibility.receive(&accesskit::ActionRequest {
+                data,
+                ..request(action, Id::new("a"))
+            });
+        }
+
+        #[cfg(feature = "accessibility")]
+        fn ask_text(engine: &mut Engine, action: accesskit::Action, text: &str) {
+            ask(engine, action, accesskit::ActionData::Value(text.into()));
+        }
+
+        #[cfg(feature = "accessibility")]
+        fn ask_selection(engine: &mut Engine, ends: [usize; 2]) {
+            let tree = engine.accessibility.tree("window", 1.0);
+            let reader = accesskit_consumer::Tree::new(tree, true);
+            let nodes = reader.state();
+            let id = accesskit::NodeId(Id::new("a").to_hash());
+            let mut open: Vec<_> = nodes.root().children().collect();
+            let field = loop {
+                let node = open.pop().unwrap();
+                if node.locate().0 == id {
+                    break node;
+                }
+                open.extend(node.children());
+            };
+            let at = |index| field.text_position_from_global_usv_index(index).unwrap();
+            let mut range = at(ends[0].min(ends[1])).to_degenerate_range();
+            range.set_end(at(ends[0].max(ends[1])));
+            let mut selection = range.to_text_selection();
+            if ends[0] > ends[1] {
+                std::mem::swap(&mut selection.anchor, &mut selection.focus);
+            }
+            let data = accesskit::ActionData::SetTextSelection(selection);
+            ask(engine, accesskit::Action::SetTextSelection, data);
+        }
+
+        #[cfg(feature = "accessibility")]
+        #[test]
+        fn a_screen_reader_sets_the_text_as_one_edit_of_the_user() {
+            use accesskit::Action::{ReplaceSelectedText, SetValue};
+
+            for (action, limit, given, text) in [
+                (SetValue, None, "x\u{7}\r\ny", "x\ny"),
+                (SetValue, None, "", ""),
+                (SetValue, Some(3), "abcdef", "abc"),
+                (ReplaceSelectedText, None, "X", "oXe two"),
+                (ReplaceSelectedText, None, "", "oe two"),
+                (ReplaceSelectedText, Some(8), "XYZ", "oXYe two"),
+            ] {
+                let mut root = TextArea::new().id("a").default_text("one two");
+                if let Some(limit) = limit {
+                    root = root.max_length(limit);
+                }
+                let (mut engine, mut ui) = shown(&root);
+                engine.accessibility.set_active(true);
+                state(&mut ui).set_selection(1..2);
+                frame(&mut engine, &mut ui, &root);
+                ask_text(&mut engine, action, given);
+                frame(&mut engine, &mut ui, &root);
+                assert_eq!(state(&mut ui).text(), text);
+                assert!(state(&mut ui).changed());
+                assert_eq!(focused(&engine), None);
+                frame(&mut engine, &mut ui, &root);
+                assert!(!state(&mut ui).changed());
+
+                engine.request_focus(vec![FocusRequest::Focus(Id::new("a"))]);
+                frame(&mut engine, &mut ui, &root);
+                let control = Modifiers::from_window(ModifiersState::CONTROL);
+                engine.keyboard.set_modifiers(control);
+                let code = PhysicalKey::Code(KeyCode::KeyZ);
+                let key = WindowKey::Character("z".into());
+                engine.keyboard.press(code, &key, None, false);
+                frame(&mut engine, &mut ui, &root);
+                assert_eq!(state(&mut ui).text(), "one two");
+            }
+        }
+
+        #[cfg(feature = "accessibility")]
+        #[test]
+        fn a_screen_reader_edits_single_lines_and_passwords_by_character() {
+            for is_password in [false, true] {
+                let root = TextInput::new().id("a").password(is_password);
+                let (mut engine, mut ui) = shown(&root);
+                engine.accessibility.set_active(true);
+                frame(&mut engine, &mut ui, &root);
+                let action = accesskit::Action::SetValue;
+                ask_text(&mut engine, action, "\u{e9}\u{1f600}x\ny\n");
+                frame(&mut engine, &mut ui, &root);
+                ask_selection(&mut engine, [1, 2]);
+                let action = accesskit::Action::ReplaceSelectedText;
+                ask_text(&mut engine, action, "-");
+                frame(&mut engine, &mut ui, &root);
+                let state = ui.expect::<TextInputState>("a");
+                assert_eq!((state.text(), state.caret()), ("\u{e9}-x y", 3));
+            }
+        }
+
+        #[cfg(feature = "accessibility")]
+        #[test]
+        fn a_screen_reader_changes_nothing_without_a_difference_or_permission() {
+            use accesskit::Action::{ReplaceSelectedText, SetValue};
+
+            let plain = || TextArea::new().id("a").default_text("one two");
+            for (root, action, given, selects) in [
+                (plain(), SetValue, "one two", true),
+                (plain(), SetValue, "\u{7}", true),
+                (plain().max_length(7), SetValue, "one two three", true),
+                (plain().read_only(true), SetValue, "x", true),
+                (plain().read_only(true), ReplaceSelectedText, "x", true),
+                (plain().disabled(true), SetValue, "x", false),
+                (plain().disabled(true), ReplaceSelectedText, "x", false),
+            ] {
+                let (mut engine, mut ui) = shown(&root);
+                engine.accessibility.set_active(true);
+                state(&mut ui).set_selection(1..2);
+                frame(&mut engine, &mut ui, &root);
+                ask_text(&mut engine, action, given);
+                frame(&mut engine, &mut ui, &root);
+                assert_eq!(state(&mut ui).text(), "one two");
+                assert_eq!(state(&mut ui).selection(), 1..2);
+                assert!(!state(&mut ui).changed());
+
+                ask_selection(&mut engine, [6, 4]);
+                frame(&mut engine, &mut ui, &root);
+                let expected = if selects { (4..6, 4) } else { (1..2, 2) };
+                let state = state(&mut ui);
+                assert_eq!((state.selection(), state.caret()), expected);
+                assert!(!state.changed());
+                assert_eq!(ui.clipboard.read_primary(), None);
+                let node = reported(&engine, "a");
+                assert_eq!(
+                    node.supports_action(SetValue),
+                    selects && !given.contains('x')
+                );
+                let selecting = accesskit::Action::SetTextSelection;
+                assert_eq!(node.supports_action(selecting), selects);
+            }
+        }
+
+        #[cfg(feature = "accessibility")]
+        #[test]
+        fn a_screen_reader_places_the_caret_on_either_side_of_a_wrap() {
+            let root = TextArea::new().id("a").default_text("aaaa bbbb cccc");
+            let root = root.width(80).height(72);
+            let (mut engine, mut ui) = focused_on(&root, "aaaa bbbb cccc");
+            engine.accessibility.set_active(true);
+            frame(&mut engine, &mut ui, &root);
+            let runs = reported(&engine, "a").children().to_vec();
+            assert!(runs.len() > 1);
+            let tree = engine.accessibility.tree("window", 1.0);
+            let first = tree.nodes.iter().find(|(id, _)| *id == runs[0]).unwrap();
+            let length = first.1.character_lengths().len();
+            let mut tops = Vec::new();
+            for (node, character_index) in [(runs[0], length), (runs[1], 0)] {
+                let end = accesskit::TextPosition {
+                    node,
+                    character_index,
+                };
+                let selection = accesskit::TextSelection {
+                    anchor: end,
+                    focus: end,
+                };
+                let data = accesskit::ActionData::SetTextSelection(selection);
+                ask(&mut engine, accesskit::Action::SetTextSelection, data);
+                frame(&mut engine, &mut ui, &root);
+                assert_eq!(state(&mut ui).caret(), length);
+                let reported = reported(&engine, "a").text_selection().copied();
+                assert_eq!(reported, Some(selection));
+                tops.push(caret_top(&engine));
+            }
+            assert_eq!(tops[1] - tops[0], 20.0);
+        }
+
+        #[cfg(feature = "accessibility")]
+        #[test]
+        fn a_screen_reader_action_commits_the_composition_first() {
+            for (ends, text, selection, caret) in [
+                (None, "new", 3..3, 3),
+                (Some([7, 0]), "wxyz two", 0..8, 0),
+                (Some([0, 7]), "wxyz two", 0..8, 8),
+            ] {
+                let (mut engine, mut ui) = focused_on(&area(), "one two");
+                engine.accessibility.set_active(true);
+                state(&mut ui).set_selection(0..3);
+                settle(&mut engine, &mut ui, &area());
+                let preedit = Ime::Preedit("wxyz".to_string(), None);
+                compose(&mut engine, &InputMethodEvent::from_window(preedit));
+                settle(&mut engine, &mut ui, &area());
+                match ends {
+                    Some(ends) => ask_selection(&mut engine, ends),
+                    None => ask_text(&mut engine, accesskit::Action::SetValue, "new"),
+                }
+                frame(&mut engine, &mut ui, &area());
+                assert_eq!(state(&mut ui).text(), text);
+                assert_eq!(state(&mut ui).selection(), selection);
+                assert_eq!(state(&mut ui).caret(), caret);
+                assert!(!engine.focus.is_composing());
+                let late = Ime::Commit("wxyz".to_string());
+                compose(&mut engine, &InputMethodEvent::from_window(late));
+                frame(&mut engine, &mut ui, &area());
+                assert_eq!(state(&mut ui).text(), text);
+            }
+        }
+
+        #[cfg(feature = "accessibility")]
+        #[test]
+        fn a_screen_reader_shows_a_line_without_moving_the_caret() {
+            let text = "word\n".repeat(30);
+            let long = |height| TextArea::new().id("a").default_text(&text).height(height);
+            for is_focused in [false, true] {
+                for (root, scrolls_itself) in [
+                    (Column::new().child(long(72)), true),
+                    (
+                        Column::new().child(ScrollView::new(long(620)).id("outer").height(80)),
+                        false,
+                    ),
+                ] {
+                    let (mut engine, mut ui) = if is_focused {
+                        focused_on(&root, &text)
+                    } else {
+                        shown(&root)
+                    };
+                    engine.accessibility.set_active(true);
+                    state(&mut ui).set_caret(0);
+                    settle(&mut engine, &mut ui, &root);
+                    for line in [20, 2] {
+                        let run = reported(&engine, "a").children()[line];
+                        let scroll = accesskit::Action::ScrollIntoView;
+                        engine.accessibility.receive(&accesskit::ActionRequest {
+                            target_node: run,
+                            ..request(scroll, Id::new("a"))
+                        });
+                        settle(&mut engine, &mut ui, &root);
+                        assert_eq!(state(&mut ui).caret(), 0);
+                        assert_eq!(focused(&engine).is_some(), is_focused);
+                        let top = drawn(&engine).0 + line as f32 * 20.0;
+                        assert!((0.0..=60.0).contains(&top), "{line} {top}");
+                        let own = state(&mut ui).offset().y;
+                        assert_eq!(own > 0.0, scrolls_itself);
+                    }
+                }
+            }
         }
 
         #[cfg(feature = "accessibility")]

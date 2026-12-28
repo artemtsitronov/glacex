@@ -13,6 +13,7 @@ const LONGEST_CHARACTER: usize = u8::MAX as usize;
 struct TextRun {
     start: usize,
     character_starts: Vec<usize>,
+    end: usize,
     ends_with_line_break: bool,
     node: Node,
 }
@@ -78,6 +79,22 @@ impl TextRuns {
             node: run_id(field, index),
             character_index: starts.partition_point(|start| *start < position),
         }
+    }
+
+    pub(super) fn run_start(&self, field: Id, run: NodeId) -> Option<usize> {
+        let index = (0..self.runs.len()).find(|index| run_id(field, *index) == run)?;
+        Some(self.runs[index].start)
+    }
+
+    pub(super) fn place(&self, field: Id, position: TextPosition) -> Option<(usize, CaretSide)> {
+        let mut runs = self.runs.iter().enumerate();
+        let (_, run) = runs.find(|(index, _)| run_id(field, *index) == position.node)?;
+        let start = run.character_starts.get(position.character_index);
+        Some(match start {
+            Some(start) => (*start, CaretSide::Next),
+            None if run.ends_with_line_break || run.start == run.end => (run.end, CaretSide::Next),
+            None => (run.end, CaretSide::Previous),
+        })
     }
 
     pub(super) fn ids(&self, field: Id) -> Vec<NodeId> {
@@ -252,6 +269,7 @@ fn text_run(
     TextRun {
         start,
         character_starts,
+        end,
         ends_with_line_break: text[start..end].ends_with('\n'),
         node,
     }
@@ -267,6 +285,7 @@ fn empty_run(layout: &TextLayout, line: usize, start: usize) -> TextRun {
     TextRun {
         start,
         character_starts: Vec::new(),
+        end: start,
         ends_with_line_break: false,
         node,
     }

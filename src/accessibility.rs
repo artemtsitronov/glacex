@@ -16,10 +16,10 @@ use winit::window::Window;
 
 use crate::geometry::{Point, Rect};
 use crate::id::Id;
-use crate::input::Movement;
-pub(crate) use text_runs::{SpokenText, TextRuns};
-
+use crate::input::{Movement, TextRequest};
 use crate::widget::{AccessibilityContext, Axis, PaintContext, Widget};
+
+pub(crate) use text_runs::{SpokenText, TextRuns};
 
 const WINDOW_NODE: NodeId = NodeId(0);
 
@@ -195,8 +195,9 @@ impl PaintContext<'_> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Action {
+    Text(Id, TextRequest),
     Focus(Id),
     Click(Id),
     ScrollIntoView(Id),
@@ -240,8 +241,13 @@ impl Accessibility {
     pub(crate) fn receive(&mut self, request: &ActionRequest) {
         let id = Id::from_hash(request.target_node.0);
         let Some(node) = self.list.nodes.iter().find(|node| node.id == id) else {
+            self.actions.extend(self.show_run(request));
             return;
         };
+        if let Some(request) = self.text_request(node, request) {
+            self.actions.push(Action::Text(id, request));
+            return;
+        }
         let scroller = node.description.scroll.map(|scroll| scroll.scroller);
         let scrolls = scroller.is_some();
         let clickable = node.focusable && !node.description.role.is_text_field();
@@ -263,6 +269,42 @@ impl Accessibility {
             _ => return,
         };
         self.actions.push(action);
+    }
+
+    fn show_run(&self, request: &ActionRequest) -> Option<Action> {
+        if request.action != accesskit::Action::ScrollIntoView {
+            return None;
+        }
+        self.shown_texts().find_map(|(id, text)| {
+            let start = text.runs.run_start(id, request.target_node)?;
+            let node = self.list.nodes.iter().find(|node| node.id == id)?;
+            Some(match node.description.role {
+                Role::MultilineTextInput => Action::Text(id, TextRequest::Show(start)),
+                _ => Action::ScrollIntoView(id),
+            })
+        })
+    }
+
+    fn text_request(&self, node: &WidgetNode, request: &ActionRequest) -> Option<TextRequest> {
+        if node.disabled || !node.description.role.is_text_field() {
+            return None;
+        }
+        let is_editable = !node.description.read_only;
+        match (request.action, request.data.as_ref()?) {
+            (accesskit::Action::SetValue, ActionData::Value(text)) if is_editable => {
+                Some(TextRequest::SetText(text.to_string()))
+            }
+            (accesskit::Action::ReplaceSelectedText, ActionData::Value(text)) if is_editable => {
+                Some(TextRequest::ReplaceSelection(text.to_string()))
+            }
+            (accesskit::Action::SetTextSelection, ActionData::SetTextSelection(selection)) => {
+                let runs = &self.list.texts.get(&node.id)?.runs;
+                let (anchor, _) = runs.place(node.id, selection.anchor)?;
+                let caret = runs.place(node.id, selection.focus)?;
+                Some(TextRequest::Select { anchor, caret })
+            }
+            _ => None,
+        }
     }
 
     pub(crate) fn forget_sent(&mut self) {
@@ -364,6 +406,13 @@ fn platform_node(widget: &WidgetNode, text: Option<&SpokenText>, scale_factor: f
     });
     if widget.disabled {
         node.set_disabled();
+    }
+    if widget.description.role.is_text_field() && !widget.disabled {
+        node.add_action(accesskit::Action::SetTextSelection);
+        if !widget.description.read_only {
+            node.add_action(accesskit::Action::SetValue);
+            node.add_action(accesskit::Action::ReplaceSelectedText);
+        }
     }
     if widget.focusable {
         node.add_action(accesskit::Action::Focus);

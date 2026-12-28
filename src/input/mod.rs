@@ -5,6 +5,8 @@ mod key_bindings;
 mod keyboard;
 mod mouse;
 
+#[cfg(feature = "accessibility")]
+pub(crate) use focus::TextRequest;
 pub(crate) use focus::{
     Activation, CompositionEvent, FieldEvent, FieldInput, Focus, FocusFrame, FocusRequest, Movement,
 };
