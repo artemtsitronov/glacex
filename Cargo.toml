@@ -42,6 +42,7 @@ clipboard = ["dep:arboard"]
 strict = []
 
 [dev-dependencies]
+accesskit_consumer = "0.39.3"
 trybuild = "1"
 
 [workspace]

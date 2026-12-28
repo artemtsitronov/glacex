@@ -1,6 +1,7 @@
 mod text_runs;
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
@@ -209,6 +210,7 @@ pub(crate) struct Accessibility {
     actions: Vec<Action>,
     list: NodeList,
     focused: Option<Id>,
+    sent: HashMap<Id, Rc<TextRuns>>,
 }
 
 impl Accessibility {
@@ -263,7 +265,33 @@ impl Accessibility {
         self.actions.push(action);
     }
 
+    pub(crate) fn forget_sent(&mut self) {
+        self.sent.clear();
+    }
+
+    pub(crate) fn changes(&mut self, title: &str, scale_factor: f64) -> TreeUpdate {
+        let update = self.tree_without(&self.sent, title, scale_factor);
+        let texts = self.shown_texts();
+        self.sent = texts.map(|(id, text)| (id, text.runs.clone())).collect();
+        update
+    }
+
+    #[cfg(test)]
     pub(crate) fn tree(&self, title: &str, scale_factor: f64) -> TreeUpdate {
+        self.tree_without(&HashMap::new(), title, scale_factor)
+    }
+
+    fn shown_texts(&self) -> impl Iterator<Item = (Id, &SpokenText)> {
+        let nodes = self.list.nodes.iter();
+        nodes.filter_map(|node| Some((node.id, self.list.texts.get(&node.id)?)))
+    }
+
+    fn tree_without(
+        &self,
+        known: &HashMap<Id, Rc<TextRuns>>,
+        title: &str,
+        scale_factor: f64,
+    ) -> TreeUpdate {
         let mut window = Node::new(accesskit::Role::Window);
         window.set_label(title);
         window.set_children(node_ids(&self.list.roots));
@@ -274,9 +302,10 @@ impl Accessibility {
                 platform_node(node, self.list.texts.get(&node.id), scale_factor),
             )
         }));
-        for node in &self.list.nodes {
-            if let Some(text) = self.list.texts.get(&node.id) {
-                nodes.extend(text.runs.nodes(node.id));
+        for (field, text) in self.shown_texts() {
+            let runs = known.get(&field);
+            if !runs.is_some_and(|runs| Rc::ptr_eq(runs, &text.runs)) {
+                nodes.extend(text.runs.nodes(field));
             }
         }
         TreeUpdate {
@@ -376,6 +405,7 @@ fn platform_node(widget: &WidgetNode, text: Option<&SpokenText>, scale_factor: f
 #[derive(Default)]
 struct Shared {
     active: AtomicBool,
+    has_new_reader: AtomicBool,
     requests: Mutex<Vec<ActionRequest>>,
 }
 
@@ -394,6 +424,7 @@ impl Handler {
 
 impl ActivationHandler for Handler {
     fn request_initial_tree(&mut self) -> Option<TreeUpdate> {
+        self.shared.has_new_reader.store(true, Ordering::Release);
         self.shared.active.store(true, Ordering::Release);
         self.wake();
         None
@@ -457,10 +488,15 @@ impl ScreenReader {
         }
     }
 
-    pub(crate) fn end_frame(&mut self, accessibility: &Accessibility, window: &Window) {
+    pub(crate) fn end_frame(&mut self, accessibility: &mut Accessibility, window: &Window) {
         if accessibility.active {
-            self.adapter
-                .update_if_active(|| accessibility.tree(&window.title(), window.scale_factor()));
+            let shared = &self.shared;
+            self.adapter.update_if_active(|| {
+                if shared.has_new_reader.swap(false, Ordering::AcqRel) {
+                    accessibility.forget_sent();
+                }
+                accessibility.changes(&window.title(), window.scale_factor())
+            });
         }
     }
 }

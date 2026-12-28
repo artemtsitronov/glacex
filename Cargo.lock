@@ -1248,6 +1248,7 @@ name = "glacex"
 version = "0.2.4"
 dependencies = [
  "accesskit",
+ "accesskit_consumer",
  "accesskit_winit",
  "arboard",
  "bytemuck",

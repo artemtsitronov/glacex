@@ -3455,6 +3455,154 @@ mod tests {
             assert_eq!(reported(&engine, "a").value(), None);
         }
 
+        #[cfg(feature = "accessibility")]
+        #[test]
+        fn a_screen_reader_follows_every_change_and_gets_the_text_only_when_it_changed() {
+            fn text_of(reader: &accesskit_consumer::Tree) -> String {
+                let field = reader.state().focus().unwrap();
+                field.document_range().text()
+            }
+            for text in long_texts() {
+                let above = |height: i32| {
+                    Column::new()
+                        .gap(0)
+                        .child(Label::new("").height(height))
+                        .child(area())
+                };
+                let mut root = above(0);
+                let (mut engine, mut ui) = focused_on(&root, &text);
+                engine.accessibility.set_active(true);
+                frame(&mut engine, &mut ui, &root);
+                let first = engine.accessibility.changes("window", 2.0);
+                let mut reader = accesskit_consumer::Tree::new(first, true);
+                assert_eq!(text_of(&reader), text);
+                let runs = |update: &accesskit::TreeUpdate| {
+                    let nodes = update.nodes.iter();
+                    nodes
+                        .filter(|(_, node)| node.role() == accesskit::Role::TextRun)
+                        .count()
+                };
+                for step in 0..6 {
+                    match step {
+                        0 => state(&mut ui).set_caret(3),
+                        1 => state(&mut ui).set_offset(point(0.0, 30.0)),
+                        2 => root = above(10),
+                        3 => type_letter(&mut engine, "a"),
+                        4 => state(&mut ui).set_text("short"),
+                        _ => state(&mut ui).set_text(text.clone()),
+                    }
+                    settle(&mut engine, &mut ui, &root);
+                    let update = engine.accessibility.changes("window", 2.0);
+                    assert_eq!(runs(&update) > 0, step > 2, "{step}");
+                    reader.update_and_process_changes(update, &mut Ignore);
+                    assert_eq!(text_of(&reader), state(&mut ui).text());
+
+                    let field = reader.state().focus().unwrap();
+                    let caret = field.text_selection_focus().unwrap();
+                    let position = state(&mut ui).caret();
+                    let before = state(&mut ui).text()[..position].chars().count();
+                    assert_eq!(caret.to_global_usv_index(), before);
+                    let boxes = field.document_range().bounding_boxes();
+                    let top = f64::from(drawn(&engine).0) * 2.0;
+                    assert!((boxes[0].y0 - top).abs() < 0.01, "{step}");
+                    let bounds = field.bounding_box().unwrap();
+                    assert_eq!(bounds.y0, if step < 2 { 0.0 } else { 20.0 });
+                    assert_eq!(bounds.height(), 144.0);
+                }
+                let again = engine.accessibility.changes("window", 2.0);
+                assert_eq!(runs(&again), 0);
+                engine.accessibility.forget_sent();
+                let whole = engine.accessibility.changes("window", 2.0);
+                let reader = accesskit_consumer::Tree::new(whole, true);
+                assert_eq!(text_of(&reader), text);
+            }
+        }
+
+        #[cfg(feature = "accessibility")]
+        #[test]
+        fn a_field_that_moves_leaves_and_returns_keeps_its_text_for_a_screen_reader() {
+            let (mut engine, mut ui) = focused_on(&area(), LINES);
+            engine.accessibility.set_active(true);
+            frame(&mut engine, &mut ui, &area());
+            let first = engine.accessibility.changes("window", 1.0);
+            let mut reader = accesskit_consumer::Tree::new(first, true);
+            let roots: [(bool, Column); 6] = [
+                (true, Column::new().child(Row::new().child(area()))),
+                (false, Column::new().child(area().visible(false))),
+                (true, Column::new().child(area())),
+                (false, Column::new()),
+                (true, Column::new().child(area())),
+                (true, Column::new().child(Row::new()).child(area())),
+            ];
+            let id = Id::new("a").to_hash();
+            for (is_shown, root) in roots {
+                settle(&mut engine, &mut ui, &root);
+                let update = engine.accessibility.changes("window", 1.0);
+                reader.update_and_process_changes(update, &mut Ignore);
+                let nodes = reader.state().root();
+                let mut fields = Vec::new();
+                let mut open: Vec<_> = nodes.children().collect();
+                while let Some(node) = open.pop() {
+                    if node.is_text_input() {
+                        assert_eq!(node.locate().0, accesskit::NodeId(id));
+                        fields.push(node.document_range().text());
+                    }
+                    open.extend(node.children());
+                }
+                let expected: &[&str] = if is_shown { &[LINES] } else { &[] };
+                assert_eq!(fields, expected);
+            }
+        }
+
+        #[cfg(feature = "accessibility")]
+        #[test]
+        fn a_screen_reader_keeps_the_committed_text_and_caret_while_composing() {
+            let (mut engine, mut ui) = focused_on(&area(), "one two");
+            engine.accessibility.set_active(true);
+            state(&mut ui).set_selection(0..3);
+            settle(&mut engine, &mut ui, &area());
+            let read = |engine: &Engine| {
+                let tree = engine.accessibility.tree("window", 1.0);
+                let reader = accesskit_consumer::Tree::new(tree, true);
+                let field = reader.state().focus().unwrap();
+                let selected = field.text_selection().unwrap().text();
+                (field.document_range().text(), selected)
+            };
+            let committed = ("one two".to_string(), "one".to_string());
+            assert_eq!(read(&engine), committed);
+            let preedit = Ime::Preedit("xyz".to_string(), None);
+            compose(&mut engine, &InputMethodEvent::from_window(preedit));
+            settle(&mut engine, &mut ui, &area());
+            assert_eq!(read(&engine), committed);
+            compose(
+                &mut engine,
+                &InputMethodEvent::from_window(Ime::Commit("xyz".to_string())),
+            );
+            settle(&mut engine, &mut ui, &area());
+            assert_eq!(read(&engine), ("xyz two".to_string(), String::new()));
+        }
+
+        #[cfg(feature = "accessibility")]
+        struct Ignore;
+
+        #[cfg(feature = "accessibility")]
+        impl accesskit_consumer::TreeChangeHandler for Ignore {
+            fn node_added(&mut self, _: &accesskit_consumer::NodeRef<'_>) {}
+            fn node_updated(
+                &mut self,
+                _: &accesskit_consumer::NodeRef<'_>,
+                _: &accesskit_consumer::NodeRef<'_>,
+            ) {
+            }
+            fn focus_moved(
+                &mut self,
+                _: Option<&accesskit_consumer::NodeRef<'_>>,
+                _: Option<&accesskit_consumer::NodeRef<'_>>,
+            ) {
+            }
+            fn node_removed(&mut self, _: &accesskit_consumer::NodeRef<'_>) {}
+        }
+
         #[test]
         fn a_text_area_inside_a_scroll_view_passes_the_wheel_on_at_its_end() {
             let below = Label::new("below").height(300);

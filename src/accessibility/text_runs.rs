@@ -301,3 +301,172 @@ fn link(runs: &mut [TextRun], first: usize) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::ops::Range;
+
+    use accesskit::{TreeId, TreeInfo, TreeUpdate};
+    use accesskit_consumer::Tree;
+
+    use super::*;
+    use crate::test_util::FakeText;
+    use crate::text::TextMeasurer;
+    use crate::text::TextStyle;
+    use unicode_segmentation::UnicodeSegmentation;
+
+    const FIELD: Id = Id::new("field");
+    const MIXED: &str = "ab \u{5d0}\u{5d1}\u{5d2} cd ef gh\n\n\u{5d0}\u{5d1} 12 \u{5d2}\n";
+
+    fn laid_out(text: &str, width: Option<f32>, is_masked: bool) -> TextLayout {
+        let style = TextStyle::new();
+        let mut layout = TextLayout::new(&style);
+        layout.set_masked(is_masked);
+        layout.update(FakeText::new().font_system(), text, &style, width);
+        layout
+    }
+
+    fn read(runs: &Rc<TextRuns>, role: Role, ends: [(usize, CaretSide); 2]) -> Tree {
+        let mut node = Node::new(role);
+        let spoken = SpokenText {
+            runs: runs.clone(),
+            anchor: ends[0],
+            focus: ends[1],
+            origin: Point { x: 0.0, y: 0.0 },
+        };
+        let bounds = Rect::new(0.0, 0.0, 500.0, 500.0);
+        spoken.describe(&mut node, FIELD, bounds, 1.0);
+        let root = NodeId(1);
+        let mut nodes = vec![(root, node)];
+        nodes.extend(spoken.runs.nodes(FIELD));
+        let update = TreeUpdate {
+            nodes,
+            tree: Some(TreeInfo::new(root)),
+            tree_id: TreeId::ROOT,
+            focus: root,
+        };
+        Tree::new(update, true)
+    }
+
+    fn read_at(text: &str, width: Option<f32>, position: usize, side: CaretSide) -> Tree {
+        let layout = laid_out(text, width, false);
+        let runs = Rc::new(TextRuns::new(text, &layout, false));
+        read(&runs, Role::MultilineTextInput, [(position, side); 2])
+    }
+
+    #[test]
+    fn a_reader_gets_the_whole_text_and_every_caret_position() {
+        let long_word = "x".repeat(600);
+        let marks = format!("a{}b", "\u{301}".repeat(300));
+        for (text, width) in [
+            ("", None),
+            ("\n", None),
+            (MIXED, None),
+            (MIXED, Some(60.0)),
+            ("a\u{1f44d}\u{1f3fd}b\ne\u{301}", None),
+            (long_word.as_str(), None),
+            (long_word.as_str(), Some(100.0)),
+            (marks.as_str(), None),
+        ] {
+            let mut positions: Vec<usize> = text.grapheme_indices(true).map(|(at, _)| at).collect();
+            positions.push(text.len());
+            let layout = laid_out(text, width, false);
+            let runs = Rc::new(TextRuns::new(text, &layout, false));
+            for position in positions {
+                for side in [CaretSide::Next, CaretSide::Previous] {
+                    let ends = [(position, side); 2];
+                    let tree = read(&runs, Role::MultilineTextInput, ends);
+                    let field = tree.state().root();
+                    assert_eq!(field.document_range().text(), text);
+                    let caret = field.text_selection_focus().unwrap();
+                    let before = text[..position].chars().count();
+                    assert_eq!(caret.to_global_usv_index(), before, "{text:?} {position}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_wrapped_position_is_on_the_line_the_caret_is_drawn_on() {
+        let text = "aaaa bbbb cccc";
+        let layout = laid_out(text, Some(60.0), false);
+        assert!(layout.count() > 1);
+        let wrap = layout.range(0).end;
+        for (side, line) in [(CaretSide::Previous, 0), (CaretSide::Next, 1)] {
+            let tree = read_at(text, Some(60.0), wrap, side);
+            let field = tree.state().root();
+            let caret = field.text_selection_focus().unwrap();
+            assert_eq!(caret.is_line_end(), line == 0);
+            assert_eq!(caret.is_line_start(), line == 1);
+            assert!(!caret.is_paragraph_start());
+        }
+    }
+
+    #[test]
+    fn lines_words_and_paragraphs_match_the_field() {
+        let tree = read_at("one two\nthree", None, 0, CaretSide::Next);
+        let field = tree.state().root();
+        let start = field.document_start();
+        let index = |position: accesskit_consumer::TextPosition<'_>| position.to_global_usv_index();
+        assert_eq!(index(start.forward_to_word_start()), 4);
+        assert_eq!(index(start.forward_to_line_end()), 8);
+        assert_eq!(index(start.forward_to_paragraph_start()), 8);
+
+        let long_line = "word ".repeat(100);
+        let tree = read_at(&long_line, None, 0, CaretSide::Next);
+        let mut word = tree.state().root().document_start();
+        for number in 1..100 {
+            word = word.forward_to_word_start();
+            assert_eq!(index(word), number * 5);
+        }
+
+        let tree = read_at(MIXED, None, 0, CaretSide::Next);
+        let field = tree.state().root();
+        let line_end = field.document_start().forward_to_line_end();
+        assert_eq!(index(line_end), 16);
+    }
+
+    #[test]
+    fn characters_are_where_they_are_drawn_in_both_directions() {
+        for width in [None, Some(60.0)] {
+            let layout = laid_out(MIXED, width, false);
+            let runs = TextRuns::new(MIXED, &layout, false);
+            for run in &runs.runs {
+                let bounds = run.node.bounds().unwrap();
+                let line = (bounds.y0 / f64::from(layout.line_height())).round() as usize;
+                let positions = run.node.character_positions().unwrap();
+                let right_to_left = run.node.text_direction() == Some(TextDirection::RightToLeft);
+                for (start, offset) in run.character_starts.iter().zip(positions) {
+                    let side = if MIXED[*start..].starts_with('\n') {
+                        CaretSide::Previous
+                    } else {
+                        CaretSide::Next
+                    };
+                    let drawn = f64::from(layout.horizontal_offset(line, *start, side));
+                    let told = if right_to_left {
+                        bounds.x1 - f64::from(*offset)
+                    } else {
+                        bounds.x0 + f64::from(*offset)
+                    };
+                    assert!((drawn - told).abs() < 0.01, "{start} {drawn} {told}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_password_run_has_only_bullets_and_no_words() {
+        let text = "a\u{1f44d}\u{1f3fd} hunter2";
+        let layout = laid_out(text, None, true);
+        let runs = Rc::new(TextRuns::new(text, &layout, true));
+        let node = &runs.runs[0].node;
+        assert_eq!(node.value(), Some("\u{2022}".repeat(10).as_str()));
+        assert!(node.word_starts().is_empty());
+        let ends = [(1, CaretSide::Next), (9, CaretSide::Next)];
+        let tree = read(&runs, Role::PasswordInput, ends);
+        let field = tree.state().root();
+        let selected: Range<usize> = field.text_selection_anchor().unwrap().to_global_usv_index()
+            ..field.text_selection_focus().unwrap().to_global_usv_index();
+        assert_eq!(selected, 1..2);
+    }
+}
