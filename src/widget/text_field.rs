@@ -1,9 +1,13 @@
 use std::ops::Range;
+#[cfg(feature = "accessibility")]
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use glyphon::{Buffer, FontSystem};
 
+#[cfg(feature = "accessibility")]
+use crate::accessibility::{SpokenText, TextRuns};
 use crate::advanced::KeyPress;
 use crate::animation::{Fade, Motion, animate_towards};
 use crate::clipboard::Clipboard;
@@ -25,6 +29,8 @@ use crate::text_edit::{
 };
 use crate::theme::Theme;
 
+#[cfg(feature = "accessibility")]
+use super::FindTextField;
 use super::PaintContext;
 
 pub(super) const NATURAL_WIDTH: f32 = 200.0;
@@ -115,6 +121,17 @@ impl FieldView {
         if let Some(delay) = self.wake_after {
             context.request_frame_in(delay);
         }
+    }
+}
+
+#[cfg(feature = "accessibility")]
+pub(super) fn report_text(context: &mut PaintContext<'_>, field: Id, find: FindTextField) {
+    if context.accessibility.is_none() {
+        return;
+    }
+    let text = find(context.store, field).and_then(TextField::spoken_text);
+    if let Some((list, text)) = context.accessibility.as_mut().zip(text) {
+        list.add_text(field, text);
     }
 }
 
@@ -244,6 +261,8 @@ pub(crate) struct TextField {
     changed: bool,
     submitted: bool,
     cancelled: bool,
+    #[cfg(feature = "accessibility")]
+    spoken: Option<((u64, u64), SpokenText)>,
 }
 
 impl Default for TextField {
@@ -270,6 +289,8 @@ impl Default for TextField {
             changed: false,
             submitted: false,
             cancelled: false,
+            #[cfg(feature = "accessibility")]
+            spoken: None,
         }
     }
 }
@@ -606,6 +627,40 @@ impl TextField {
             scrolls: false,
             room: None,
         }
+    }
+
+    #[cfg(feature = "accessibility")]
+    fn spoken_text(&mut self) -> Option<SpokenText> {
+        let origin = self.painted.as_ref()?.origin;
+        if self.preedit.is_empty() {
+            let revisions = (self.edit.revision(), self.layout.revision());
+            let spoken = self.spoken.take();
+            let runs = match spoken.filter(|(built_from, _)| *built_from == revisions) {
+                Some((_, spoken)) => spoken.runs,
+                None => {
+                    let text = self.edit.text();
+                    Rc::new(TextRuns::new(text, &self.layout, self.edit.is_masked()))
+                }
+            };
+            let focus = (self.edit.caret(), self.edit.side());
+            let anchor = if self.edit.anchor() == self.edit.caret() {
+                focus
+            } else {
+                (self.edit.anchor(), CaretSide::Next)
+            };
+            let spoken = SpokenText {
+                runs,
+                anchor,
+                focus,
+                origin,
+            };
+            self.spoken = Some((revisions, spoken));
+        }
+        let (_, spoken) = self.spoken.as_ref()?;
+        Some(SpokenText {
+            origin,
+            ..spoken.clone()
+        })
     }
 
     fn shown_text(&self) -> (String, Range<usize>) {

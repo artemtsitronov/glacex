@@ -1,4 +1,6 @@
-use std::collections::HashSet;
+mod text_runs;
+
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
@@ -14,7 +16,8 @@ use winit::window::Window;
 use crate::geometry::{Point, Rect};
 use crate::id::Id;
 use crate::input::Movement;
-use crate::render::masked;
+pub(crate) use text_runs::{SpokenText, TextRuns};
+
 use crate::widget::{AccessibilityContext, Axis, PaintContext, Widget};
 
 const WINDOW_NODE: NodeId = NodeId(0);
@@ -45,7 +48,8 @@ pub(crate) struct TextFieldDescription<'a> {
     pub(crate) role: Role,
     pub(crate) name: Option<&'a str>,
     pub(crate) placeholder: &'a str,
-    pub(crate) text: &'a str,
+    pub(crate) value: Option<String>,
+    pub(crate) is_empty: bool,
     pub(crate) read_only: bool,
 }
 
@@ -96,12 +100,9 @@ impl AccessibilityContext<'_> {
         description.role = field.role;
         description.name = field.name.map(str::to_owned);
         description.placeholder = placeholder
-            .filter(|_| field.text.is_empty() && field.name != placeholder)
+            .filter(|_| field.is_empty && field.name != placeholder)
             .map(str::to_owned);
-        description.label = Some(match field.role {
-            Role::PasswordInput => masked(field.text),
-            _ => field.text.to_owned(),
-        });
+        description.label = field.value;
         description.read_only = field.read_only;
     }
 
@@ -134,9 +135,14 @@ pub(crate) struct NodeList {
     known: HashSet<Id>,
     roots: Vec<Id>,
     parent: Parent,
+    texts: HashMap<Id, SpokenText>,
 }
 
 impl NodeList {
+    pub(crate) fn add_text(&mut self, field: Id, text: SpokenText) {
+        self.texts.insert(field, text);
+    }
+
     fn open(&mut self, node: WidgetNode) -> Parent {
         let outer = self.parent;
         if let Parent::TextField(field) = outer {
@@ -262,12 +268,17 @@ impl Accessibility {
         window.set_label(title);
         window.set_children(node_ids(&self.list.roots));
         let mut nodes = vec![(WINDOW_NODE, window)];
-        nodes.extend(
-            self.list
-                .nodes
-                .iter()
-                .map(|node| (node_id(node.id), platform_node(node, scale_factor))),
-        );
+        nodes.extend(self.list.nodes.iter().map(|node| {
+            (
+                node_id(node.id),
+                platform_node(node, self.list.texts.get(&node.id), scale_factor),
+            )
+        }));
+        for node in &self.list.nodes {
+            if let Some(text) = self.list.texts.get(&node.id) {
+                nodes.extend(text.runs.nodes(node.id));
+            }
+        }
         TreeUpdate {
             nodes,
             tree: Some(TreeInfo::new(WINDOW_NODE)),
@@ -288,7 +299,7 @@ fn node_ids(ids: &[Id]) -> Vec<NodeId> {
     ids.iter().copied().map(node_id).collect()
 }
 
-fn platform_node(widget: &WidgetNode, scale_factor: f64) -> Node {
+fn platform_node(widget: &WidgetNode, text: Option<&SpokenText>, scale_factor: f64) -> Node {
     let role = match widget.description.role {
         Role::Container => accesskit::Role::GenericContainer,
         Role::Label => accesskit::Role::Label,
@@ -356,6 +367,9 @@ fn platform_node(widget: &WidgetNode, scale_factor: f64) -> Node {
         }
     }
     node.set_children(node_ids(&widget.children));
+    if let Some(text) = text {
+        text.describe(&mut node, widget.id, bounds, scale_factor);
+    }
     node
 }
 

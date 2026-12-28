@@ -114,12 +114,23 @@ impl DerefMut for SharedBuffer {
     }
 }
 
+#[cfg(feature = "accessibility")]
+#[derive(Clone, Debug)]
+pub(crate) struct LaidOutCharacter {
+    pub(crate) start: usize,
+    pub(crate) left: f32,
+    pub(crate) right: f32,
+    pub(crate) right_to_left: bool,
+}
+
 pub(crate) struct TextLayout {
     buffer: SharedBuffer,
     style: TextStyle,
     paragraphs: Vec<Paragraph>,
     page_height: f32,
     masked: bool,
+    #[cfg(feature = "accessibility")]
+    revision: u64,
 }
 
 impl TextLayout {
@@ -130,6 +141,8 @@ impl TextLayout {
             paragraphs: Vec::new(),
             page_height: 0.0,
             masked: false,
+            #[cfg(feature = "accessibility")]
+            revision: 0,
         }
     }
 
@@ -179,6 +192,8 @@ impl TextLayout {
         let replaced = before..lines.len() - after;
         let inserted = before..texts.len() - after;
 
+        #[cfg(feature = "accessibility")]
+        let is_changed = !(replaced.is_empty() && inserted.is_empty());
         let attributes = AttrsList::new(&style.to_attributes());
         lines.splice(
             replaced.clone(),
@@ -189,6 +204,10 @@ impl TextLayout {
         let old_width = self.buffer.size().0;
         self.buffer.set_size(width, None);
         let rewrapped = self.buffer.size().0 != old_width;
+        #[cfg(feature = "accessibility")]
+        {
+            self.revision += u64::from(is_changed || rewrapped);
+        }
         self.buffer.shape_until_scroll(font_system, false);
         for line in inserted.clone() {
             self.buffer.line_layout(font_system, line);
@@ -275,6 +294,28 @@ impl TextLayout {
             width: lines.map(|line| line.width).fold(0.0, f32::max),
             height: self.count() as f32 * self.style.line_height,
         }
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub(crate) fn line_height(&self) -> f32 {
+        self.style.line_height
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub(crate) fn characters_on(&self, line: usize) -> impl Iterator<Item = LaidOutCharacter> {
+        self.line(line).into_iter().flat_map(|(paragraph, line)| {
+            line.cells.iter().map(|cell| LaidOutCharacter {
+                start: paragraph.start + cell.range.start,
+                left: cell.left,
+                right: cell.right,
+                right_to_left: cell.right_to_left,
+            })
+        })
     }
 
     pub(crate) fn buffer(&self) -> Arc<Buffer> {

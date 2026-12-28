@@ -564,6 +564,11 @@ fn words_from(text: &str, position: usize) -> impl Iterator<Item = Range<usize>>
         .map(move |(offset, segment)| start + offset..start + offset + segment.len())
 }
 
+#[cfg(feature = "accessibility")]
+pub(crate) fn word_starts(text: &str) -> Vec<usize> {
+    words_from(text, 0).map(|word| word.start).collect()
+}
+
 fn line_break_bounds(text: &str, position: usize) -> Range<usize> {
     let start = text[..position].rfind('\n').map_or(0, |index| index + 1);
     let end = text[position..].find('\n');

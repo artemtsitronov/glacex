@@ -5,6 +5,8 @@ use std::time::Instant;
 
 #[cfg(feature = "accessibility")]
 use super::AccessibilityContext;
+#[cfg(feature = "accessibility")]
+use super::text_field::report_text;
 use super::text_field::{
     self, FieldColors, FieldLook, FieldWheel, NATURAL_WIDTH, Scrolled, ShownText, TextField,
     draw_box, spoken_name, state_weights,
@@ -187,6 +189,8 @@ impl Widget for Lines {
             laid_out.colors,
             laid_out.takes_compositions,
         );
+        #[cfg(feature = "accessibility")]
+        report_text(context, laid_out.field, field_of);
     }
 }
 
@@ -419,14 +423,15 @@ impl Widget for TextArea {
 
     #[cfg(feature = "accessibility")]
     fn accessibility(&self, context: &mut AccessibilityContext) {
-        let text = context
+        let is_empty = context
             .state::<TextAreaState>()
-            .map(|state| state.text().to_owned());
+            .is_none_or(|state| state.text().is_empty());
         context.set_text_field(TextFieldDescription {
             role: Role::MultilineTextInput,
             name: spoken_name(&self.accessibility_label, &self.placeholder),
             placeholder: &self.placeholder,
-            text: &text.unwrap_or_default(),
+            is_empty,
+            value: None,
             read_only: self.read_only,
         });
     }

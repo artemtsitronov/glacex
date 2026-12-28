@@ -3431,8 +3431,8 @@ mod tests {
             engine.accessibility.set_active(true);
             settle(&mut engine, &mut ui, &area());
             let node = reported(&engine, "a");
-            assert_eq!(engine.accessibility.tree("window", 1.0).nodes.len(), 2);
-            assert!(node.children().is_empty() && node.clips_children());
+            assert_eq!(engine.accessibility.tree("window", 1.0).nodes.len(), 2 + 8);
+            assert!(node.children().len() == 8 && node.clips_children());
             assert_eq!(
                 (node.scroll_y(), node.scroll_y_max()),
                 (Some(0.0), Some(100.0))
@@ -3452,7 +3452,7 @@ mod tests {
             let preedit = Ime::Preedit("two".to_string(), None);
             compose(&mut engine, &InputMethodEvent::from_window(preedit));
             settle(&mut engine, &mut ui, &area());
-            assert_eq!(reported(&engine, "a").value(), Some("one"));
+            assert_eq!(reported(&engine, "a").value(), None);
         }
 
         #[test]
@@ -4473,7 +4473,8 @@ mod tests {
             let node = reported(&engine, id);
             assert_eq!(node.role(), role);
             assert_eq!((node.label(), node.placeholder()), (name, placeholder));
-            assert_eq!(node.value(), Some(text));
+            let value = (role != MultilineTextInput).then_some(text);
+            assert_eq!(node.value(), value);
             assert_eq!(node.is_read_only(), id == "fixed");
             assert_eq!(node.is_disabled(), id == "off");
             assert_eq!(node.supports_action(Focus), id != "off");

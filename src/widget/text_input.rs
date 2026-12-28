@@ -3,6 +3,8 @@ use std::time::Instant;
 
 #[cfg(feature = "accessibility")]
 use super::AccessibilityContext;
+#[cfg(feature = "accessibility")]
+use super::text_field::report_text;
 use super::text_field::{
     FieldColors, FieldLook, NATURAL_WIDTH, TextField, draw_box, padding, spoken_name, state_weights,
 };
@@ -16,6 +18,8 @@ use crate::geometry::{Constraints, Rect, Size};
 use crate::id::Id;
 use crate::input::Platform;
 use crate::layout::Edges;
+#[cfg(feature = "accessibility")]
+use crate::render::masked;
 use crate::store::Store;
 use crate::style::{Border, Color, CursorIcon, Fill, StateWeights, Stateful};
 use crate::text::TextStyle;
@@ -273,14 +277,25 @@ impl Widget for TextInput {
                 context.add_scroll_region(rect, room, false);
             }
             view.draw(context, field, colors, takes_compositions);
+            #[cfg(feature = "accessibility")]
+            report_text(context, field, field_of);
         });
     }
 
     #[cfg(feature = "accessibility")]
     fn accessibility(&self, context: &mut AccessibilityContext) {
-        let text = context
-            .state::<TextInputState>()
-            .map(|state| state.text().to_owned());
+        let (is_empty, value) = context.state::<TextInputState>().map_or_else(
+            || (true, String::new()),
+            |state| {
+                let text = state.text();
+                let value = if self.password {
+                    masked(text)
+                } else {
+                    text.to_owned()
+                };
+                (text.is_empty(), value)
+            },
+        );
         context.set_text_field(TextFieldDescription {
             role: if self.password {
                 Role::PasswordInput
@@ -289,7 +304,8 @@ impl Widget for TextInput {
             },
             name: spoken_name(&self.accessibility_label, &self.placeholder),
             placeholder: &self.placeholder,
-            text: &text.unwrap_or_default(),
+            is_empty,
+            value: Some(value),
             read_only: self.read_only,
         });
     }
