@@ -1,7 +1,108 @@
-#[cfg(all(feature = "clipboard", unix, not(target_os = "macos")))]
+#[cfg(test)]
+use std::cell::RefCell;
+#[cfg(test)]
+use std::rc::Rc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
+const LONGEST_READ: Duration = Duration::from_secs(2);
+#[cfg(feature = "clipboard")]
+const MOST_STUCK_READS: usize = 4;
+
+pub(crate) type ReadResult = Result<Option<String>, String>;
+type Answer = Arc<OnceLock<(ReadResult, Instant)>>;
+pub(crate) type Wake = Arc<dyn Fn() + Send + Sync>;
+
+pub(crate) struct ClipboardRead {
+    answer: Answer,
+    deadline: Instant,
+}
+
+impl ClipboardRead {
+    #[cfg(any(test, feature = "clipboard"))]
+    fn started(now: Instant) -> ClipboardRead {
+        ClipboardRead {
+            answer: Arc::default(),
+            deadline: now + LONGEST_READ,
+        }
+    }
+
+    fn answered(result: ReadResult, now: Instant) -> ClipboardRead {
+        ClipboardRead {
+            answer: Arc::new(OnceLock::from((result, now))),
+            deadline: now + LONGEST_READ,
+        }
+    }
+
+    pub(crate) fn time_left(&self, now: Instant) -> Duration {
+        if self.answer.get().is_some() {
+            return Duration::ZERO;
+        }
+        self.deadline.saturating_duration_since(now)
+    }
+
+    fn result(&self, now: Instant) -> Option<ReadResult> {
+        match self.answer.get() {
+            Some((result, at)) if *at <= self.deadline => Some(result.clone()),
+            None if now < self.deadline => None,
+            _ => {
+                log::warn!(
+                    "glacex: another app did not answer a clipboard read within {} seconds, so nothing was read",
+                    LONGEST_READ.as_secs()
+                );
+                Some(Ok(None))
+            }
+        }
+    }
+}
+
+#[cfg(feature = "clipboard")]
+#[derive(Default)]
+struct BackgroundReads {
+    wake: Option<Wake>,
+    unfinished: Arc<()>,
+}
+
+#[cfg(feature = "clipboard")]
+impl BackgroundReads {
+    fn start(
+        &self,
+        read: impl FnOnce() -> ReadResult + Send + 'static,
+        now: Instant,
+    ) -> ClipboardRead {
+        if Arc::strong_count(&self.unfinished) > MOST_STUCK_READS {
+            return ClipboardRead::answered(Ok(None), now);
+        }
+        let started = ClipboardRead::started(now);
+        let answer = started.answer.clone();
+        let (unfinished, wake) = (self.unfinished.clone(), self.wake.clone());
+        let thread = std::thread::Builder::new().name("glacex clipboard".to_owned());
+        let spawned = thread.spawn(move || {
+            let result = read();
+            drop(unfinished);
+            answer.set((result, Instant::now())).ok();
+            if let Some(wake) = wake {
+                wake();
+            }
+        });
+        match spawned {
+            Ok(_) => started,
+            Err(error) => ClipboardRead::answered(Err(error.to_string()), now),
+        }
+    }
+}
+
 pub(crate) trait Clipboard {
+    fn wake_with(&mut self, _wake: Wake) {}
+
+    fn start_read(&mut self, now: Instant) -> ClipboardRead {
+        ClipboardRead::answered(Ok(self.read()), now)
+    }
+
+    fn finish_read(&mut self, read: &ClipboardRead, now: Instant) -> Option<String> {
+        Some(read.result(now)?.ok().flatten().unwrap_or_default())
+    }
+
     fn read(&mut self) -> Option<String>;
     fn write(&mut self, text: &str);
     fn read_primary(&mut self) -> Option<String>;
@@ -52,6 +153,12 @@ impl Clipboard for MemoryClipboard {
 
 #[cfg(feature = "clipboard")]
 pub(crate) trait SharedClipboard {
+    fn wake_with(&mut self, _wake: Wake) {}
+
+    fn start_read(&mut self, now: Instant) -> ClipboardRead {
+        ClipboardRead::answered(self.read(), now)
+    }
+
     fn read(&mut self) -> Result<Option<String>, String>;
     fn write(&mut self, text: &str) -> Result<(), String>;
 
@@ -94,6 +201,25 @@ impl<S: SharedClipboard> FallbackClipboard<S> {
 
 #[cfg(feature = "clipboard")]
 impl<S: SharedClipboard> Clipboard for FallbackClipboard<S> {
+    fn wake_with(&mut self, wake: Wake) {
+        self.shared.wake_with(wake);
+    }
+
+    fn start_read(&mut self, now: Instant) -> ClipboardRead {
+        match &self.unshared {
+            Some(text) => ClipboardRead::answered(Ok(Some(text.clone())), now),
+            None => self.shared.start_read(now),
+        }
+    }
+
+    fn finish_read(&mut self, read: &ClipboardRead, now: Instant) -> Option<String> {
+        let text = read.result(now)?.unwrap_or_else(|error| {
+            self.warn(&error);
+            None
+        });
+        Some(text.unwrap_or_default())
+    }
+
     fn read(&mut self) -> Option<String> {
         if self.unshared.is_some() {
             return self.unshared.clone();
@@ -134,6 +260,7 @@ impl<S: SharedClipboard> Clipboard for FallbackClipboard<S> {
 #[derive(Default)]
 struct SystemClipboard {
     opened: Option<arboard::Clipboard>,
+    reads: BackgroundReads,
 }
 
 #[cfg(feature = "clipboard")]
@@ -175,6 +302,15 @@ fn found_primary(
 
 #[cfg(feature = "clipboard")]
 impl SharedClipboard for SystemClipboard {
+    fn wake_with(&mut self, wake: Wake) {
+        self.reads.wake = Some(wake);
+    }
+
+    fn start_read(&mut self, now: Instant) -> ClipboardRead {
+        let read = || SystemClipboard::default().read();
+        self.reads.start(read, now)
+    }
+
     fn read(&mut self) -> Result<Option<String>, String> {
         found_text(self.open()?.get_text())
     }
@@ -204,9 +340,50 @@ impl SharedClipboard for SystemClipboard {
     }
 }
 
+#[cfg(test)]
+#[derive(Clone, Default)]
+pub(crate) struct SlowClipboard {
+    reads: Rc<RefCell<Vec<Answer>>>,
+}
+
+#[cfg(test)]
+impl SlowClipboard {
+    pub(crate) fn waiting(&self) -> usize {
+        self.reads.borrow().len()
+    }
+
+    pub(crate) fn answer(&self, text: Option<&str>) {
+        let read = self.reads.borrow_mut().remove(0);
+        let result = Ok(text.map(str::to_owned));
+        read.set((result, Instant::now())).unwrap();
+    }
+}
+
+#[cfg(test)]
+impl Clipboard for SlowClipboard {
+    fn start_read(&mut self, now: Instant) -> ClipboardRead {
+        let read = ClipboardRead::started(now);
+        self.reads.borrow_mut().push(read.answer.clone());
+        read
+    }
+
+    fn read(&mut self) -> Option<String> {
+        None
+    }
+
+    fn write(&mut self, _text: &str) {}
+
+    fn read_primary(&mut self) -> Option<String> {
+        None
+    }
+
+    fn write_primary(&mut self, _text: &str) {}
+}
+
 #[cfg(all(test, feature = "clipboard"))]
 mod tests {
     use super::*;
+    use std::sync::mpsc::channel;
 
     #[derive(Default)]
     struct FakeShared {
@@ -250,6 +427,75 @@ mod tests {
         assert_eq!(clipboard.read_primary().as_deref(), Some("selected"));
         assert_eq!(clipboard.read().as_deref(), Some("copied"));
         assert!(!clipboard.warned);
+    }
+
+    #[test]
+    fn a_background_read_wakes_the_window_and_only_counts_within_its_limit() {
+        let (woken, wakes) = channel();
+        let reads = BackgroundReads {
+            wake: Some(Arc::new(move || woken.send(()).unwrap())),
+            ..BackgroundReads::default()
+        };
+        for (late, expected) in [(false, system_has("text")), (true, Ok(None))] {
+            let (answer, asked) = channel();
+            let now = Instant::now();
+            let started = if late { now - LONGEST_READ } else { now };
+            let read = reads.start(move || asked.recv().unwrap(), started);
+            if !late {
+                assert_eq!(read.result(now), None);
+                assert_eq!(read.time_left(now), LONGEST_READ);
+                let soon = now + LONGEST_READ - Duration::from_millis(1);
+                assert_eq!(read.result(soon), None);
+                assert_eq!(read.time_left(soon), Duration::from_millis(1));
+            }
+            answer.send(system_has("text")).unwrap();
+            wakes.recv_timeout(LONGEST_READ).unwrap();
+            assert_eq!(read.time_left(now), Duration::ZERO);
+            assert_eq!(read.result(now), Some(expected));
+        }
+    }
+
+    #[test]
+    fn stuck_reads_are_given_up_and_after_four_nothing_is_read_until_one_ends() {
+        let (woken, wakes) = channel();
+        let reads = BackgroundReads {
+            wake: Some(Arc::new(move || woken.send(()).unwrap())),
+            ..BackgroundReads::default()
+        };
+        let now = Instant::now();
+        let mut stuck = Vec::new();
+        for _ in 0..MOST_STUCK_READS {
+            let (answer, asked) = channel();
+            let read = reads.start(move || asked.recv().unwrap(), now);
+            assert_eq!(read.result(now), None);
+            assert_eq!(read.result(now + LONGEST_READ), Some(Ok(None)));
+            stuck.push(answer);
+        }
+        let refused = reads.start(|| unreachable!(), now);
+        assert_eq!(refused.result(now), Some(Ok(None)));
+
+        stuck[0].send(system_has("late")).unwrap();
+        wakes.recv_timeout(LONGEST_READ).unwrap();
+        let read = reads.start(|| system_has("text"), Instant::now());
+        wakes.recv_timeout(LONGEST_READ).unwrap();
+        assert_eq!(read.result(now), Some(system_has("text")));
+    }
+
+    #[test]
+    fn a_read_finds_unshared_text_and_answers_a_failure_with_nothing() {
+        let now = Instant::now();
+        let mut clipboard = FallbackClipboard::new(FakeShared::default());
+        clipboard.shared.fails = true;
+        clipboard.write("unshared");
+        let read = clipboard.start_read(now);
+        let text = clipboard.finish_read(&read, now);
+        assert_eq!(text.as_deref(), Some("unshared"));
+
+        let mut clipboard = FallbackClipboard::new(FakeShared::default());
+        let failed = ClipboardRead::answered(Err("denied".to_owned()), now);
+        let text = clipboard.finish_read(&failed, now);
+        assert_eq!(text.as_deref(), Some(""));
+        assert!(clipboard.warned);
     }
 
     struct FakePrimary(Result<Option<String>, String>);

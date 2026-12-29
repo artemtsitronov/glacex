@@ -139,6 +139,13 @@ impl<A: App> ApplicationHandler for Runner<A> {
             }
         };
 
+        let waked = Arc::downgrade(&window);
+        self.ui.clipboard.wake_with(Arc::new(move || {
+            if let Some(window) = waked.upgrade() {
+                window.request_redraw();
+            }
+        }));
+
         #[cfg(feature = "accessibility")]
         {
             self.screen_reader = Some(crate::accessibility::ScreenReader::new(event_loop, &window));
@@ -336,8 +343,10 @@ impl<A: App> ApplicationHandler for Runner<A> {
                     now,
                 );
                 self.ui.input = self.engine.input_snapshot();
+                self.ui.receive_clipboard(now);
                 self.app.update(&mut self.ui);
                 self.ui.apply_clipboard();
+                let read_time_left = self.ui.start_clipboard_read(Instant::now());
                 self.engine
                     .request_focus(std::mem::take(&mut self.ui.focus_requests));
                 let widget_changed = take_pending_change();
@@ -388,10 +397,8 @@ impl<A: App> ApplicationHandler for Runner<A> {
                     window.request_redraw();
                 }
 
-                let wake_after = match (request.wake_after, requests.wake_after) {
-                    (Some(engine), Some(app)) => Some(engine.min(app)),
-                    (engine, app) => engine.or(app),
-                };
+                let wakes = [request.wake_after, requests.wake_after, read_time_left];
+                let wake_after = wakes.into_iter().flatten().min();
                 event_loop.set_control_flow(match wake_after {
                     Some(delay) => ControlFlow::WaitUntil(Instant::now() + delay),
                     None => ControlFlow::Wait,
