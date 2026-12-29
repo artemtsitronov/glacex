@@ -69,12 +69,16 @@ struct BackgroundReads {
 
 #[cfg(feature = "clipboard")]
 impl BackgroundReads {
+    fn are_stuck(&self) -> bool {
+        Arc::strong_count(&self.unfinished) > MOST_STUCK_READS
+    }
+
     fn start(
         &self,
         read: impl FnOnce() -> ReadResult + Send + 'static,
         now: Instant,
     ) -> ClipboardRead {
-        if Arc::strong_count(&self.unfinished) > MOST_STUCK_READS {
+        if self.are_stuck() {
             return ClipboardRead::answered(Ok(None), now);
         }
         let started = ClipboardRead::started(now);
@@ -108,6 +112,14 @@ pub(crate) trait Clipboard {
     }
 
     fn finish_read(&mut self, read: &ClipboardRead, now: Instant) -> Option<String> {
+        Some(read.result(now)?.ok().flatten().unwrap_or_default())
+    }
+
+    fn start_primary_read(&mut self, now: Instant) -> ClipboardRead {
+        ClipboardRead::answered(Ok(self.read_primary()), now)
+    }
+
+    fn finish_primary_read(&mut self, read: &ClipboardRead, now: Instant) -> Option<String> {
         Some(read.result(now)?.ok().flatten().unwrap_or_default())
     }
 
@@ -167,6 +179,10 @@ pub(crate) trait SharedClipboard {
         ClipboardRead::answered(self.read(), now)
     }
 
+    fn start_primary_read(&mut self, now: Instant) -> ClipboardRead {
+        ClipboardRead::answered(self.read_primary(), now)
+    }
+
     fn read(&mut self) -> Result<Option<String>, String>;
     fn write(&mut self, text: &str) -> Result<(), String>;
 
@@ -184,6 +200,7 @@ pub(crate) struct FallbackClipboard<S> {
     shared: S,
     unshared: Option<String>,
     own_primary: Option<String>,
+    own_primary_at_read: Option<String>,
     latest_read: Option<ClipboardRead>,
     warned: bool,
 }
@@ -195,9 +212,20 @@ impl<S: SharedClipboard> FallbackClipboard<S> {
             shared,
             unshared: None,
             own_primary: None,
+            own_primary_at_read: None,
             latest_read: None,
             warned: false,
         }
+    }
+
+    fn choose_primary(&mut self, found: ReadResult, own: Option<String>) -> Option<String> {
+        let Some(text) = found.ok()? else {
+            return own;
+        };
+        if self.own_primary == own {
+            self.own_primary.take_if(|own| *own != text);
+        }
+        Some(text)
     }
 
     fn warn(&mut self, error: &str) {
@@ -237,6 +265,22 @@ impl<S: SharedClipboard> Clipboard for FallbackClipboard<S> {
         Some(text.unwrap_or_default())
     }
 
+    fn start_primary_read(&mut self, now: Instant) -> ClipboardRead {
+        let read = self.shared.start_primary_read(now);
+        self.own_primary_at_read = self.own_primary.clone();
+        self.latest_read = Some(read.clone());
+        read
+    }
+
+    fn finish_primary_read(&mut self, read: &ClipboardRead, now: Instant) -> Option<String> {
+        let found = read.result(now)?;
+        let own = self.own_primary_at_read.take();
+        if read.is_late(now) {
+            return Some(String::new());
+        }
+        Some(self.choose_primary(found, own).unwrap_or_default())
+    }
+
     fn read(&mut self) -> Option<String> {
         if self.unshared.is_some() {
             return self.unshared.clone();
@@ -256,11 +300,8 @@ impl<S: SharedClipboard> Clipboard for FallbackClipboard<S> {
     }
 
     fn read_primary(&mut self) -> Option<String> {
-        let Some(text) = self.shared.read_primary().ok()? else {
-            return self.own_primary.clone();
-        };
-        self.own_primary.take_if(|own| *own != text);
-        Some(text)
+        let found = self.shared.read_primary();
+        self.choose_primary(found, self.own_primary.clone())
     }
 
     fn write_primary(&mut self, text: &str) {
@@ -270,6 +311,7 @@ impl<S: SharedClipboard> Clipboard for FallbackClipboard<S> {
 
     fn forget_primary(&mut self) {
         self.own_primary = None;
+        self.own_primary_at_read = None;
     }
 }
 
@@ -325,6 +367,15 @@ impl SharedClipboard for SystemClipboard {
 
     fn start_read(&mut self, now: Instant) -> ClipboardRead {
         let read = || SystemClipboard::default().read();
+        self.reads.start(read, now)
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    fn start_primary_read(&mut self, now: Instant) -> ClipboardRead {
+        if self.reads.are_stuck() {
+            return ClipboardRead::answered(Err("too many reads are stuck".to_owned()), now);
+        }
+        let read = || SystemClipboard::default().read_primary();
         self.reads.start(read, now)
     }
 
@@ -390,6 +441,10 @@ impl Clipboard for SlowClipboard {
         let read = self.latest_read.borrow();
         read.as_ref()
             .map_or(Duration::ZERO, |read| read.time_left(now))
+    }
+
+    fn start_primary_read(&mut self, now: Instant) -> ClipboardRead {
+        self.start_read(now)
     }
 
     fn read(&mut self) -> Option<String> {
@@ -565,6 +620,95 @@ mod tests {
         assert_eq!(clipboard.read_primary(), None);
         clipboard.shared.0 = Ok(None);
         assert_eq!(clipboard.read_primary().as_deref(), Some("ours"));
+    }
+
+    #[test]
+    fn a_background_read_of_the_primary_selection_uses_our_copy_only_if_it_is_empty() {
+        let now = Instant::now();
+        for (found, expected) in [
+            (system_has("theirs"), "theirs"),
+            (Ok(None), "ours"),
+            (Err("denied".to_owned()), ""),
+        ] {
+            let mut clipboard = FallbackClipboard::new(FakePrimary(found));
+            clipboard.write_primary("ours");
+            let read = clipboard.start_primary_read(now);
+            let text = clipboard.finish_primary_read(&read, now);
+            assert_eq!(text.as_deref(), Some(expected));
+        }
+
+        let mut clipboard = FallbackClipboard::new(FakePrimary(Ok(None)));
+        clipboard.write_primary("ours");
+        clipboard.start_primary_read(now);
+        let unanswered = ClipboardRead::started(now);
+        assert_eq!(clipboard.finish_primary_read(&unanswered, now), None);
+        let text = clipboard.finish_primary_read(&unanswered, now + LONGEST_READ);
+        assert_eq!(text.as_deref(), Some(""));
+
+        let read = clipboard.start_primary_read(now);
+        clipboard.forget_primary();
+        let text = clipboard.finish_primary_read(&read, now);
+        assert_eq!(text.as_deref(), Some(""));
+    }
+
+    struct NeverAnswers;
+
+    impl SharedClipboard for NeverAnswers {
+        fn start_read(&mut self, now: Instant) -> ClipboardRead {
+            ClipboardRead::started(now)
+        }
+        fn start_primary_read(&mut self, now: Instant) -> ClipboardRead {
+            ClipboardRead::started(now)
+        }
+        fn read(&mut self) -> Result<Option<String>, String> {
+            Ok(None)
+        }
+        fn write(&mut self, _text: &str) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn both_kinds_of_reads_keep_the_clipboard_busy_until_their_limit() {
+        let now = Instant::now();
+        let start: [fn(&mut dyn Clipboard, Instant) -> ClipboardRead; 2] = [
+            |clipboard, now| clipboard.start_read(now),
+            |clipboard, now| clipboard.start_primary_read(now),
+        ];
+        for start in start {
+            let mut clipboard = FallbackClipboard::new(NeverAnswers);
+            assert_eq!(clipboard.busy_for(now), Duration::ZERO);
+            start(&mut clipboard, now);
+            assert_eq!(clipboard.busy_for(now), LONGEST_READ);
+            assert_eq!(clipboard.busy_for(now + LONGEST_READ), Duration::ZERO);
+        }
+    }
+
+    #[test]
+    fn a_selection_made_during_a_read_is_not_mixed_up_with_its_answer() {
+        let now = Instant::now();
+        for (found, expected) in [(system_has("theirs"), "theirs"), (Ok(None), "before")] {
+            let mut clipboard = FallbackClipboard::new(FakePrimary(found));
+            clipboard.write_primary("before");
+            let read = clipboard.start_primary_read(now);
+            clipboard.write_primary("after");
+            let text = clipboard.finish_primary_read(&read, now);
+            assert_eq!(text.as_deref(), Some(expected));
+            clipboard.shared.0 = Ok(None);
+            assert_eq!(clipboard.read_primary().as_deref(), Some("after"));
+        }
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn a_middle_click_after_four_stuck_reads_fails_instead_of_finding_nothing() {
+        let mut system = SystemClipboard::default();
+        let stuck = [(); MOST_STUCK_READS].map(|()| system.reads.unfinished.clone());
+        let now = Instant::now();
+        let refused = system.start_primary_read(now).result(now).unwrap();
+        assert!(refused.is_err());
+        drop(stuck);
+        assert!(!system.reads.are_stuck());
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]

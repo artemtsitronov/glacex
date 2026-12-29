@@ -264,8 +264,9 @@ impl FieldStep {
     }
 
     fn is_paste(&self, platform: Platform) -> bool {
-        let FieldStep::Press(press) = self else {
-            return false;
+        let press = match self {
+            FieldStep::Press(press) => press,
+            FieldStep::Input(input) => return matches!(input, FieldInput::PrimaryPaste(_)),
         };
         press
             .key()
@@ -274,9 +275,9 @@ impl FieldStep {
     }
 }
 
-enum Paste {
-    Queued,
-    Reading(ClipboardRead),
+struct Paste {
+    primary_at: Option<usize>,
+    read: Option<ClipboardRead>,
 }
 
 pub(crate) struct TextField {
@@ -935,13 +936,15 @@ impl TextField {
     }
 
     fn commit(&mut self, text: &str) {
-        self.insert_with(|edit| edit.type_text(text));
+        self.insert_with(self.edit.selection(), |edit| edit.type_text(text));
     }
 
-    fn insert_with(&mut self, insert: impl FnOnce(&mut TextEdit)) {
+    fn insert_with(&mut self, replaced: Range<usize>, insert: impl FnOnce(&mut TextEdit)) {
+        #[cfg(not(feature = "accessibility"))]
+        let _ = replaced;
         let revision = self.edit.revision();
         #[cfg(feature = "accessibility")]
-        let (replaced, length) = (self.edit.selection(), self.edit.text().len());
+        let length = self.edit.text().len();
         insert(&mut self.edit);
         self.changed |= self.edit.revision() != revision;
         #[cfg(feature = "accessibility")]
@@ -1005,15 +1008,13 @@ impl TextField {
         }
         self.finish_selecting(is_dragging);
         let just_selected = self.unpublished.clone();
-        let Some(text) = just_selected.or_else(|| context.clipboard.read_primary()) else {
+        refresh(&mut self.layout, &self.edit, context.font_system);
+        let Some((position, _)) = self.position_under(pointer) else {
             return;
         };
-        refresh(&mut self.layout, &self.edit, context.font_system);
-        if let Some((position, _)) = self.position_under(pointer) {
-            let revision = self.edit.revision();
-            self.edit.insert_at(position, &text);
-            self.placed_by_pointer = false;
-            self.changed |= self.edit.revision() != revision;
+        match just_selected {
+            Some(text) => self.land(&text, Some(position)),
+            None => self.start_paste(Some(position), context),
         }
     }
 
@@ -1132,7 +1133,8 @@ impl TextField {
     }
 
     pub(crate) fn gives_up(&self, now: Instant) -> bool {
-        matches!(&self.paste, Some(Paste::Reading(read)) if read.is_late(now))
+        let read = self.paste.as_ref().and_then(|paste| paste.read.as_ref());
+        read.is_some_and(|read| read.is_late(now))
     }
 
     pub(crate) fn stop_waiting(&mut self) {
@@ -1142,9 +1144,7 @@ impl TextField {
 
     pub(crate) fn drop_queued_pastes(&mut self, platform: Platform) {
         self.held.retain(|step| !step.is_paste(platform));
-        if matches!(self.paste, Some(Paste::Queued)) {
-            self.paste = None;
-        }
+        self.paste.take_if(|paste| paste.read.is_none());
     }
 
     pub(crate) fn take(
@@ -1191,22 +1191,50 @@ impl TextField {
         }
     }
 
+    fn start_paste(&mut self, primary_at: Option<usize>, context: &mut EditContext<'_>) {
+        self.paste = Some(Paste {
+            primary_at,
+            read: None,
+        });
+        self.continue_paste(context);
+    }
+
     fn continue_paste(&mut self, context: &mut EditContext<'_>) {
         let now = self.time.unwrap_or_else(Instant::now);
         let clipboard = &mut *context.clipboard;
-        if matches!(self.paste, Some(Paste::Queued)) && clipboard.busy_for(now).is_zero() {
-            self.paste = Some(Paste::Reading(clipboard.start_read(now)));
+        let Some(paste) = &mut self.paste else {
+            return;
+        };
+        let primary_at = paste.primary_at;
+        if paste.read.is_none() && clipboard.busy_for(now).is_zero() {
+            paste.read = Some(match primary_at {
+                Some(_) => clipboard.start_primary_read(now),
+                None => clipboard.start_read(now),
+            });
         }
-        let Some(Paste::Reading(read)) = &self.paste else {
+        let Some(read) = &paste.read else {
             return;
         };
-        let Some(text) = clipboard.finish_read(read, now) else {
-            return;
+        let answer = match primary_at {
+            Some(_) => clipboard.finish_primary_read(read, now),
+            None => clipboard.finish_read(read, now),
         };
-        self.paste = None;
-        if !text.is_empty() {
-            self.placed_by_pointer = false;
-            self.insert_with(|edit| edit.insert(&text));
+        if let Some(text) = answer {
+            self.paste = None;
+            self.land(&text, primary_at);
+        }
+    }
+
+    fn land(&mut self, text: &str, primary_at: Option<usize>) {
+        if text.is_empty() {
+            return;
+        }
+        self.placed_by_pointer = false;
+        match primary_at {
+            Some(position) => {
+                self.insert_with(position..position, |edit| edit.insert_at(position, text));
+            }
+            None => self.insert_with(self.edit.selection(), |edit| edit.insert(text)),
         }
     }
 
@@ -1281,8 +1309,7 @@ impl TextField {
                 }
             }
             EditCommand::Paste => {
-                self.paste = Some(Paste::Queued);
-                self.continue_paste(context);
+                self.start_paste(None, context);
             }
             EditCommand::Undo => {
                 edit.undo();

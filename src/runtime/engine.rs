@@ -4048,6 +4048,27 @@ mod tests {
             assert_eq!(state(&mut ui).selection(), 5..8);
         }
 
+        #[cfg(all(feature = "accessibility", target_os = "linux"))]
+        #[test]
+        fn a_screen_reader_selection_during_a_slow_middle_click_keeps_the_text_it_meant() {
+            let slow = SlowClipboard::default();
+            let (mut engine, mut ui) = focused_on(&area(), "one two");
+            ui.clipboard = Box::new(slow.clone());
+            engine.accessibility.set_active(true);
+            state(&mut ui).set_selection(0..3);
+            settle(&mut engine, &mut ui, &area());
+            engine.mouse.move_to(point(1.0, 10.0));
+            engine.mouse.set_middle(true);
+            engine.mouse.set_middle(false);
+            frame(&mut engine, &mut ui, &area());
+            ask_selection(&mut engine, [1, 4]);
+            frame(&mut engine, &mut ui, &area());
+            slow.answer(Some("wxyz"));
+            frame(&mut engine, &mut ui, &area());
+            assert_eq!(state(&mut ui).text(), "wxyzone two");
+            assert_eq!(state(&mut ui).selection(), 5..8);
+        }
+
         #[cfg(feature = "accessibility")]
         #[test]
         fn a_screen_reader_shows_a_line_without_moving_the_caret() {
@@ -4188,6 +4209,50 @@ mod tests {
                 finish_frame(&mut engine, &mut ui, &two_inputs());
                 compose(&mut engine, &[InputMethodEvent::Commit("ka".to_string())]);
             }
+        }
+
+        #[test]
+        fn a_slow_middle_click_lands_where_it_was_made_and_holds_what_follows() {
+            for (answer, expected) in [
+                (Some("PQ"), ["oldPQx", "oldPQ", "old"].as_slice()),
+                (None, &["oxld", "old"]),
+            ] {
+                let slow = SlowClipboard::default();
+                let (mut ui, mut engine) = composing_in_a();
+                ui.clipboard = Box::new(slow.clone());
+                middle_click(&mut engine, point(45.0, 10.0));
+                edit(&mut engine, &mut ui);
+                assert_eq!(focused(&engine), Some(Id::new("a")));
+                ui.expect::<TextInputState>("a").set_caret(1);
+                frame_without_input(&mut engine, &ui, &two_inputs());
+                type_letter(&mut engine, "x");
+                edit(&mut engine, &mut ui);
+                assert_eq!((text_of(&mut ui, "a"), slow.waiting()), ("old".into(), 1));
+                slow.answer(answer);
+                for &expected in expected {
+                    next_frame(&mut engine, &mut ui, Instant::now());
+                    assert_eq!(text_of(&mut ui, "a"), expected);
+                    frame_without_input(&mut engine, &ui, &two_inputs());
+                    control(&mut engine, "z");
+                    edit(&mut engine, &mut ui);
+                }
+            }
+        }
+
+        #[test]
+        fn a_middle_click_without_an_answer_in_time_drops_the_waiting_ones() {
+            let slow = SlowClipboard::default();
+            let (mut ui, mut engine) = pasting_in_a(Box::new(slow.clone()));
+            for y in [10.0, 30.0] {
+                frame_without_input(&mut engine, &ui, &two_inputs());
+                middle_click(&mut engine, point(45.0, y));
+                type_letter(&mut engine, "x");
+                edit(&mut engine, &mut ui);
+            }
+            let left = engine.paste_wake.unwrap();
+            next_frame(&mut engine, &mut ui, Instant::now() + left);
+            assert_eq!(["a", "b"].map(|id| text_of(&mut ui, id)), ["oxld", "oldx"]);
+            assert_eq!((engine.paste_wake, slow.waiting()), (None, 1));
         }
 
         #[derive(Clone, Default)]
