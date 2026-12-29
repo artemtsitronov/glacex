@@ -13,6 +13,7 @@ pub(crate) type ReadResult = Result<Option<String>, String>;
 type Answer = Arc<OnceLock<(ReadResult, Instant)>>;
 pub(crate) type Wake = Arc<dyn Fn() + Send + Sync>;
 
+#[derive(Clone)]
 pub(crate) struct ClipboardRead {
     answer: Answer,
     deadline: Instant,
@@ -41,17 +42,20 @@ impl ClipboardRead {
         self.deadline.saturating_duration_since(now)
     }
 
+    pub(crate) fn is_late(&self, now: Instant) -> bool {
+        self.answer.get().map_or(now, |(_, at)| *at) >= self.deadline
+    }
+
     fn result(&self, now: Instant) -> Option<ReadResult> {
         match self.answer.get() {
-            Some((result, at)) if *at <= self.deadline => Some(result.clone()),
-            None if now < self.deadline => None,
-            _ => {
+            _ if self.is_late(now) => {
                 log::warn!(
                     "glacex: another app did not answer a clipboard read within {} seconds, so nothing was read",
                     LONGEST_READ.as_secs()
                 );
                 Some(Ok(None))
             }
+            answer => answer.map(|(result, _)| result.clone()),
         }
     }
 }
@@ -97,6 +101,10 @@ pub(crate) trait Clipboard {
 
     fn start_read(&mut self, now: Instant) -> ClipboardRead {
         ClipboardRead::answered(Ok(self.read()), now)
+    }
+
+    fn busy_for(&self, _now: Instant) -> Duration {
+        Duration::ZERO
     }
 
     fn finish_read(&mut self, read: &ClipboardRead, now: Instant) -> Option<String> {
@@ -176,6 +184,7 @@ pub(crate) struct FallbackClipboard<S> {
     shared: S,
     unshared: Option<String>,
     own_primary: Option<String>,
+    latest_read: Option<ClipboardRead>,
     warned: bool,
 }
 
@@ -186,6 +195,7 @@ impl<S: SharedClipboard> FallbackClipboard<S> {
             shared,
             unshared: None,
             own_primary: None,
+            latest_read: None,
             warned: false,
         }
     }
@@ -206,10 +216,17 @@ impl<S: SharedClipboard> Clipboard for FallbackClipboard<S> {
     }
 
     fn start_read(&mut self, now: Instant) -> ClipboardRead {
-        match &self.unshared {
+        let read = match &self.unshared {
             Some(text) => ClipboardRead::answered(Ok(Some(text.clone())), now),
             None => self.shared.start_read(now),
-        }
+        };
+        self.latest_read = Some(read.clone());
+        read
+    }
+
+    fn busy_for(&self, now: Instant) -> Duration {
+        let read = self.latest_read.as_ref();
+        read.map_or(Duration::ZERO, |read| read.time_left(now))
     }
 
     fn finish_read(&mut self, read: &ClipboardRead, now: Instant) -> Option<String> {
@@ -344,6 +361,7 @@ impl SharedClipboard for SystemClipboard {
 #[derive(Clone, Default)]
 pub(crate) struct SlowClipboard {
     reads: Rc<RefCell<Vec<Answer>>>,
+    latest_read: Rc<RefCell<Option<ClipboardRead>>>,
 }
 
 #[cfg(test)]
@@ -364,7 +382,14 @@ impl Clipboard for SlowClipboard {
     fn start_read(&mut self, now: Instant) -> ClipboardRead {
         let read = ClipboardRead::started(now);
         self.reads.borrow_mut().push(read.answer.clone());
+        *self.latest_read.borrow_mut() = Some(read.clone());
         read
+    }
+
+    fn busy_for(&self, now: Instant) -> Duration {
+        let read = self.latest_read.borrow();
+        read.as_ref()
+            .map_or(Duration::ZERO, |read| read.time_left(now))
     }
 
     fn read(&mut self) -> Option<String> {

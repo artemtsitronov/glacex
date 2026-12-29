@@ -12,16 +12,15 @@ use crate::input::HitMap;
 use crate::input::Mouse;
 use crate::input::Pointer;
 use crate::input::{
-    FieldInput, Focus, FocusRequest, InputMethodEvent, InputSnapshot, Key, Keyboard, MouseButton,
-    Platform,
+    Focus, FocusRequest, InputMethodEvent, InputSnapshot, Key, Keyboard, MouseButton, Platform,
 };
 use crate::runtime::input_method::CompositionTarget;
 use crate::store::Store;
 use crate::style::CursorIcon;
 use crate::text::TextMeasurer;
 use crate::widget::{
-    ClickAction, EditContext, FindTextField, FrameInfo, LayoutContext, PaintContext, Widget,
-    root_rect,
+    ClickAction, EditContext, FieldStep, FindTextField, FrameInfo, LayoutContext, PaintContext,
+    Widget, root_rect,
 };
 
 const ROOT: Id = Id::new("root");
@@ -48,6 +47,8 @@ pub(crate) struct Engine {
     click_actions: Vec<(Id, ClickAction)>,
     text_fields: Vec<(Id, FindTextField)>,
     edited_fields: Vec<(Id, FindTextField)>,
+    waiting_fields: Vec<(Id, FindTextField)>,
+    paste_wake: Option<Duration>,
     cursor_icon: CursorIcon,
     window_inactive: bool,
     lost_window_focus: bool,
@@ -115,7 +116,10 @@ impl Engine {
         let had_input = had_input || self.accessibility.take_had_actions();
         let mut request = FrameRequest {
             wants_frame: paint_context.wants_frame || had_input,
-            wake_after: paint_context.wake_after,
+            wake_after: [paint_context.wake_after, self.paste_wake]
+                .into_iter()
+                .flatten()
+                .min(),
         };
         let hidden_ids = std::mem::take(&mut paint_context.hidden_ids);
         let disabled_ids = std::mem::take(&mut paint_context.disabled_ids);
@@ -309,12 +313,13 @@ impl Engine {
             clipboard.forget_primary();
         }
         let is_dragging = self.mouse.is_held(MouseButton::Left);
+        let waiting = self.stop_or_shorten_waits(store, now);
         for (id, find) in &self.text_fields {
             let presses = self.focus.taken_presses(*id, 0);
             let cancelled = self.focus.left_key(*id, Key::Escape);
             let has_events =
                 (0..=presses.len()).any(|index| self.focus.field_events(*id, index).count() > 0);
-            if presses.is_empty() && !cancelled && !has_events {
+            if presses.is_empty() && !cancelled && !has_events && !waiting.contains(id) {
                 continue;
             }
             let Some(field) = find(store, *id) else {
@@ -325,40 +330,52 @@ impl Engine {
             if cancelled {
                 field.cancel();
             }
+            let mut context = EditContext {
+                platform: Platform::CURRENT,
+                font_system: text.font_system(),
+                clipboard,
+            };
+            field.resume(is_dragging, &mut context);
             for index in 0..=presses.len() {
-                for event in self.focus.field_events(*id, index) {
-                    match event {
-                        FieldInput::Event(event) => {
-                            field.handle_event(*event, text.font_system(), now);
-                        }
-                        FieldInput::PrimaryPaste(position) => {
-                            let mut context = EditContext {
-                                platform: Platform::CURRENT,
-                                font_system: text.font_system(),
-                                clipboard,
-                            };
-                            field.paste_primary(*position, is_dragging, &mut context);
-                        }
-                        FieldInput::Composition(event) => field.compose(event),
-                        #[cfg(feature = "accessibility")]
-                        FieldInput::Request(request) => field.handle_request(request),
-                    }
+                for input in self.focus.field_events(*id, index) {
+                    field.take(FieldStep::Input(input.clone()), is_dragging, &mut context);
                 }
-                let Some(press) = presses.get(index) else {
-                    break;
-                };
-                let mut context = EditContext {
-                    platform: Platform::CURRENT,
-                    font_system: text.font_system(),
-                    clipboard,
-                };
-                field.press(press, &mut context);
+                if let Some(press) = presses.get(index) {
+                    field.take(FieldStep::Press(press.clone()), is_dragging, &mut context);
+                }
+            }
+            if field.is_waiting() {
+                self.waiting_fields.push((*id, *find));
             }
             if Platform::CURRENT == Platform::Linux {
                 field.publish_selection(is_dragging, clipboard);
             }
         }
         self.focus.clear_field_events();
+        let is_waiting = !self.waiting_fields.is_empty();
+        self.paste_wake = is_waiting.then(|| clipboard.busy_for(now));
+    }
+
+    fn stop_or_shorten_waits(&mut self, store: &mut Store, now: Instant) -> Vec<Id> {
+        let waiting = std::mem::take(&mut self.waiting_fields);
+        let mut gave_up = false;
+        for (id, find) in &waiting {
+            let is_shown = self.text_fields.iter().any(|(shown, _)| shown == id);
+            if let Some(field) = find(store, *id) {
+                gave_up |= field.gives_up(now);
+                if !is_shown || self.pointer.is_disabled(*id) {
+                    field.stop_waiting();
+                }
+            }
+        }
+        if gave_up {
+            for (id, find) in &waiting {
+                if let Some(field) = find(store, *id) {
+                    field.drop_queued_pastes(Platform::CURRENT);
+                }
+            }
+        }
+        waiting.into_iter().map(|(id, _)| id).collect()
     }
 
     pub(crate) fn cursor_icon(&self) -> CursorIcon {
@@ -436,6 +453,7 @@ mod tests {
     use crate::Theme;
     use crate::Ui;
     use crate::advanced::{Capabilities, State, Widget as WidgetDerive, take_pending_change};
+    use crate::clipboard::SlowClipboard;
     use crate::geometry::Constraints;
     use crate::id::IntoId;
     use crate::input::Interaction;
@@ -2793,6 +2811,221 @@ mod tests {
         assert_eq!(state.text(), "x\u{e9}yd");
     }
 
+    fn control(engine: &mut Engine, letter: &str) {
+        let held = Modifiers::from_window(ModifiersState::CONTROL);
+        engine.keyboard.set_modifiers(held);
+        let key = WindowKey::Character(letter.into());
+        let code = PhysicalKey::Code(KeyCode::KeyV);
+        engine.keyboard.press(code, &key, None, false);
+        engine.keyboard.set_modifiers(Modifiers::default());
+    }
+
+    fn pasting_in_a(clipboard: Box<dyn Clipboard>) -> (Ui, Engine) {
+        let (mut ui, mut engine) = composing_in_a();
+        ui.clipboard = clipboard;
+        ui.expect::<TextInputState>("a").set_caret(1);
+        control(&mut engine, "v");
+        edit(&mut engine, &mut ui);
+        (ui, engine)
+    }
+
+    fn next_frame(engine: &mut Engine, ui: &mut Ui, now: Instant) {
+        frame_without_input(engine, ui, &two_inputs());
+        let store = ui.store.get_mut();
+        engine.begin_frame(store);
+        engine.edit_text(store, ui.clipboard.as_mut(), &mut FakeText::new(), now);
+    }
+
+    fn frame_without_input(engine: &mut Engine, ui: &Ui, root: &dyn Widget) {
+        let frame_info = FrameInfo {
+            delta_time: 0.016,
+            scale_factor: 1.0,
+            theme: Theme::default(),
+        };
+        engine.paint_frame(root, &ui.store, WINDOW, &mut FakeText::new(), frame_info);
+    }
+
+    fn text_of(ui: &mut Ui, id: &'static str) -> String {
+        ui.expect::<TextInputState>(id).text().to_owned()
+    }
+
+    #[test]
+    fn input_after_a_slow_paste_ends_like_after_an_instant_one() {
+        use InputMethodEvent::{Commit, Preedit};
+        let steps: [fn(&mut Engine); 7] = [
+            |engine| type_letter(engine, "x"),
+            |engine| compose(engine, &[Preedit("ka".into())]),
+            |engine| compose(engine, &[Preedit(String::new()), Commit("K".into())]),
+            |engine| press_key(engine, NamedKey::ArrowLeft, KeyCode::ArrowLeft, false),
+            |engine| control(engine, "v"),
+            |engine| press_key(engine, NamedKey::Backspace, KeyCode::Backspace, false),
+            |engine| press_key(engine, NamedKey::Enter, KeyCode::Enter, false),
+        ];
+        let mut instant: Box<dyn Clipboard> = Box::default();
+        instant.write("PQ");
+        let slow = SlowClipboard::default();
+        let [direct, held] = [instant, Box::new(slow.clone())].map(|clipboard| {
+            let (mut ui, mut engine) = pasting_in_a(clipboard);
+            frame_without_input(&mut engine, &ui, &two_inputs());
+            for step in steps {
+                step(&mut engine);
+                edit(&mut engine, &mut ui);
+                frame_without_input(&mut engine, &ui, &two_inputs());
+            }
+            let mut landed = 0;
+            while slow.waiting() > 0 {
+                assert_eq!(text_of(&mut ui, "a").contains('x'), landed == 1);
+                landed += 1;
+                assert!(engine.paste_wake > Some(Duration::ZERO));
+                slow.answer(Some("PQ"));
+                next_frame(&mut engine, &mut ui, Instant::now());
+            }
+            assert_eq!(engine.paste_wake, None);
+            let state = ui.expect::<TextInputState>("a");
+            assert!(state.submitted());
+            (landed, state.text().to_owned(), state.selection())
+        });
+        assert_eq!((held.0, direct.0), (2, 0));
+        assert_eq!((held.1, held.2), (direct.1.clone(), direct.2));
+        assert_eq!(direct.1, "oPQxPKld");
+    }
+
+    #[test]
+    fn a_paste_lands_in_its_field_after_focus_moved_and_other_keys_reach_the_app() {
+        let slow = SlowClipboard::default();
+        let (mut ui, mut engine) = pasting_in_a(Box::new(slow.clone()));
+        frame_without_input(&mut engine, &ui, &two_inputs());
+        control(&mut engine, "s");
+        tab(&mut engine);
+        type_letter(&mut engine, "n");
+        edit(&mut engine, &mut ui);
+        assert_eq!(engine.input_snapshot().pressed[0], Key::Character('s'));
+        assert_eq!(focused(&engine), Some(Id::new("b")));
+        let texts = |ui: &mut Ui| ["a", "b"].map(|id| text_of(ui, id));
+        assert_eq!(texts(&mut ui), ["old", "n"]);
+
+        frame_without_input(&mut engine, &ui, &two_inputs());
+        control(&mut engine, "v");
+        edit(&mut engine, &mut ui);
+        assert_eq!(slow.waiting(), 1);
+        slow.answer(Some("PQ"));
+        next_frame(&mut engine, &mut ui, Instant::now());
+        assert!(ui.expect::<TextInputState>("a").changed());
+        assert_eq!(texts(&mut ui), ["oPQld", "n"]);
+        assert_eq!(slow.waiting(), 1);
+        slow.answer(Some("R"));
+        next_frame(&mut engine, &mut ui, Instant::now());
+        assert!(!ui.expect::<TextInputState>("a").changed());
+        assert_eq!(texts(&mut ui), ["oPQld", "nR"]);
+    }
+
+    #[test]
+    fn a_waiting_paste_follows_the_rules_of_the_field_when_it_lands() {
+        let input = |id| TextInput::new().id(id).default_text("old").height(20);
+        let with = |a: TextInput| Column::new().gap(0).child(a).child(input("b"));
+        type Case<'a> = (&'a str, Column, Option<&'a str>, &'a str);
+        let cases: [Case; 8] = [
+            ("stays", two_inputs(), None, "oPQxld"),
+            ("same text", two_inputs(), Some("old"), "oPQxld"),
+            ("other text", two_inputs(), Some("new"), "new"),
+            ("too long", with(input("a").max_length(4)), None, "oPld"),
+            ("read-only", with(input("a").read_only(true)), None, "old"),
+            ("disabled", with(input("a").disabled(true)), None, "oyld"),
+            ("hidden", with(input("a").visible(false)), None, "oyld"),
+            ("removed", Column::new().child(input("b")), None, "oldy"),
+        ];
+        for (name, root, set, expected) in cases {
+            let slow = SlowClipboard::default();
+            let (mut ui, mut engine) = pasting_in_a(Box::new(slow.clone()));
+            frame_without_input(&mut engine, &ui, &two_inputs());
+            type_letter(&mut engine, "x");
+            edit(&mut engine, &mut ui);
+            if let Some(text) = set {
+                ui.expect::<TextInputState>("a").set_text(text);
+            }
+            frame_without_input(&mut engine, &ui, &root);
+            edit(&mut engine, &mut ui);
+            let returns = ["disabled", "hidden", "removed"].contains(&name);
+            let root = if returns { two_inputs() } else { root };
+            engine.request_focus(vec![FocusRequest::Focus(Id::new("a"))]);
+            frame_without_input(&mut engine, &ui, &root);
+            if returns {
+                type_letter(&mut engine, "y");
+            }
+            edit(&mut engine, &mut ui);
+            frame_without_input(&mut engine, &ui, &root);
+            slow.answer(Some("PQ"));
+            edit(&mut engine, &mut ui);
+            assert_eq!(text_of(&mut ui, "a"), expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_held_click_counts_after_the_paste_and_the_paste_is_one_undo_step() {
+        let slow = SlowClipboard::default();
+        let (mut ui, mut engine) = pasting_in_a(Box::new(slow.clone()));
+        frame_without_input(&mut engine, &ui, &two_inputs());
+        click_at(&mut engine, point(45.0, 10.0));
+        type_letter(&mut engine, "x");
+        edit(&mut engine, &mut ui);
+        slow.answer(Some("PQ"));
+        for expected in ["oPQlxd", "oPQld", "old"] {
+            next_frame(&mut engine, &mut ui, Instant::now());
+            assert_eq!(text_of(&mut ui, "a"), expected);
+            frame_without_input(&mut engine, &ui, &two_inputs());
+            control(&mut engine, "z");
+            edit(&mut engine, &mut ui);
+        }
+    }
+
+    #[test]
+    fn a_paste_without_an_answer_in_time_drops_every_waiting_paste_but_no_typing() {
+        let slow = SlowClipboard::default();
+        let (mut ui, mut engine) = pasting_in_a(Box::new(slow.clone()));
+        frame_without_input(&mut engine, &ui, &two_inputs());
+        type_letter(&mut engine, "x");
+        control(&mut engine, "v");
+        type_letter(&mut engine, "y");
+        tab(&mut engine);
+        control(&mut engine, "v");
+        type_letter(&mut engine, "z");
+        edit(&mut engine, &mut ui);
+        let texts = |ui: &mut Ui| ["a", "b"].map(|id| text_of(ui, id));
+        assert_eq!(texts(&mut ui), ["old", "old"]);
+
+        let left = engine.paste_wake.unwrap();
+        next_frame(&mut engine, &mut ui, Instant::now() + left);
+        assert_eq!(texts(&mut ui), ["oxyld", "z"]);
+        assert_eq!((engine.paste_wake, slow.waiting()), (None, 1));
+    }
+
+    #[test]
+    fn the_app_and_a_field_never_read_the_clipboard_at_once() {
+        let slow = SlowClipboard::default();
+        let (mut ui, mut engine) = pasting_in_a(Box::new(slow.clone()));
+        let now = Instant::now();
+        ui.request_clipboard();
+        assert!(ui.start_clipboard_read(now) > Some(Duration::ZERO));
+        assert_eq!(slow.waiting(), 1);
+        slow.answer(Some("P"));
+        next_frame(&mut engine, &mut ui, now);
+        assert_eq!(text_of(&mut ui, "a"), "oPld");
+        assert!(ui.start_clipboard_read(now) > Some(Duration::ZERO));
+
+        frame_without_input(&mut engine, &ui, &two_inputs());
+        control(&mut engine, "v");
+        edit(&mut engine, &mut ui);
+        assert_eq!(slow.waiting(), 1);
+        slow.answer(Some("Q"));
+        ui.receive_clipboard(now);
+        assert_eq!(ui.received_clipboard().as_deref(), Some("Q"));
+        next_frame(&mut engine, &mut ui, now);
+        assert_eq!((text_of(&mut ui, "a"), slow.waiting()), ("oPld".into(), 1));
+        slow.answer(Some("R"));
+        next_frame(&mut engine, &mut ui, now);
+        assert_eq!(text_of(&mut ui, "a"), "oPRld");
+    }
+
     fn click_at(engine: &mut Engine, position: Point) {
         engine.mouse_mut().move_to(position);
         engine.mouse_mut().set_left(true, Instant::now());
@@ -3793,6 +4026,26 @@ mod tests {
                 frame(&mut engine, &mut ui, &area());
                 assert_eq!(state(&mut ui).text(), text);
             }
+        }
+
+        #[cfg(feature = "accessibility")]
+        #[test]
+        fn a_screen_reader_selection_during_a_slow_paste_keeps_the_text_it_meant() {
+            let slow = SlowClipboard::default();
+            let (mut engine, mut ui) = focused_on(&area(), "one two");
+            ui.clipboard = Box::new(slow.clone());
+            engine.accessibility.set_active(true);
+            state(&mut ui).set_selection(0..3);
+            settle(&mut engine, &mut ui, &area());
+            control(&mut engine, "v");
+            frame(&mut engine, &mut ui, &area());
+            ask_selection(&mut engine, [7, 4]);
+            frame(&mut engine, &mut ui, &area());
+            assert_eq!(state(&mut ui).selection(), 0..3);
+            slow.answer(Some("wxyz"));
+            frame(&mut engine, &mut ui, &area());
+            assert_eq!(state(&mut ui).text(), "wxyz two");
+            assert_eq!(state(&mut ui).selection(), 5..8);
         }
 
         #[cfg(feature = "accessibility")]

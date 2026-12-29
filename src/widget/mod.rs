@@ -22,7 +22,7 @@ pub use text_input::{TextInput, TextInputState, TextInputStyle};
 
 pub(crate) use axis::Axis;
 pub(crate) use placement::root_rect;
-pub(crate) use text_field::{EditContext, FieldWheel, TextField};
+pub(crate) use text_field::{EditContext, FieldStep, FieldWheel, TextField};
 
 use std::sync::Arc;
 use std::time::Duration;

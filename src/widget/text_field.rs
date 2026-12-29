@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::ops::Range;
 #[cfg(feature = "accessibility")]
 use std::rc::Rc;
@@ -10,14 +11,14 @@ use glyphon::{Buffer, FontSystem};
 use crate::accessibility::{SpokenText, TextRuns};
 use crate::advanced::KeyPress;
 use crate::animation::{Fade, Motion, animate_towards};
-use crate::clipboard::Clipboard;
+use crate::clipboard::{Clipboard, ClipboardRead};
 use crate::draw_queue::{ShapeElement, TextElement};
 use crate::geometry::{MeasurablePath, Point, Rect, snap_to_device_pixel};
 use crate::id::Id;
 #[cfg(feature = "accessibility")]
 use crate::input::TextRequest;
 use crate::input::{
-    CompositionEvent, EditCommand, FieldEvent, Key, KeyCommand, Platform, ScrollRoom,
+    CompositionEvent, EditCommand, FieldEvent, FieldInput, Key, KeyCommand, Platform, ScrollRoom,
     arrow_command, key_command,
 };
 use crate::layout::Edges;
@@ -248,6 +249,36 @@ struct Committed {
     revisions: [u64; 2],
 }
 
+#[derive(Clone)]
+pub(crate) enum FieldStep {
+    Input(FieldInput),
+    Press(KeyPress),
+}
+
+impl FieldStep {
+    fn is_drag(&self) -> bool {
+        matches!(
+            self,
+            FieldStep::Input(FieldInput::Event(FieldEvent::Dragged(_)))
+        )
+    }
+
+    fn is_paste(&self, platform: Platform) -> bool {
+        let FieldStep::Press(press) = self else {
+            return false;
+        };
+        press
+            .key()
+            .and_then(|key| key_command(platform, press.modifiers(), key))
+            .is_some_and(|found| found.command == EditCommand::Paste)
+    }
+}
+
+enum Paste {
+    Queued,
+    Reading(ClipboardRead),
+}
+
 pub(crate) struct TextField {
     edit: TextEdit,
     preedit: String,
@@ -275,6 +306,9 @@ pub(crate) struct TextField {
     #[cfg(feature = "accessibility")]
     committed: Option<Committed>,
     shown_position: Option<usize>,
+    time: Option<Instant>,
+    paste: Option<Paste>,
+    held: VecDeque<FieldStep>,
 }
 
 impl Default for TextField {
@@ -306,6 +340,9 @@ impl Default for TextField {
             #[cfg(feature = "accessibility")]
             committed: None,
             shown_position: None,
+            time: None,
+            paste: None,
+            held: VecDeque::new(),
         }
     }
 }
@@ -327,6 +364,7 @@ impl TextField {
         let text = cleaned(text, self.edit.is_single_line());
         let differs = text != self.edit.text();
         if differs {
+            self.stop_waiting();
             self.edit.set_text(&text);
         }
         differs
@@ -897,10 +935,14 @@ impl TextField {
     }
 
     fn commit(&mut self, text: &str) {
+        self.insert_with(|edit| edit.type_text(text));
+    }
+
+    fn insert_with(&mut self, insert: impl FnOnce(&mut TextEdit)) {
         let revision = self.edit.revision();
         #[cfg(feature = "accessibility")]
         let (replaced, length) = (self.edit.selection(), self.edit.text().len());
-        self.edit.type_text(text);
+        insert(&mut self.edit);
         self.changed |= self.edit.revision() != revision;
         #[cfg(feature = "accessibility")]
         if self.edit.revision() != revision {
@@ -1080,8 +1122,92 @@ impl TextField {
     }
 
     pub(crate) fn set_time(&mut self, now: Instant) {
+        self.time = Some(now);
         self.edit.set_time(now);
         self.caret_solid_since = Some(now);
+    }
+
+    pub(crate) fn is_waiting(&self) -> bool {
+        self.paste.is_some()
+    }
+
+    pub(crate) fn gives_up(&self, now: Instant) -> bool {
+        matches!(&self.paste, Some(Paste::Reading(read)) if read.is_late(now))
+    }
+
+    pub(crate) fn stop_waiting(&mut self) {
+        self.paste = None;
+        self.held.clear();
+    }
+
+    pub(crate) fn drop_queued_pastes(&mut self, platform: Platform) {
+        self.held.retain(|step| !step.is_paste(platform));
+        if matches!(self.paste, Some(Paste::Queued)) {
+            self.paste = None;
+        }
+    }
+
+    pub(crate) fn take(
+        &mut self,
+        step: FieldStep,
+        is_dragging: bool,
+        context: &mut EditContext<'_>,
+    ) {
+        if self.paste.is_none() {
+            self.apply(&step, is_dragging, context);
+            return;
+        }
+        if step.is_drag() && self.held.back().is_some_and(FieldStep::is_drag) {
+            self.held.pop_back();
+        }
+        self.held.push_back(step);
+    }
+
+    pub(crate) fn resume(&mut self, is_dragging: bool, context: &mut EditContext<'_>) {
+        self.continue_paste(context);
+        while self.paste.is_none()
+            && let Some(step) = self.held.pop_front()
+        {
+            self.apply(&step, is_dragging, context);
+        }
+    }
+
+    fn apply(&mut self, step: &FieldStep, is_dragging: bool, context: &mut EditContext<'_>) {
+        let input = match step {
+            FieldStep::Press(press) => return self.press(press, context),
+            FieldStep::Input(input) => input,
+        };
+        match input {
+            FieldInput::Event(event) => {
+                let now = self.time.unwrap_or_else(Instant::now);
+                self.handle_event(*event, context.font_system, now);
+            }
+            FieldInput::PrimaryPaste(position) => {
+                self.paste_primary(*position, is_dragging, context);
+            }
+            FieldInput::Composition(event) => self.compose(event),
+            #[cfg(feature = "accessibility")]
+            FieldInput::Request(request) => self.handle_request(request),
+        }
+    }
+
+    fn continue_paste(&mut self, context: &mut EditContext<'_>) {
+        let now = self.time.unwrap_or_else(Instant::now);
+        let clipboard = &mut *context.clipboard;
+        if matches!(self.paste, Some(Paste::Queued)) && clipboard.busy_for(now).is_zero() {
+            self.paste = Some(Paste::Reading(clipboard.start_read(now)));
+        }
+        let Some(Paste::Reading(read)) = &self.paste else {
+            return;
+        };
+        let Some(text) = clipboard.finish_read(read, now) else {
+            return;
+        };
+        self.paste = None;
+        if !text.is_empty() {
+            self.placed_by_pointer = false;
+            self.insert_with(|edit| edit.insert(&text));
+        }
     }
 
     pub(crate) fn press(&mut self, press: &KeyPress, context: &mut EditContext<'_>) {
@@ -1155,9 +1281,8 @@ impl TextField {
                 }
             }
             EditCommand::Paste => {
-                if let Some(text) = context.clipboard.read() {
-                    edit.insert(&text);
-                }
+                self.paste = Some(Paste::Queued);
+                self.continue_paste(context);
             }
             EditCommand::Undo => {
                 edit.undo();

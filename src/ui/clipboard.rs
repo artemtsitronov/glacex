@@ -24,10 +24,14 @@ impl Ui {
     }
 
     pub(crate) fn start_clipboard_read(&mut self, now: Instant) -> Option<Duration> {
-        let requested = std::mem::take(&mut self.clipboard_requested);
-        if requested && self.clipboard_read.is_none() {
+        if self.clipboard_requested && self.clipboard_read.is_none() {
+            let busy_for = self.clipboard.busy_for(now);
+            if !busy_for.is_zero() {
+                return Some(busy_for);
+            }
             self.clipboard_read = Some(self.clipboard.start_read(now));
         }
+        self.clipboard_requested = false;
         self.clipboard_read.as_ref().map(|read| read.time_left(now))
     }
 
