@@ -119,7 +119,7 @@ impl Widget for Button {
             .update(interaction.hovered(), delta_time, Motion::SNAPPY);
         let press_weight = state
             .press
-            .update(interaction.pressed(), delta_time, Motion::SNAPPY);
+            .update(interaction.held(), delta_time, Motion::SNAPPY);
         let settled = state.hover.is_settled() && state.press.is_settled();
         if !settled {
             context.request_frame();
@@ -134,7 +134,7 @@ impl Widget for Button {
             style.cursor.resolve(
                 StateWeights::IDLE
                     .hovered(1.0)
-                    .pressed(StateWeights::when(interaction.pressed()))
+                    .pressed(StateWeights::when(interaction.held()))
                     .focused(StateWeights::when(focused))
                     .disabled(StateWeights::when(disabled)),
             ),

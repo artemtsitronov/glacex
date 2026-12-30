@@ -180,6 +180,7 @@ impl Engine {
         self.text_fields.extend(hidden_fields);
         let focused = self.focus.focused();
         request.wants_frame |= self.focus.wants_reveal()
+            || self.pointer.has_disabled_press()
             || focused != focused_while_painting
             || focused.is_some_and(|id| self.focus.shows_ring(id)) != ring_while_painting;
         #[cfg(feature = "accessibility")]
@@ -585,7 +586,7 @@ mod tests {
         run_frame(&mut engine, &spy); // 3: nothing happens any more
 
         let seen = seen.borrow();
-        assert!(seen[1].pressed() && !seen[1].clicked());
+        assert!(seen[1].held() && !seen[1].clicked());
         assert!(seen[2].clicked());
         assert!(!seen[3].clicked());
     }
@@ -837,7 +838,7 @@ mod tests {
         engine.mouse.set_left(true, Instant::now());
         frame_with(&mut engine, &store, &button);
         let held = interaction_of(&store, "save");
-        assert!(held.hovered() && !held.pressed());
+        assert!(held.hovered() && !held.held());
 
         engine.mouse.set_left(false, Instant::now());
         frame_with(&mut engine, &store, &button);
@@ -1569,7 +1570,7 @@ mod tests {
         press_key(&mut engine, NamedKey::Space, KeyCode::Space, true);
         frame_with(&mut engine, &store, &tree);
         let held = interaction_of(&store, "box");
-        assert!(held.pressed() && !held.clicked());
+        assert!(held.held() && !held.clicked());
         assert_eq!(checkbox_state(&store, Id::new("box")), Some(false));
 
         engine.keyboard.release(PhysicalKey::Code(KeyCode::Space));
@@ -1626,14 +1627,145 @@ mod tests {
         frame_with(&mut engine, &store, &tree);
         engine.mouse.set_left(true, Instant::now());
         frame_with(&mut engine, &store, &tree);
-        assert!(interaction_of(&store, "box").pressed());
+        assert!(interaction_of(&store, "box").held());
 
         engine.cancel_input();
         frame_with(&mut engine, &store, &tree);
-        assert!(!interaction_of(&store, "box").pressed());
+        assert!(!interaction_of(&store, "box").held());
         engine.mouse.set_left(false, Instant::now());
         frame_with(&mut engine, &store, &tree);
         assert_eq!(checkbox_state(&store, Id::new("box")), Some(false));
+    }
+
+    fn press_of(store: &RefCell<Store>, name: &'static str) -> [bool; 4] {
+        let seen = interaction_of(store, name);
+        [seen.pressed(), seen.held(), seen.released(), seen.clicked()]
+    }
+
+    #[test]
+    fn enter_and_space_report_the_whole_press() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let tree = three_boxes(Checkbox::new(), Checkbox::new(), Checkbox::new());
+        engine.request_focus(vec![FocusRequest::Focus(Id::new("a"))]);
+        frame_with(&mut engine, &store, &tree);
+        let mut expect = |change: &dyn Fn(&mut Engine), expected: [bool; 4]| {
+            change(&mut engine);
+            frame_with(&mut engine, &store, &tree);
+            assert_eq!(press_of(&store, "a"), expected);
+            assert_eq!(press_of(&store, "b"), [false; 4]);
+        };
+        let space = |engine: &mut Engine| {
+            press_key(engine, NamedKey::Space, KeyCode::Space, false);
+        };
+        let release = |engine: &mut Engine| {
+            engine.keyboard.release(PhysicalKey::Code(KeyCode::Space));
+        };
+        expect(
+            &|engine| press_key(engine, NamedKey::Enter, KeyCode::Enter, false),
+            [true, true, true, true],
+        );
+        expect(&|_| {}, [false; 4]);
+        expect(&space, [true, true, false, false]);
+        expect(
+            &|engine| press_key(engine, NamedKey::Space, KeyCode::Space, true),
+            [false, true, false, false],
+        );
+        expect(&release, [false, false, true, true]);
+        expect(&|_| {}, [false; 4]);
+
+        let interruptions: [&dyn Fn(&mut Engine); 2] = [&Engine::cancel_input, &tab];
+        for interrupt in interruptions {
+            expect(&space, [true, true, false, false]);
+            expect(interrupt, [false, false, true, false]);
+            expect(&release, [false; 4]);
+        }
+    }
+
+    #[test]
+    fn focus_moved_by_the_app_ends_a_held_space_in_the_next_frame() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let tree = three_boxes(Checkbox::new(), Checkbox::new(), Checkbox::new());
+        engine.request_focus(vec![FocusRequest::Focus(Id::new("a"))]);
+        frame_with(&mut engine, &store, &tree);
+        press_key(&mut engine, NamedKey::Space, KeyCode::Space, false);
+        engine.request_focus(vec![FocusRequest::Next]);
+        frame_with(&mut engine, &store, &tree);
+        assert_eq!(press_of(&store, "a"), [true, true, false, false]);
+        for expected in [[false, false, true, false], [false; 4]] {
+            frame_with(&mut engine, &store, &tree);
+            assert_eq!(press_of(&store, "a"), expected);
+        }
+    }
+
+    #[test]
+    fn a_widget_disabled_during_a_press_loses_it_for_good() {
+        for with_space in [false, true] {
+            let store = RefCell::new(Store::default());
+            let mut engine = Engine::default();
+            engine.mouse.move_to(Point { x: 5.0, y: 5.0 });
+            engine.request_focus(vec![FocusRequest::Focus(Id::new("box"))]);
+            let tree = |disabled| Checkbox::new().id("box").disabled(disabled);
+            frame_with(&mut engine, &store, &tree(false));
+            if with_space {
+                press_key(&mut engine, NamedKey::Space, KeyCode::Space, false);
+            } else {
+                engine.mouse.set_left(true, Instant::now());
+                engine.mouse.set_right(true);
+            }
+            for (disabled, expected) in [
+                (true, [true, true, false, false]),
+                (false, [false, false, true, false]),
+                (false, [false; 4]),
+            ] {
+                frame_with(&mut engine, &store, &tree(disabled));
+                assert_eq!(press_of(&store, "box"), expected);
+            }
+            engine.keyboard.release(PhysicalKey::Code(KeyCode::Space));
+            engine.mouse.set_left(false, Instant::now());
+            engine.mouse.set_right(false);
+            frame_with(&mut engine, &store, &tree(false));
+            assert_eq!(press_of(&store, "box"), [false; 4]);
+            assert!(!interaction_of(&store, "box").right_clicked());
+            assert_eq!(checkbox_state(&store, Id::new("box")), Some(false));
+        }
+    }
+
+    #[test]
+    fn a_label_disabled_during_a_press_ends_only_its_own_press() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        engine.mouse.move_to(Point { x: 25.0, y: 25.0 });
+        let tree = |disabled| {
+            let text = Column::new().disabled(disabled);
+            Button::new(text.child(Label::new("save").id("text"))).id("save")
+        };
+        let frame = |engine: &mut Engine, disabled| {
+            engine.begin_frame(&mut store.borrow_mut());
+            let frame_info = FrameInfo {
+                delta_time: 10.0,
+                scale_factor: 1.0,
+                theme: Theme::default(),
+            };
+            let text = &mut FakeText::new();
+            let request = engine.paint_frame(&tree(disabled), &store, WINDOW, text, frame_info);
+            let seen = ["save", "text"].map(|name| press_of(&store, name));
+            (seen, request.wants_frame)
+        };
+        frame_with(&mut engine, &store, &tree(false));
+        engine.mouse.set_left(true, Instant::now());
+        for _ in 0..5 {
+            frame(&mut engine, false);
+        }
+        let held = [false, true, false, false];
+        assert_eq!(frame(&mut engine, false), ([held; 2], false));
+        assert_eq!(frame(&mut engine, true), ([held; 2], true));
+        let ended = [false, false, true, false];
+        assert_eq!(frame(&mut engine, true), ([held, ended], false));
+        engine.mouse.set_left(false, Instant::now());
+        let clicked = [false, false, true, true];
+        assert_eq!(frame(&mut engine, true).0, [clicked, [false; 4]]);
     }
 
     #[test]
@@ -2096,7 +2228,7 @@ mod tests {
                     .borrow_mut()
                     .get::<Interaction>(0.into_id())
                     .unwrap()
-                    .pressed()
+                    .held()
             );
 
             engine.mouse.move_to(point(20.0, 16.0));
@@ -2407,7 +2539,7 @@ mod tests {
             engine.keyboard.release(PhysicalKey::Code(code));
             frame_with(&mut engine, &store, &tree);
             let interaction = interaction_of(&store, "view");
-            assert!(!interaction.clicked() && !interaction.pressed());
+            assert!(!interaction.clicked() && !interaction.held());
         }
     }
 
@@ -5113,6 +5245,20 @@ mod tests {
         assert_eq!(checkbox_state(&store, Id::new("b")), Some(true));
         assert_eq!(checkbox_state(&store, Id::new("c")), Some(false));
         assert!(!interaction_of(&store, "b").clicked());
+    }
+
+    #[cfg(feature = "accessibility")]
+    #[test]
+    fn a_screen_reader_click_reports_only_the_click() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        engine.accessibility.set_active(true);
+        let tree = Checkbox::new().id("box");
+        frame_with(&mut engine, &store, &tree);
+        let click = request(accesskit::Action::Click, Id::new("box"));
+        engine.accessibility.receive(&click);
+        frame_with(&mut engine, &store, &tree);
+        assert_eq!(press_of(&store, "box"), [false, false, false, true]);
     }
 
     #[cfg(feature = "accessibility")]

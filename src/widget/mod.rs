@@ -575,7 +575,7 @@ impl<'a> PaintContext<'a> {
         ScrollbarInput {
             pointer: self.mouse.position(),
             pressed_at: self.pointer.pressed_at(id),
-            pressed: interaction.pressed(),
+            pressed: interaction.held(),
             bar_hovered: interaction.hovered(),
             view_hovered: Some(self.id)
                 == match axis {

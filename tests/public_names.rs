@@ -59,6 +59,9 @@ impl Widget for Swatch {
     fn paint(&self, context: &mut PaintContext<'_>, rect: Rect) {
         let interaction: Interaction = context.interaction(rect);
         let _drag: Point = interaction.drag_delta();
+        let _held: bool = interaction.held();
+        let _pressed: bool = interaction.pressed();
+        let _released: bool = interaction.released();
         let theme = context.theme();
         let weights = StateWeights::IDLE
             .hovered(StateWeights::when(interaction.hovered()))

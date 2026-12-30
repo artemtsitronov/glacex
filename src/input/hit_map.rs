@@ -38,6 +38,13 @@ impl Target {
             passive: self.passive.filter(|id| !ids.contains(id)),
         }
     }
+
+    pub(crate) fn within(&self, ids: &HashSet<Id>) -> Target {
+        Target {
+            interactive: self.interactive.filter(|id| ids.contains(id)),
+            passive: self.passive.filter(|id| ids.contains(id)),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]

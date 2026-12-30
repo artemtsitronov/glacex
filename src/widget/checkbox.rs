@@ -229,7 +229,7 @@ impl Widget for Checkbox {
             style.cursor.resolve(
                 StateWeights::IDLE
                     .hovered(1.0)
-                    .pressed(StateWeights::when(interaction.pressed()))
+                    .pressed(StateWeights::when(interaction.held()))
                     .selected(StateWeights::when(checked))
                     .focused(StateWeights::when(focused))
                     .disabled(StateWeights::when(disabled)),

@@ -21,7 +21,9 @@ pub(crate) enum FocusRequest {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Activation {
+    pub(crate) held: bool,
     pub(crate) pressed: bool,
+    pub(crate) released: bool,
     pub(crate) clicked: bool,
 }
 
@@ -123,6 +125,8 @@ pub(crate) struct Focus {
     resume_after: Vec<Id>,
     space_held: Option<Id>,
     pressed: Vec<Id>,
+    ended_presses: Vec<Id>,
+    released: Vec<Id>,
     clicked: Vec<Id>,
     without_activation: Vec<Id>,
     scrolls: Vec<(Id, Axis, Movement)>,
@@ -157,10 +161,12 @@ impl Focus {
     }
 
     pub(crate) fn activation(&self, id: Id) -> Activation {
-        let clicked = self.clicked.contains(&id);
+        let pressed = self.pressed.contains(&id);
         Activation {
-            pressed: self.space_held == Some(id) || self.pressed.contains(&id),
-            clicked,
+            held: self.space_held == Some(id) || pressed,
+            pressed,
+            released: self.released.contains(&id),
+            clicked: self.clicked.contains(&id),
         }
     }
 
@@ -377,6 +383,13 @@ impl Focus {
             self.handle_typed_event(&event, hits);
         }
         self.drag_to(mouse.position());
+        self.released = std::mem::take(&mut self.ended_presses);
+    }
+
+    fn end_space_press(&mut self) -> Option<Id> {
+        let id = self.space_held.take();
+        self.ended_presses.extend(id);
+        id
     }
 
     fn focus_with_mouse(&mut self, id: Id) {
@@ -390,7 +403,9 @@ impl Focus {
     fn handle_typed_event(&mut self, event: &TypedEvent<'_>, hits: &HitMap) {
         match event {
             TypedEvent::Keyboard(KeyboardEvent::Key(event)) => self.handle_key(event, hits),
-            TypedEvent::Keyboard(KeyboardEvent::Cancelled) => self.space_held = None,
+            TypedEvent::Keyboard(KeyboardEvent::Cancelled) => {
+                self.end_space_press();
+            }
             TypedEvent::InputMethod(event) => self.handle_input_method(event),
         }
     }
@@ -472,6 +487,7 @@ impl Focus {
                 if let Some(id) = self.activated() {
                     self.ring = true;
                     self.pressed.push(id);
+                    self.ended_presses.push(id);
                     self.clicked.push(id);
                 }
             }
@@ -485,7 +501,7 @@ impl Focus {
                 }
             }
             (Some(Key::Space), KeyState::Released) => {
-                if let Some(id) = self.space_held.take() {
+                if let Some(id) = self.end_space_press() {
                     self.clicked.push(id);
                 }
             }
@@ -544,7 +560,7 @@ impl Focus {
     fn set(&mut self, id: Id, ring: bool) {
         if self.focused != Some(id) {
             self.finish_and_remember_composition();
-            self.space_held = None;
+            self.end_space_press();
             self.reveal = ring.then_some(id);
         }
         self.focused = Some(id);
@@ -557,7 +573,7 @@ impl Focus {
         self.focused = None;
         self.ring = false;
         self.reveal = None;
-        self.space_held = None;
+        self.end_space_press();
         self.resume_after.clear();
     }
 
