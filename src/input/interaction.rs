@@ -286,7 +286,12 @@ impl Pointer {
             self.scroll_targets = ScrollTargets::default();
             self.hovered_scroll = ScrollTargets::default();
         } else {
-            self.hovered = hits.target(mouse.position());
+            let under_pointer = hits.target(mouse.position());
+            self.hovered = if self.active.is_some() {
+                self.active.common(under_pointer)
+            } else {
+                under_pointer
+            };
             self.scroll_targets = hits.scroll_targets(mouse.position(), self.wheel);
             self.hovered_scroll = hits.hovered_scroll(mouse.position());
         }

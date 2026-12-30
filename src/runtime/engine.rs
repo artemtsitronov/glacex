@@ -1768,6 +1768,131 @@ mod tests {
         assert_eq!(frame(&mut engine, true).0, [clicked, [false; 4]]);
     }
 
+    #[derive(WidgetDerive)]
+    struct Handle {
+        id: Option<Id>,
+        layout: LayoutProps,
+        disabled: bool,
+        travelled: Rc<Cell<f32>>,
+    }
+
+    impl Widget for Handle {
+        fn measure(&self, _context: &mut LayoutContext, constraints: Constraints) -> Size {
+            constraints.constrain(Size {
+                width: 10.0,
+                height: 10.0,
+            })
+        }
+
+        fn paint(&self, context: &mut PaintContext<'_>, rect: Rect) {
+            let moved = context.interaction(rect).drag_delta().y;
+            self.travelled.set(self.travelled.get() + moved);
+        }
+    }
+
+    const ON_HANDLE: Point = Point { x: 5.0, y: 5.0 };
+    const ON_BUTTON: Point = Point { x: 5.0, y: 15.0 };
+    const ON_EMPTY_SPACE: Point = Point { x: 40.0, y: 5.0 };
+
+    struct HandleAboveButton {
+        engine: Engine,
+        store: RefCell<Store>,
+        travelled: Rc<Cell<f32>>,
+        disabled: bool,
+    }
+
+    impl HandleAboveButton {
+        fn new(disabled: bool) -> Self {
+            let mut scene = HandleAboveButton {
+                engine: Engine::default(),
+                store: RefCell::new(Store::default()),
+                travelled: Rc::default(),
+                disabled,
+            };
+            scene.frame_at(ON_EMPTY_SPACE);
+            scene
+        }
+
+        fn frame_at(&mut self, position: Point) {
+            let handle = Handle {
+                id: None,
+                layout: LayoutProps::default(),
+                disabled: self.disabled,
+                travelled: self.travelled.clone(),
+            };
+            let tree = Column::new()
+                .align(Align::Start)
+                .justify(Justify::Start)
+                .gap(0)
+                .child(handle.id("handle"))
+                .child(Button::new("save").id("button"));
+            self.engine.mouse.move_to(position);
+            frame_with(&mut self.engine, &self.store, &tree);
+        }
+
+        fn hovered_at(&mut self, position: Point) -> [bool; 2] {
+            self.frame_at(position);
+            ["handle", "button"].map(|name| interaction_of(&self.store, name).hovered())
+        }
+    }
+
+    #[test]
+    fn only_the_dragged_widget_can_be_hovered_until_it_is_released() {
+        let mut scene = HandleAboveButton::new(false);
+        let [handle_end, button_start] = [8.0, 11.0].map(|y| Point { x: 5.0, y });
+        assert_eq!(scene.hovered_at(handle_end), [true, false]);
+        scene.engine.mouse.set_left(true, Instant::now());
+        for (position, hovered, travelled) in [
+            (handle_end, [true, false], 0.0),
+            (button_start, [false, false], 0.0),
+            (ON_BUTTON, [false, false], 4.0),
+            (ON_EMPTY_SPACE, [false, false], -6.0),
+            (ON_HANDLE, [true, false], -6.0),
+            (ON_BUTTON, [false, false], 4.0),
+        ] {
+            assert_eq!(scene.hovered_at(position), hovered, "{position:?}");
+            assert_eq!(scene.travelled.get(), travelled);
+            assert!(interaction_of(&scene.store, "handle").held());
+        }
+        scene.engine.mouse.set_left(false, Instant::now());
+        assert_eq!(scene.hovered_at(ON_BUTTON), [false, true]);
+        assert!(!interaction_of(&scene.store, "button").clicked());
+    }
+
+    #[test]
+    fn a_press_that_no_widget_holds_leaves_hover_alone() {
+        let left: fn(&mut Mouse) = |mouse| mouse.set_left(true, Instant::now());
+        let right: fn(&mut Mouse) = |mouse| mouse.set_right(true);
+        let middle: fn(&mut Mouse) = |mouse| mouse.set_middle(true);
+        for (disabled, pressed_at, press) in [
+            (false, ON_EMPTY_SPACE, left),
+            (true, ON_HANDLE, left),
+            (false, ON_HANDLE, right),
+            (false, ON_HANDLE, middle),
+        ] {
+            let mut scene = HandleAboveButton::new(disabled);
+            scene.engine.mouse.move_to(pressed_at);
+            press(&mut scene.engine.mouse);
+            assert_eq!(
+                scene.hovered_at(pressed_at),
+                [pressed_at == ON_HANDLE, false]
+            );
+            assert_eq!(scene.hovered_at(ON_BUTTON), [false, true]);
+            assert_eq!(press_of(&scene.store, "handle"), [false; 4]);
+        }
+    }
+
+    #[test]
+    fn hover_is_free_again_once_the_dragged_widget_is_disabled() {
+        let mut scene = HandleAboveButton::new(false);
+        scene.engine.mouse.move_to(ON_HANDLE);
+        scene.engine.mouse.set_left(true, Instant::now());
+        scene.hovered_at(ON_HANDLE);
+        scene.disabled = true;
+        assert_eq!(scene.hovered_at(ON_BUTTON), [false, false]);
+        assert_eq!(scene.hovered_at(ON_BUTTON), [false, true]);
+    }
+
     #[test]
     fn a_widget_clipped_away_on_its_click_frame_does_not_stay_clicked() {
         let store = RefCell::new(Store::default());
