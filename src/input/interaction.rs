@@ -65,6 +65,11 @@ impl Interaction {
     }
 }
 
+struct Click {
+    target: Target,
+    is_double: bool,
+}
+
 #[derive(Default)]
 pub(crate) struct Pointer {
     hovered: Target,
@@ -74,10 +79,9 @@ pub(crate) struct Pointer {
     last_position: Point,
     dragging: bool,
     drag_delta: Point,
-    clicked: Target,
-    double_clicked: bool,
-    right_clicked: Target,
-    pressed_on: Target,
+    clicked: Vec<Click>,
+    right_clicked: Vec<Target>,
+    pressed_on: Vec<(Target, Point)>,
     press_count: u32,
     scroll_targets: ScrollTargets,
     hovered_scroll: ScrollTargets,
@@ -149,7 +153,15 @@ impl Pointer {
     }
 
     pub(crate) fn pressed_at(&self, id: Id) -> Option<Point> {
-        self.pressed_on.contains(id).then_some(self.press_origin)
+        let mut presses = self.pressed_on.iter().rev();
+        let press = presses.find(|(target, _)| target.contains(id));
+        press.map(|(_, position)| *position)
+    }
+
+    fn is_past_threshold(&self, position: Point) -> bool {
+        let delta_x = position.x - self.press_origin.x;
+        let delta_y = position.y - self.press_origin.y;
+        delta_x * delta_x + delta_y * delta_y > DRAG_THRESHOLD * DRAG_THRESHOLD
     }
 
     pub(crate) fn set_shift_held(&mut self, held: bool) {
@@ -158,10 +170,9 @@ impl Pointer {
 
     /// Once per frame, before update
     pub(crate) fn update(&mut self, mouse: &Mouse, hits: &HitMap) {
-        self.pressed_on = Target::default();
-        self.clicked = Target::default();
-        self.right_clicked = Target::default();
-        self.double_clicked = false;
+        self.pressed_on.clear();
+        self.clicked.clear();
+        self.right_clicked.clear();
         self.wheel = mouse.wheel();
         self.precise_wheel = mouse.precise_wheel();
         self.wheel_turned = self.shift_held && self.wheel.x == 0.0;
@@ -171,12 +182,18 @@ impl Pointer {
             }
         }
 
-        if self.active.is_some() && mouse.is_held(MouseButton::Left) && !self.dragging {
-            let delta_x = mouse.position().x - self.press_origin.x;
-            let delta_y = mouse.position().y - self.press_origin.y;
-            if delta_x * delta_x + delta_y * delta_y > DRAG_THRESHOLD * DRAG_THRESHOLD {
-                self.dragging = true;
-            }
+        let still_held = mouse.is_held(MouseButton::Left)
+            && !mouse.events().iter().any(|event| {
+                matches!(
+                    event,
+                    MouseEvent::Released {
+                        button: MouseButton::Left,
+                        ..
+                    }
+                )
+            });
+        if self.active.is_some() && still_held && !self.dragging {
+            self.dragging = self.is_past_threshold(mouse.position());
         }
 
         for event in mouse.events() {
@@ -190,15 +207,17 @@ impl Pointer {
                     self.press_origin = position;
                     self.press_count = click_count;
                     self.dragging = false;
-                    self.pressed_on = self.active;
+                    self.pressed_on.push((self.active, position));
                 }
                 MouseEvent::Released {
                     button: MouseButton::Left,
                     position,
                 } => {
-                    if !self.outside && !self.dragging {
-                        self.clicked = self.active.common(hits.target(position));
-                        self.double_clicked = self.press_count >= 2;
+                    if !self.outside && !self.dragging && !self.is_past_threshold(position) {
+                        self.clicked.push(Click {
+                            target: self.active.common(hits.target(position)),
+                            is_double: self.press_count >= 2,
+                        });
                     }
                     self.active = Target::default();
                     self.dragging = false;
@@ -215,7 +234,8 @@ impl Pointer {
                     position,
                 } => {
                     if !self.outside {
-                        self.right_clicked = self.right_active.common(hits.target(position));
+                        let target = self.right_active.common(hits.target(position));
+                        self.right_clicked.push(target);
                     }
                     self.right_active = Target::default();
                 }
@@ -224,7 +244,7 @@ impl Pointer {
                 MouseEvent::Cancelled { .. } => {
                     self.active = Target::default();
                     self.right_active = Target::default();
-                    self.pressed_on = Target::default();
+                    self.pressed_on.clear();
                     self.dragging = false;
                 }
                 _ => {}
@@ -256,15 +276,16 @@ impl Pointer {
     /// Widget interaction
     pub(crate) fn interaction(&self, id: Id, mouse: &Mouse) -> Interaction {
         let is_dragging = self.active.contains(id) && self.dragging;
-        let clicked = self.clicked.contains(id);
+        let clicks = self.clicked.iter();
+        let mut clicks = clicks.filter(|click| click.target.contains(id)).peekable();
 
         Interaction {
             hovered: self.hovered.contains(id),
             pressed: (self.active.contains(id) && mouse.is_held(MouseButton::Left))
-                || self.pressed_on.contains(id),
-            clicked,
-            double_clicked: clicked && self.double_clicked,
-            right_clicked: self.right_clicked.contains(id),
+                || self.pressed_at(id).is_some(),
+            clicked: clicks.peek().is_some(),
+            double_clicked: clicks.any(|click| click.is_double),
+            right_clicked: self.right_clicked.iter().any(|target| target.contains(id)),
             dragging: is_dragging,
             drag_delta: if is_dragging {
                 self.drag_delta
@@ -383,5 +404,87 @@ mod tests {
 
         let result = pointer.interaction(a, &mouse);
         assert!(result.clicked && result.double_clicked);
+    }
+
+    #[test]
+    fn every_widget_clicked_in_one_frame_reports_its_own_click() {
+        let (mut pointer, mut mouse, hits) = setup();
+        let now = Instant::now();
+        let [a, b] = [Id::new("a"), Id::new("b")];
+        for (x, clicks) in [(10.0, 2), (110.0, 1), (75.0, 1)] {
+            mouse.move_to(at(x, 10.0));
+            mouse.set_right(true);
+            mouse.set_right(false);
+            for _ in 0..clicks {
+                mouse.set_left(true, now);
+                mouse.set_left(false, now);
+            }
+        }
+        pointer.update(&mouse, &hits);
+        for (id, is_double) in [(a, true), (b, false)] {
+            let result = pointer.interaction(id, &mouse);
+            assert!(result.clicked && result.right_clicked && result.pressed);
+            assert_eq!(result.double_clicked, is_double);
+            assert!(pointer.pressed_at(id).is_some());
+        }
+        mouse.end_frame();
+
+        pointer.update(&mouse, &hits);
+        for id in [a, b] {
+            let mut later = pointer.interaction(id, &mouse);
+            later.hovered = false;
+            assert_eq!(later, Interaction::default());
+            assert_eq!(pointer.pressed_at(id), None);
+        }
+    }
+
+    #[test]
+    fn a_click_that_ends_in_the_frame_of_the_next_press_is_not_a_drag() {
+        for (moved_first, clicks) in [(false, true), (true, false)] {
+            let (mut pointer, mut mouse, hits) = setup();
+            let now = Instant::now();
+            let [a, b] = [Id::new("a"), Id::new("b")];
+            mouse.move_to(at(10.0, 10.0));
+            mouse.set_left(true, now);
+            pointer.update(&mouse, &hits);
+            mouse.end_frame();
+            if moved_first {
+                mouse.move_to(at(20.0, 10.0));
+                pointer.update(&mouse, &hits);
+                mouse.end_frame();
+            }
+
+            mouse.set_left(false, now);
+            mouse.move_to(at(110.0, 10.0));
+            mouse.set_left(true, now);
+            pointer.update(&mouse, &hits);
+            assert_eq!(pointer.interaction(a, &mouse).clicked, clicks);
+            let second = pointer.interaction(b, &mouse);
+            assert!(second.pressed && !second.clicked && !second.dragging);
+        }
+    }
+
+    #[test]
+    fn a_drag_that_ends_within_one_frame_is_not_a_click() {
+        for (release_x, clicks) in [(14.0, true), (15.0, false)] {
+            for pressed_again in [false, true] {
+                let (mut pointer, mut mouse, hits) = setup();
+                let now = Instant::now();
+                mouse.move_to(at(10.0, 10.0));
+                mouse.set_left(true, now);
+                pointer.update(&mouse, &hits);
+                mouse.end_frame();
+
+                mouse.move_to(at(release_x, 10.0));
+                mouse.set_left(false, now);
+                if pressed_again {
+                    mouse.move_to(at(110.0, 10.0));
+                    mouse.set_left(true, now);
+                }
+                pointer.update(&mouse, &hits);
+                let result = pointer.interaction(Id::new("a"), &mouse);
+                assert_eq!(result.clicked, clicks, "{release_x} {pressed_again}");
+            }
+        }
     }
 }

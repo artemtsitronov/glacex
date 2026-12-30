@@ -1518,6 +1518,28 @@ mod tests {
     }
 
     #[test]
+    fn two_checkboxes_clicked_in_one_slow_frame_both_toggle() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let tree = three_boxes(Checkbox::new(), Checkbox::new(), Checkbox::new());
+        frame_with(&mut engine, &store, &tree);
+        let first = |engine: &mut Engine| engine.mouse.move_to(Point { x: 5.0, y: 5.0 });
+        for move_to in [first, move_to_second_box] {
+            move_to(&mut engine);
+            engine.mouse.set_left(true, Instant::now());
+            engine.mouse.set_left(false, Instant::now());
+        }
+        for clicked in [true, false] {
+            frame_with(&mut engine, &store, &tree);
+            for (name, toggled) in [("a", true), ("b", true), ("c", false)] {
+                let was_clicked = interaction_of(&store, name).clicked();
+                assert_eq!(was_clicked, clicked && toggled, "{name}");
+                assert_eq!(checkbox_state(&store, Id::new(name)), Some(toggled));
+            }
+        }
+    }
+
+    #[test]
     fn enter_clicks_on_press_and_never_on_repeat() {
         let store = RefCell::new(Store::default());
         let mut engine = Engine::default();
