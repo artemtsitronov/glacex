@@ -181,6 +181,7 @@ impl Engine {
         let focused = self.focus.focused();
         request.wants_frame |= self.focus.wants_reveal()
             || self.pointer.has_disabled_press()
+            || self.pointer.hover_is_outdated(&self.hit_map, &self.mouse)
             || focused != focused_while_painting
             || focused.is_some_and(|id| self.focus.shows_ring(id)) != ring_while_painting;
         #[cfg(feature = "accessibility")]
@@ -5185,6 +5186,139 @@ mod tests {
         engine.mouse.move_to(Point { x: 30.0, y: 10.0 });
         frame_with(&mut engine, &store, &tree);
         assert_eq!(engine.cursor_icon(), CursorIcon::Text);
+    }
+
+    #[test]
+    fn a_widget_that_moves_away_from_a_still_pointer_is_not_hovered_for_long() {
+        let mut ui = Ui::default();
+        let mut engine = Engine::default();
+        engine.mouse.move_to(Point { x: 10.0, y: 10.0 });
+        let mut frame = |swapped: bool| {
+            let icons = [("grab", CursorIcon::Grab), ("text", CursorIcon::Text)];
+            let mut probes = icons.map(|(name, icon)| CursorProbe {
+                id: Some(Id::new(name)),
+                ..cursor_probe(icon)
+            });
+            if swapped {
+                probes.reverse();
+            }
+            let [first, second] = probes;
+            engine.begin_frame(ui.store.get_mut());
+            let root = cursor_row(first, second);
+            let frame_info = FrameInfo {
+                delta_time: 0.016,
+                scale_factor: 1.0,
+                theme: Theme::default(),
+            };
+            let text = &mut FakeText::new();
+            let request = engine.paint_frame(&root, &ui.store, WINDOW, text, frame_info);
+            let hovered = ["grab", "text"].into_iter().find(|name| {
+                ui.state::<Interaction>(*name)
+                    .is_some_and(|seen| seen.hovered())
+            });
+            (hovered, engine.cursor_icon(), request.wants_frame)
+        };
+        assert_eq!(frame(false), (None, CursorIcon::Grab, true));
+        assert_eq!(frame(false), (Some("grab"), CursorIcon::Grab, false));
+        assert_eq!(frame(true), (Some("grab"), CursorIcon::Text, true));
+        assert_eq!(frame(true), (Some("text"), CursorIcon::Text, false));
+    }
+
+    #[test]
+    fn a_layout_change_under_a_still_pointer_costs_one_frame_and_an_idle_pointer_none() {
+        let nothing: fn(&mut Mouse) = |_| {};
+        let press: fn(&mut Mouse) = |mouse| mouse.set_left(true, Instant::now());
+        for (x, input, extra_frames) in [
+            (10.0, nothing, 1),
+            (10.0, press, 1),
+            (45.0, nothing, 0),
+            (10.0, Mouse::leave, 0),
+        ] {
+            let store = RefCell::new(Store::default());
+            let mut engine = Engine::default();
+            engine.mouse.move_to(Point { x, y: 10.0 });
+            let requested_frames = |engine: &mut Engine, swapped: bool| {
+                let mut probes = ["first", "second"].map(|name| CursorProbe {
+                    id: Some(Id::new(name)),
+                    ..cursor_probe(CursorIcon::Grab)
+                });
+                if swapped {
+                    probes.reverse();
+                }
+                let [first, second] = probes;
+                let root = cursor_row(first, second);
+                let requests = (0..20).map(|_| {
+                    engine.begin_frame(&mut store.borrow_mut());
+                    let frame_info = FrameInfo {
+                        delta_time: 0.016,
+                        scale_factor: 1.0,
+                        theme: Theme::default(),
+                    };
+                    let text = &mut FakeText::new();
+                    let request = engine.paint_frame(&root, &store, WINDOW, text, frame_info);
+                    assert_eq!(request.wake_after, None);
+                    request.wants_frame
+                });
+                requests.collect::<Vec<_>>()
+            };
+            requested_frames(&mut engine, false);
+            input(&mut engine.mouse);
+            requested_frames(&mut engine, false);
+            assert_eq!(requested_frames(&mut engine, false), [false; 20]);
+            for swapped in [true, false] {
+                let requests = requested_frames(&mut engine, swapped);
+                assert_eq!(requests[0], extra_frames == 1, "{x}");
+                assert_eq!(requests[1..], [false; 19]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_held_widget_never_shows_the_cursor_of_its_neighbour() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let tree = cursor_row(
+            cursor_probe(CursorIcon::Grab),
+            cursor_probe(CursorIcon::Text),
+        );
+        let mut icon_at = |x: f32, change: &dyn Fn(&mut Mouse)| {
+            engine.mouse.move_to(Point { x, y: 10.0 });
+            change(&mut engine.mouse);
+            frame_with(&mut engine, &store, &tree);
+            engine.cursor_icon()
+        };
+        let press = |mouse: &mut Mouse| mouse.set_left(true, Instant::now());
+        let release = |mouse: &mut Mouse| mouse.set_left(false, Instant::now());
+        assert_eq!(icon_at(19.0, &|_| {}), CursorIcon::Grab);
+        assert_eq!(icon_at(19.0, &press), CursorIcon::Grab);
+        assert_eq!(icon_at(21.0, &|_| {}), CursorIcon::Grab);
+        assert_eq!(icon_at(21.0, &release), CursorIcon::Text);
+        assert_eq!(icon_at(21.0, &press), CursorIcon::Text);
+        assert_eq!(icon_at(19.0, &Mouse::leave), CursorIcon::Text);
+        assert_eq!(icon_at(19.0, &release), CursorIcon::Grab);
+    }
+
+    #[test]
+    fn a_press_that_leaves_a_label_shows_the_cursor_of_its_button() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let label = CursorProbe {
+            id: Some(Id::new("label")),
+            icon: Some(CursorIcon::Text),
+            ..CursorProbe::default()
+        };
+        let button = Button::new(cursor_row(label, cursor_probe(None))).id("save");
+        let button = button.width(50).height(50);
+        engine.mouse.move_to(Point { x: 15.0, y: 25.0 });
+        frame_with(&mut engine, &store, &button);
+        engine.mouse.set_left(true, Instant::now());
+        frame_with(&mut engine, &store, &button);
+        assert_eq!(engine.cursor_icon(), CursorIcon::Text);
+        engine.mouse.move_to(Point { x: 15.0, y: 2.0 });
+        frame_with(&mut engine, &store, &button);
+        let hovered = |name| interaction_of(&store, name).hovered();
+        assert!(hovered("save") && !hovered("label"));
+        assert_eq!(engine.cursor_icon(), CursorIcon::Pointer);
     }
 
     #[test]

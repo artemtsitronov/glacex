@@ -132,13 +132,28 @@ impl Pointer {
         self.dragging &= self.active.is_some();
     }
 
-    pub(crate) fn cursor_target(&self, hits: &HitMap, mouse: &Mouse) -> Target {
-        if self.dragging {
-            self.active
-        } else if self.outside {
-            Target::default()
+    fn hovered_in(&self, hits: &HitMap, mouse: &Mouse) -> Target {
+        if self.outside {
+            return Target::default();
+        }
+        let under_pointer = hits.target(mouse.position());
+        if self.active.is_some() {
+            self.active.common(under_pointer)
         } else {
-            hits.target(mouse.position())
+            under_pointer
+        }
+    }
+
+    pub(crate) fn hover_is_outdated(&self, hits: &HitMap, mouse: &Mouse) -> bool {
+        self.hovered != self.hovered_in(hits, mouse)
+    }
+
+    pub(crate) fn cursor_target(&self, hits: &HitMap, mouse: &Mouse) -> Target {
+        let hovered = self.hovered_in(hits, mouse);
+        if hovered.is_some() {
+            hovered
+        } else {
+            self.active
         }
     }
 
@@ -281,17 +296,11 @@ impl Pointer {
             }
         }
 
+        self.hovered = self.hovered_in(hits, mouse);
         if self.outside {
-            self.hovered = Target::default();
             self.scroll_targets = ScrollTargets::default();
             self.hovered_scroll = ScrollTargets::default();
         } else {
-            let under_pointer = hits.target(mouse.position());
-            self.hovered = if self.active.is_some() {
-                self.active.common(under_pointer)
-            } else {
-                under_pointer
-            };
             self.scroll_targets = hits.scroll_targets(mouse.position(), self.wheel);
             self.hovered_scroll = hits.hovered_scroll(mouse.position());
         }
