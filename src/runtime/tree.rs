@@ -1,6 +1,19 @@
+#[cfg(feature = "accessibility")]
+use crate::accessibility::Parent;
 use crate::geometry::{Rect, snap_rect_to_device_pixels};
 use crate::id::Id;
 use crate::widget::{LayoutContext, PaintContext, Widget};
+
+struct Overlay<'a> {
+    widget: &'a dyn Widget,
+    id: Id,
+    rect: Rect,
+    disabled: bool,
+    #[cfg(debug_assertions)]
+    place: Vec<usize>,
+    #[cfg(feature = "accessibility")]
+    accessibility_parent: Option<Parent>,
+}
 
 pub(crate) fn paint_tree(
     widget: &dyn Widget,
@@ -8,6 +21,55 @@ pub(crate) fn paint_tree(
     rect: Rect,
     layout_context: &mut LayoutContext,
     paint_context: &mut PaintContext<'_>,
+) {
+    let mut overlays = Vec::new();
+    paint_widget(
+        widget,
+        id,
+        rect,
+        layout_context,
+        paint_context,
+        &mut overlays,
+    );
+    paint_overlays(overlays, layout_context, paint_context);
+}
+
+fn paint_overlays(
+    overlays: Vec<Overlay<'_>>,
+    layout_context: &mut LayoutContext,
+    paint_context: &mut PaintContext<'_>,
+) {
+    for overlay in overlays {
+        paint_context.enter_layer_above();
+        paint_context.set_disabled(overlay.disabled);
+        #[cfg(debug_assertions)]
+        paint_context.explicit_ids.go_to(overlay.place);
+        #[cfg(feature = "accessibility")]
+        paint_context.close_node(overlay.accessibility_parent);
+        if !overlay.widget.is_absent() && overlay.widget.layout_props().visible {
+            let id = overlay.widget.explicit_id().unwrap_or(overlay.id);
+            paint_context.cover_below(id, overlay.rect);
+        }
+        let mut nested = Vec::new();
+        paint_widget(
+            overlay.widget,
+            overlay.id,
+            overlay.rect,
+            layout_context,
+            paint_context,
+            &mut nested,
+        );
+        paint_overlays(nested, layout_context, paint_context);
+    }
+}
+
+fn paint_widget<'a>(
+    widget: &'a dyn Widget,
+    id: Id,
+    rect: Rect,
+    layout_context: &mut LayoutContext,
+    paint_context: &mut PaintContext<'_>,
+    overlays: &mut Vec<Overlay<'a>>,
 ) {
     if widget.is_absent() {
         return;
@@ -50,6 +112,7 @@ pub(crate) fn paint_tree(
     let accessibility_parent = paint_context.open_node(widget, rect);
     let child_offset = paint_context.take_child_offset();
     let above_children = paint_context.take_above_children();
+    let raised_children = paint_context.take_raised_children();
 
     let saved = paint_context.clip();
     if let Some(rect) = paint_context.take_child_clip() {
@@ -63,13 +126,28 @@ pub(crate) fn paint_tree(
 
         #[cfg(debug_assertions)]
         paint_context.explicit_ids.enter(index);
-        paint_tree(
-            child.as_ref(),
-            widget.child_id(id, index),
-            child_rect,
-            layout_context,
-            paint_context,
-        );
+        let child_id = widget.child_id(id, index);
+        if raised_children.contains(&index) {
+            overlays.push(Overlay {
+                widget: child.as_ref(),
+                id: child_id,
+                rect: child_rect,
+                disabled: paint_context.is_disabled(),
+                #[cfg(debug_assertions)]
+                place: paint_context.explicit_ids.place_in_tree(),
+                #[cfg(feature = "accessibility")]
+                accessibility_parent: paint_context.node_parent(),
+            });
+        } else {
+            paint_widget(
+                child.as_ref(),
+                child_id,
+                child_rect,
+                layout_context,
+                paint_context,
+                overlays,
+            );
+        }
         #[cfg(debug_assertions)]
         paint_context.explicit_ids.leave();
     }

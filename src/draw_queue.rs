@@ -6,12 +6,11 @@ use crate::geometry::{Angle, MeasurablePath, Point, Rect, Size};
 use crate::style::{Border, Fill};
 use crate::text::TextStyle;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct Layer(pub(crate) i16);
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Layer(pub(crate) usize);
 
 impl Layer {
     pub(crate) const BASE: Layer = Layer(0);
-    pub(crate) const OVERLAY: Layer = Layer(100);
 }
 
 #[derive(Debug, Clone)]

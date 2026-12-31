@@ -139,6 +139,8 @@ pub struct PaintContext<'a> {
     mouse: &'a Mouse,
     hit_map: &'a mut HitMap,
     draw_queue: &'a mut DrawQueue,
+    layer: Layer,
+    raised_children: Vec<usize>,
     id: Id,
     frame_info: FrameInfo,
     pub(crate) wants_frame: bool,
@@ -171,7 +173,7 @@ pub struct PaintContext<'a> {
     #[cfg(debug_assertions)]
     pub(crate) unnamed_fields: Vec<(Id, String)>,
     focus_outline: Option<FocusOutline>,
-    focus_ring: Option<FocusOutline>,
+    focus_ring: Option<(Layer, FocusOutline)>,
     font_paint: Option<FontPaint>,
     scroll_frames: Vec<ScrollFrame>,
     #[cfg(feature = "accessibility")]
@@ -193,6 +195,8 @@ impl<'a> PaintContext<'a> {
             mouse,
             hit_map,
             draw_queue,
+            layer: Layer::BASE,
+            raised_children: Vec::new(),
             id: Id::new(""),
             wants_frame: false,
             wake_after: None,
@@ -301,9 +305,13 @@ impl<'a> PaintContext<'a> {
         }
         let shows_ring = self.focus.is_some_and(|focus| focus.shows_ring(self.id));
         if focusable && !self.disabled && shows_ring && self.visible(rect).is_some() {
-            self.focus_ring = self.visible(outer).map(|rect| FocusOutline {
-                rect,
-                corner_radius: outline.corner_radius.map(|radius| radius + gap),
+            self.focus_ring = self.visible(outer).map(|rect| {
+                let corner_radius = outline.corner_radius.map(|radius| radius + gap);
+                let ring = FocusOutline {
+                    rect,
+                    corner_radius,
+                };
+                (self.layer, ring)
             });
         }
     }
@@ -353,7 +361,7 @@ impl<'a> PaintContext<'a> {
     }
 
     pub(crate) fn draw_focus_ring(&mut self, window: Rect) {
-        let Some(ring) = self.focus_ring.take() else {
+        let Some((layer, ring)) = self.focus_ring.take() else {
             return;
         };
         let Some(outer) = ring.rect.intersect(window) else {
@@ -366,7 +374,7 @@ impl<'a> PaintContext<'a> {
             Fill::Solid(theme.focus_border.with_alpha(0.0)),
         );
         shape.border = Border::new(width, theme.focus_border);
-        self.draw_queue.push(Layer::BASE, DrawElement::Shape(shape));
+        self.draw_queue.push(layer, DrawElement::Shape(shape));
     }
 
     pub(crate) fn outline_focus(&mut self, rect: Rect, corner_radius: [f32; 4]) {
@@ -452,6 +460,23 @@ impl<'a> PaintContext<'a> {
 
     pub fn offset_children(&mut self, offset: Point) {
         self.child_offset = offset;
+    }
+
+    #[cfg_attr(not(test), expect(dead_code, reason = "Popup and Modal come next"))]
+    pub(crate) fn raise_child(&mut self, index: usize) {
+        self.raised_children.push(index);
+    }
+
+    pub(crate) fn take_raised_children(&mut self) -> Vec<usize> {
+        std::mem::take(&mut self.raised_children)
+    }
+
+    pub(crate) fn cover_below(&mut self, id: Id, rect: Rect) {
+        self.hit_map.cover(id, rect);
+    }
+
+    pub(crate) fn enter_layer_above(&mut self) {
+        self.layer = Layer(self.layer.0 + 1);
     }
 
     pub(crate) fn take_child_offset(&mut self) -> Point {
@@ -617,7 +642,7 @@ impl<'a> PaintContext<'a> {
             bounds,
             laid_out,
         };
-        self.draw_queue.push(Layer::BASE, DrawElement::Text(text));
+        self.draw_queue.push(self.layer, DrawElement::Text(text));
     }
 
     pub fn draw_shape(&mut self, mut element: ShapeElement) {
@@ -635,7 +660,7 @@ impl<'a> PaintContext<'a> {
             return;
         }
         self.draw_queue
-            .push(Layer::BASE, DrawElement::Shape(element));
+            .push(self.layer, DrawElement::Shape(element));
     }
 
     /// Makes the current widget hit-testable, for explicit ids that never call `interaction`

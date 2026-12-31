@@ -218,6 +218,18 @@ impl HitMap {
         self.clipped.push(id);
     }
 
+    pub(crate) fn cover(&mut self, id: Id, rect: Rect) {
+        self.add_scroll(id, rect, ScrollRoom::default(), false, None);
+        self.add_entry(HitEntry {
+            id,
+            rect,
+            interactive: false,
+            owner: None,
+            focus_target: None,
+            is_scrollbar: false,
+        });
+    }
+
     /// Topmost widget in a point
     fn topmost(&self, point: Point) -> Option<&HitEntry> {
         self.entries

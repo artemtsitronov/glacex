@@ -39,6 +39,14 @@ impl ExplicitIds {
         self.path.pop();
     }
 
+    pub(crate) fn place_in_tree(&self) -> Vec<usize> {
+        self.path.clone()
+    }
+
+    pub(crate) fn go_to(&mut self, place: Vec<usize>) {
+        self.path = place;
+    }
+
     pub(crate) fn declare(&mut self, id: Id, rect: Option<Rect>) {
         let place = self.place(rect);
         match self.places.entry(id) {

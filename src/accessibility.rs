@@ -188,6 +188,10 @@ impl PaintContext<'_> {
         Some(self.accessibility.as_mut()?.open(node))
     }
 
+    pub(crate) fn node_parent(&self) -> Option<Parent> {
+        self.accessibility.as_ref().map(|list| list.parent)
+    }
+
     pub(crate) fn close_node(&mut self, parent: Option<Parent>) {
         if let (Some(list), Some(parent)) = (&mut self.accessibility, parent) {
             list.parent = parent;

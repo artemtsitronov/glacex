@@ -118,31 +118,9 @@ impl Painter {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn draw_overlay_shape(
-        &mut self,
-        shape: Shape,
-        border: Border,
-        blur_radius: f32,
-        sharp: f32,
-        clip: [f32; 4],
-        rotation: f32,
-    ) {
-        let instance = self.shapes.lower_shape(
-            &self.queue,
-            self.scale_factor,
-            shape,
-            border,
-            blur_radius,
-            sharp,
-            rotation,
-            1.0,
-        );
-        self.shapes.push_overlay(clip, instance);
-    }
-
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw_open_shape(
         &mut self,
+        layer: Layer,
         shape: Shape,
         border: Border,
         blur_radius: f32,
@@ -161,32 +139,23 @@ impl Painter {
             rotation,
             reveal,
         );
-        self.shapes.push(clip, instance);
+        self.shapes.push(layer, clip, instance);
     }
 
     pub(crate) fn draw_text(
         &mut self,
+        layer: Layer,
         text: &str,
         style: &TextStyle,
         position: [f32; 2],
         bounds: [f32; 4],
     ) {
-        self.text.draw(text, style, position, bounds);
-    }
-
-    pub(crate) fn draw_overlay_text(
-        &mut self,
-        text: &str,
-        style: &TextStyle,
-        position: [f32; 2],
-        bounds: [f32; 4],
-    ) {
-        self.text.draw_overlay(text, style, position, bounds);
+        self.text.draw(layer, text, style, position, bounds);
     }
 
     pub(crate) fn draw(&mut self, queue: &DrawQueue) {
         for (layer, element) in queue.iter() {
-            let overlay = *layer >= Layer::OVERLAY;
+            let layer = *layer;
             match element {
                 DrawElement::Shape(element) if element.path.is_empty() => {}
                 DrawElement::Shape(element) => {
@@ -195,26 +164,16 @@ impl Painter {
                         fill: element.fill.clone(),
                     };
                     let sharp = if element.sharp { 1.0 } else { 0.0 };
-                    if overlay {
-                        self.draw_overlay_shape(
-                            shape,
-                            element.border,
-                            element.blur_radius,
-                            sharp,
-                            clip_edges(element.clip),
-                            element.rotation.in_radians(),
-                        );
-                    } else {
-                        self.draw_open_shape(
-                            shape,
-                            element.border,
-                            element.blur_radius,
-                            sharp,
-                            clip_edges(element.clip),
-                            element.rotation.in_radians(),
-                            element.reveal,
-                        );
-                    }
+                    self.draw_open_shape(
+                        layer,
+                        shape,
+                        element.border,
+                        element.blur_radius,
+                        sharp,
+                        clip_edges(element.clip),
+                        element.rotation.in_radians(),
+                        element.reveal,
+                    );
                 }
                 DrawElement::Text(text) => {
                     let position = [text.position.x, text.position.y];
@@ -222,11 +181,9 @@ impl Painter {
                     if let Some(buffer) = &text.laid_out {
                         let color = text.style.color;
                         self.text
-                            .draw_laid_out(buffer.clone(), color, position, bounds, overlay);
-                    } else if overlay {
-                        self.draw_overlay_text(&text.text, &text.style, position, bounds);
+                            .draw_laid_out(layer, buffer.clone(), color, position, bounds);
                     } else {
-                        self.draw_text(&text.text, &text.style, position, bounds);
+                        self.draw_text(layer, &text.text, &text.style, position, bounds);
                     }
                 }
             }
@@ -272,18 +229,16 @@ impl Painter {
                 multiview_mask: None,
             });
 
-            // shapes, then text on top of them
-            self.shapes
-                .draw(&mut pass, self.scale_factor, (width, height));
-            // reset the scissor first, or text inherits the last shape group's clip
-            pass.set_scissor_rect(0, 0, width, height);
-            self.text.render(&mut pass);
-
             // overlays: their shapes must come before their text or the fill covers it
-            self.shapes
-                .draw_overlay(&mut pass, self.scale_factor, (width, height));
-            pass.set_scissor_rect(0, 0, width, height);
-            self.text.render_overlay(&mut pass);
+            let layers = self.shapes.layer_count().max(self.text.layer_count());
+            for layer in (0..layers).map(Layer) {
+                // shapes, then text on top of them
+                self.shapes
+                    .draw(&mut pass, layer, self.scale_factor, (width, height));
+                // reset the scissor first, or text inherits the last shape group's clip
+                pass.set_scissor_rect(0, 0, width, height);
+                self.text.render(&mut pass, layer);
+            }
         }
 
         self.queue.submit(iter::once(encoder.finish()));

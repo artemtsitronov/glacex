@@ -11,6 +11,8 @@ use glyphon::{
 use unicode_script::Script;
 use wgpu::{Device, MultisampleState, Queue, RenderPass, TextureFormat};
 
+use super::shape_pass::in_layer;
+use crate::draw_queue::Layer;
 use crate::style::Color;
 use crate::text::{FontError, FontFamily, FontWeight, TextStyle};
 
@@ -182,17 +184,15 @@ impl TextShaper {
     }
 }
 
-/// Font, shaped-text cache, two glyphon renderers(norm + over)
+/// Font, shaped-text cache, glyphon renderer
 pub(crate) struct TextLayer {
     shaper: TextShaper,
     swash_cache: SwashCache,
     viewport: Viewport,
     text_atlas: TextAtlas,
-    text_renderer: TextRenderer,
-    overlay_text_renderer: TextRenderer,
+    text_renderers: Vec<TextRenderer>,
     metrics: Metrics,
-    labels: Vec<Label>,
-    overlay_labels: Vec<Label>,
+    labels: Vec<Vec<Label>>,
 }
 
 impl TextLayer {
@@ -200,26 +200,19 @@ impl TextLayer {
         let swash_cache = SwashCache::new();
         let cache = Cache::new(device);
         let viewport = Viewport::new(device, &cache);
-        let mut text_atlas =
-            TextAtlas::with_color_mode(device, queue, &cache, format, ColorMode::Web);
-        let text_renderer =
-            TextRenderer::new(&mut text_atlas, device, MultisampleState::default(), None);
-        let overlay_text_renderer =
-            TextRenderer::new(&mut text_atlas, device, MultisampleState::default(), None);
+        let text_atlas = TextAtlas::with_color_mode(device, queue, &cache, format, ColorMode::Web);
 
         TextLayer {
             shaper: TextShaper::new(),
             swash_cache,
             viewport,
             text_atlas,
-            text_renderer,
-            overlay_text_renderer,
+            text_renderers: Vec::new(),
             metrics: Metrics {
                 font_size: 14.0,
                 line_height: 20.0,
             },
             labels: Vec::new(),
-            overlay_labels: Vec::new(),
         }
     }
 
@@ -247,12 +240,16 @@ impl TextLayer {
 
     pub(super) fn begin_frame(&mut self) {
         self.shaper.begin_frame();
-        self.labels.clear();
-        self.overlay_labels.clear();
+        self.labels.iter_mut().for_each(Vec::clear);
+    }
+
+    pub(super) fn layer_count(&self) -> usize {
+        self.labels.len()
     }
 
     pub(super) fn draw(
         &mut self,
+        layer: Layer,
         text: &str,
         style: &TextStyle,
         position: [f32; 2],
@@ -260,38 +257,21 @@ impl TextLayer {
     ) {
         let key = self.shaper.shape(text, style);
         let color = style.color.unwrap_or(Color::WHITE);
-        self.labels
-            .push((LabelText::Cached(key), position, bounds, color));
+        let label = (LabelText::Cached(key), position, bounds, color);
+        in_layer(&mut self.labels, layer).push(label);
     }
 
     pub(super) fn draw_laid_out(
         &mut self,
+        layer: Layer,
         buffer: Arc<glyphon::Buffer>,
         color: Option<Color>,
         position: [f32; 2],
         bounds: [f32; 4],
-        overlay: bool,
     ) {
         let color = color.unwrap_or(Color::WHITE);
-        let labels = if overlay {
-            &mut self.overlay_labels
-        } else {
-            &mut self.labels
-        };
-        labels.push((LabelText::LaidOut(buffer), position, bounds, color));
-    }
-
-    pub(super) fn draw_overlay(
-        &mut self,
-        text: &str,
-        style: &TextStyle,
-        position: [f32; 2],
-        bounds: [f32; 4],
-    ) {
-        let key = self.shaper.shape(text, style);
-        let color = style.color.unwrap_or(Color::WHITE);
-        self.overlay_labels
-            .push((LabelText::Cached(key), position, bounds, color));
+        let label = (LabelText::LaidOut(buffer), position, bounds, color);
+        in_layer(&mut self.labels, layer).push(label);
     }
 
     /// Upload frame glyphs (call before render pass)
@@ -307,51 +287,32 @@ impl TextLayer {
 
         let cache = &self.shaper.cache;
 
-        let text_areas = self
-            .labels
-            .iter()
-            .map(|label| text_area(cache, label, scale));
-
-        self.text_renderer
-            .prepare(
-                device,
-                queue,
-                &mut self.shaper.font_system,
-                &mut self.text_atlas,
-                &self.viewport,
-                text_areas,
-                &mut self.swash_cache,
-            )
-            .expect("failed to prepare text");
-
-        let overlay_text_areas = self
-            .overlay_labels
-            .iter()
-            .map(|label| text_area(cache, label, scale));
-
-        self.overlay_text_renderer
-            .prepare(
-                device,
-                queue,
-                &mut self.shaper.font_system,
-                &mut self.text_atlas,
-                &self.viewport,
-                overlay_text_areas,
-                &mut self.swash_cache,
-            )
-            .expect("failed to prepare overlay text");
+        while self.text_renderers.len() < self.labels.len() {
+            let multisample = MultisampleState::default();
+            let renderer = TextRenderer::new(&mut self.text_atlas, device, multisample, None);
+            self.text_renderers.push(renderer);
+        }
+        for (renderer, labels) in self.text_renderers.iter_mut().zip(&self.labels) {
+            renderer
+                .prepare(
+                    device,
+                    queue,
+                    &mut self.shaper.font_system,
+                    &mut self.text_atlas,
+                    &self.viewport,
+                    labels.iter().map(|label| text_area(cache, label, scale)),
+                    &mut self.swash_cache,
+                )
+                .expect("failed to prepare text");
+        }
     }
 
-    pub(super) fn render(&self, pass: &mut RenderPass<'_>) {
-        self.text_renderer
-            .render(&self.text_atlas, &self.viewport, pass)
-            .expect("failed to render text")
-    }
-
-    pub(super) fn render_overlay(&self, pass: &mut RenderPass<'_>) {
-        self.overlay_text_renderer
-            .render(&self.text_atlas, &self.viewport, pass)
-            .expect("failed to render overlay text")
+    pub(super) fn render(&self, pass: &mut RenderPass<'_>, layer: Layer) {
+        if let Some(renderer) = self.text_renderers.get(layer.0) {
+            renderer
+                .render(&self.text_atlas, &self.viewport, pass)
+                .expect("failed to render text")
+        }
     }
 }
 

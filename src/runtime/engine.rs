@@ -1005,6 +1005,211 @@ mod tests {
 
     impl Capabilities for ClipAway {}
 
+    #[derive(Default)]
+    struct Layered {
+        children: Vec<Box<dyn Widget>>,
+        rects: Vec<Rect>,
+        raised: Vec<usize>,
+        clips: bool,
+        disabled: bool,
+    }
+
+    impl Layered {
+        fn child(mut self, rect: Rect, child: impl Widget + 'static) -> Self {
+            self.children.push(Box::new(child));
+            self.rects.push(rect);
+            self
+        }
+
+        fn overlay(mut self, rect: Rect, child: impl Widget + 'static) -> Self {
+            self.raised.push(self.children.len());
+            self.child(rect, child)
+        }
+    }
+
+    impl Widget for Layered {
+        fn measure(&self, _context: &mut LayoutContext, constraints: Constraints) -> Size {
+            constraints.max
+        }
+
+        fn paint(&self, context: &mut PaintContext<'_>, rect: Rect) {
+            if self.clips {
+                context.clip_children(rect);
+            }
+            for index in &self.raised {
+                context.raise_child(*index);
+            }
+        }
+
+        fn children(&self) -> &[Box<dyn Widget>] {
+            &self.children
+        }
+
+        fn arrange(&self, _context: &mut LayoutContext, _rect: Rect) -> Vec<Rect> {
+            self.rects.clone()
+        }
+    }
+
+    impl Capabilities for Layered {
+        fn is_disabled(&self) -> bool {
+            self.disabled
+        }
+    }
+
+    const TOP: Rect = area(0.0);
+    const BOTTOM: Rect = area(30.0);
+
+    const fn area(y: f32) -> Rect {
+        Rect {
+            origin: Point { x: 0.0, y },
+            size: Size {
+                width: 50.0,
+                height: 20.0,
+            },
+        }
+    }
+
+    fn text_layers(engine: &Engine) -> Vec<(String, usize)> {
+        let texts = engine.draw_queue.iter().filter_map(|(layer, element)| {
+            let DrawElement::Text(text) = element else {
+                return None;
+            };
+            Some((text.text.clone(), layer.0))
+        });
+        texts.collect()
+    }
+
+    #[test]
+    fn an_overlay_is_above_later_widgets_and_free_of_its_parents_clip() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let clipped = Layered {
+            clips: true,
+            ..Layered::default()
+        };
+        let tree = Layered::default()
+            .child(TOP, clipped.overlay(BOTTOM, Checkbox::new().id("over")))
+            .child(BOTTOM, Checkbox::new().id("under"));
+        engine.mouse.move_to(Point { x: 5.0, y: 35.0 });
+        frame_with(&mut engine, &store, &tree);
+        click(&mut engine, &store, &tree);
+        assert_eq!(checkbox_state(&store, Id::new("over")), Some(true));
+        assert_eq!(checkbox_state(&store, Id::new("under")), Some(false));
+        assert!(!interaction_of(&store, "under").hovered());
+        let levels: HashSet<usize> = engine.draw_queue.iter().map(|(layer, _)| layer.0).collect();
+        assert_eq!(levels, HashSet::from([0, 1]));
+    }
+
+    #[test]
+    fn each_overlay_gets_its_own_level_with_its_nested_ones_right_above_it() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let menu = Layered::default()
+            .overlay(TOP, "submenu")
+            .child(TOP, "menu");
+        let tree = Layered::default()
+            .overlay(TOP, menu)
+            .overlay(TOP, "dialog")
+            .child(TOP, "page");
+        frame_with(&mut engine, &store, &tree);
+        let expected = [("page", 0), ("menu", 1), ("submenu", 2), ("dialog", 3)];
+        assert_eq!(
+            text_layers(&engine),
+            expected.map(|(text, level)| (text.to_string(), level))
+        );
+    }
+
+    #[test]
+    fn the_wheel_over_an_overlay_never_scrolls_the_view_it_belongs_to() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        let content = Layered::default().overlay(BOTTOM, Checkbox::new().id("over"));
+        let tree = ScrollView::new(Column::new().height(500).child(content)).id("view");
+        for (y, scrolls) in [(40.0, false), (10.0, true)] {
+            engine.mouse.move_to(Point { x: 5.0, y });
+            frame_with(&mut engine, &store, &tree);
+            engine.mouse.add_wheel(Point { x: 0.0, y: -10.0 });
+            for _ in 0..5 {
+                frame_with(&mut engine, &store, &tree);
+            }
+            let offset = scroll_state(&store).offset().y;
+            assert_eq!(offset > 0.0, scrolls, "{y}");
+        }
+    }
+
+    #[test]
+    fn only_a_visible_overlay_stops_clicks_on_its_empty_parts() {
+        for (visible, reaches_below) in [(true, false), (false, true)] {
+            let store = RefCell::new(Store::default());
+            let mut engine = Engine::default();
+            let tree = Layered::default()
+                .overlay(TOP, Column::new().visible(visible))
+                .child(TOP, Checkbox::new().id("under"));
+            engine.mouse.move_to(Point { x: 5.0, y: 5.0 });
+            frame_with(&mut engine, &store, &tree);
+            click(&mut engine, &store, &tree);
+            let checked = checkbox_state(&store, Id::new("under"));
+            assert_eq!(checked, Some(reaches_below));
+        }
+    }
+
+    #[test]
+    fn an_overlay_keeps_its_place_in_the_tree() {
+        let store = RefCell::new(Store::default());
+        let mut engine = Engine::default();
+        #[cfg(feature = "accessibility")]
+        engine.accessibility.set_active(true);
+        let parent = |disabled| Layered {
+            disabled,
+            ..Layered::default()
+        };
+        let tree = parent(false)
+            .child(TOP, parent(true).overlay(TOP, Checkbox::new().id("off")))
+            .overlay(BOTTOM, Checkbox::new().id("on"))
+            .child(BOTTOM, Checkbox::new().id("on"));
+        frame_with(&mut engine, &store, &tree);
+        for (name, y, toggled) in [("off", 5.0, false), ("on", 35.0, true)] {
+            engine.mouse.move_to(Point { x: 5.0, y });
+            click(&mut engine, &store, &tree);
+            assert_eq!(checkbox_state(&store, Id::new(name)), Some(toggled));
+        }
+        #[cfg(debug_assertions)]
+        assert!(engine.warnings[0].contains("the one at root › child 1 "));
+    }
+
+    #[test]
+    fn the_focus_ring_is_drawn_on_the_level_of_its_widget() {
+        let ring_level = |tree: Layered| {
+            let store = RefCell::new(Store::default());
+            let mut engine = Engine::default();
+            engine.request_focus(vec![FocusRequest::Focus(Id::new("a"))]);
+            frame_with(&mut engine, &store, &tree);
+            frame_with(&mut engine, &store, &tree);
+            let color = Theme::default().focus_border;
+            let shapes = engine.draw_queue.iter().filter_map(|(layer, element)| {
+                let DrawElement::Shape(shape) = element else {
+                    return None;
+                };
+                (shape.border.color == color).then_some(layer.0)
+            });
+            shapes.last()
+        };
+        let boxes = [(0, "a"), (1, "b")];
+        let tree = |raised: usize| {
+            let stack = Layered::default();
+            boxes.into_iter().fold(stack, |stack, (index, name)| {
+                let checkbox = Checkbox::new().id(name);
+                if index == raised {
+                    stack.overlay(TOP, checkbox)
+                } else {
+                    stack.child(TOP, checkbox)
+                }
+            })
+        };
+        assert_eq!(ring_level(tree(0)), Some(1));
+        assert_eq!(ring_level(tree(1)), Some(0));
+    }
+
     #[test]
     fn a_clipped_away_child_keeps_its_state_and_interaction() {
         let store = RefCell::new(Store::default());

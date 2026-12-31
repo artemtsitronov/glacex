@@ -18,6 +18,7 @@ use super::image_atlas::ImageAtlas;
 use super::path_sdf_atlas::PathSdfAtlas;
 use super::shapes::{QUAD_VERTICES, QuadVertex, ShapeInstance};
 use super::tessellate::{FLATTEN_TOLERANCE, flatten_polylines};
+use crate::draw_queue::Layer;
 use crate::geometry::{PathShape, Shape};
 use crate::style::{Border, Color, Fill, GradientHandle, GradientKind, ImageHandle};
 
@@ -126,8 +127,7 @@ pub(super) struct ShapePass {
     quad_vertex_buffer: Buffer,
     shape_instance_buffer: Buffer,
     shape_instance_capacity: usize,
-    pending_shapes: Vec<PendingShape>,
-    pending_overlay_shapes: Vec<PendingShape>,
+    pending_shapes: Vec<Vec<PendingShape>>,
 
     gradient_atlas: GradientAtlas,
     gradient_bind_group: BindGroup,
@@ -273,7 +273,6 @@ impl ShapePass {
             shape_instance_buffer,
             shape_instance_capacity,
             pending_shapes: Vec::new(),
-            pending_overlay_shapes: Vec::new(),
             gradient_atlas,
             gradient_bind_group,
             path_sdf_atlas,
@@ -312,16 +311,15 @@ impl ShapePass {
     }
 
     pub(super) fn begin_frame(&mut self) {
-        self.pending_shapes.clear();
-        self.pending_overlay_shapes.clear();
+        self.pending_shapes.iter_mut().for_each(Vec::clear);
     }
 
-    pub(super) fn push(&mut self, clip: [f32; 4], instance: ShapeInstance) {
-        self.pending_shapes.push((clip, instance));
+    pub(super) fn push(&mut self, layer: Layer, clip: [f32; 4], instance: ShapeInstance) {
+        in_layer(&mut self.pending_shapes, layer).push((clip, instance));
     }
 
-    pub(super) fn push_overlay(&mut self, clip: [f32; 4], instance: ShapeInstance) {
-        self.pending_overlay_shapes.push((clip, instance));
+    pub(super) fn layer_count(&self) -> usize {
+        self.pending_shapes.len()
     }
 
     /// Turns a shape into the instance the shader draws, baking atlases as needed.
@@ -440,7 +438,7 @@ impl ShapePass {
 
     /// Uploads this frame's instances. Call before the render pass starts.
     pub(super) fn upload(&mut self, device: &Device, queue: &Queue) {
-        let total = self.pending_shapes.len() + self.pending_overlay_shapes.len();
+        let total: usize = self.pending_shapes.iter().map(Vec::len).sum();
         if total > self.shape_instance_capacity {
             self.shape_instance_capacity = total * 2;
             let placeholder = ShapeInstance {
@@ -463,9 +461,8 @@ impl ShapePass {
             });
         }
 
-        let mut instances: Vec<ShapeInstance> =
-            self.pending_shapes.iter().map(|(_, r)| *r).collect();
-        instances.extend(self.pending_overlay_shapes.iter().map(|(_, r)| *r));
+        let shapes = self.pending_shapes.iter().flatten();
+        let instances: Vec<ShapeInstance> = shapes.map(|(_, r)| *r).collect();
         queue.write_buffer(
             &self.shape_instance_buffer,
             0,
@@ -473,18 +470,19 @@ impl ShapePass {
         );
     }
 
-    pub(super) fn draw(&self, pass: &mut RenderPass<'_>, scale: f32, surface: (u32, u32)) {
-        self.bind(pass);
-        self.draw_batches(pass, &self.pending_shapes, 0, scale, surface);
-    }
-
-    pub(super) fn draw_overlay(&self, pass: &mut RenderPass<'_>, scale: f32, surface: (u32, u32)) {
-        if self.pending_overlay_shapes.is_empty() {
+    pub(super) fn draw(
+        &self,
+        pass: &mut RenderPass<'_>,
+        layer: Layer,
+        scale: f32,
+        surface: (u32, u32),
+    ) {
+        let Some(shapes) = self.pending_shapes.get(layer.0) else {
             return;
-        }
+        };
         self.bind(pass);
-        let first = self.pending_shapes.len();
-        self.draw_batches(pass, &self.pending_overlay_shapes, first, scale, surface);
+        let first = self.pending_shapes[..layer.0].iter().map(Vec::len).sum();
+        self.draw_batches(pass, shapes, first, scale, surface);
     }
 
     fn bind(&self, pass: &mut RenderPass<'_>) {
@@ -530,6 +528,13 @@ impl ShapePass {
             start = end;
         }
     }
+}
+
+pub(super) fn in_layer<T>(layers: &mut Vec<Vec<T>>, layer: Layer) -> &mut Vec<T> {
+    if layers.len() <= layer.0 {
+        layers.resize_with(layer.0 + 1, Vec::new);
+    }
+    &mut layers[layer.0]
 }
 
 fn gradient_parameters(kind: &GradientKind) -> (f32, f32, [f32; 2]) {

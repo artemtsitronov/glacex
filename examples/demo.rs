@@ -1,6 +1,5 @@
 use glacex::{
-    Align, App, Button, Checkbox, Column, Interaction, Justify, Row, ScrollView, TextInput, Theme,
-    Ui, Widget,
+    Align, App, Button, Checkbox, Column, Justify, Row, ScrollView, TextInput, Theme, Ui, Widget,
 };
 
 struct Demo {
