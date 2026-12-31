@@ -27,5 +27,6 @@ pub(crate) struct InputSnapshot {
     pub(crate) focused: Option<Id>,
     pub(crate) modifiers: Modifiers,
     pub(crate) pressed: Vec<Key>,
+    pub(crate) released: Vec<Key>,
     pub(crate) held: Vec<Key>,
 }

@@ -3,6 +3,7 @@ mod clipboard;
 mod focus;
 mod frame;
 mod input;
+mod interaction;
 mod output;
 mod store;
 mod window;
@@ -32,6 +33,8 @@ pub struct Ui {
     theme: Theme,
     dummies: Store,
     reported_misses: HashSet<(Id, TypeId)>,
+    #[cfg(debug_assertions)]
+    checked_ids: RefCell<HashSet<Id>>,
 }
 
 impl Ui {

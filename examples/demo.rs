@@ -32,7 +32,7 @@ impl App for Demo {
     }
 
     fn update(&mut self, ui: &mut Ui) {
-        if ui.expect::<Interaction>("add").clicked() {
+        if ui.clicked("add") {
             self.buttons.push("Hellow!".to_string());
             self.change_theme(ui);
         }

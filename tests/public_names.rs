@@ -175,6 +175,7 @@ fn an_app_can_name_the_focus_key_and_cursor_api() {
     let _focus_previous: fn(&mut Ui) = Ui::focus_previous;
     let _key_pressed: fn(&Ui, Key) -> bool = Ui::key_pressed;
     let _key_down: fn(&Ui, Key) -> bool = Ui::key_down;
+    let _key_released: fn(&Ui, Key) -> bool = Ui::key_released;
     let _modifiers: fn(&Ui) -> Modifiers = Ui::modifiers;
 
     let _shift: fn(&Modifiers) -> bool = Modifiers::shift;
@@ -219,6 +220,21 @@ fn an_app_can_name_the_focus_key_and_cursor_api() {
         CursorIcon::RisingDiagonalResize,
         CursorIcon::FallingDiagonalResize,
     ];
+}
+
+#[test]
+fn an_app_can_name_the_interaction_shortcuts() {
+    let _shortcuts: [fn(&Ui, &'static str) -> bool; 8] = [
+        |ui, id| ui.clicked(id),
+        |ui, id| ui.double_clicked(id),
+        |ui, id| ui.right_clicked(id),
+        |ui, id| ui.pressed(id),
+        |ui, id| ui.released(id),
+        |ui, id| ui.hovered(id),
+        |ui, id| ui.held(id),
+        |ui, id| ui.dragging(id),
+    ];
+    let _drag_delta: fn(&Ui, &'static str) -> Point = |ui, id| ui.drag_delta(id);
 }
 
 #[test]

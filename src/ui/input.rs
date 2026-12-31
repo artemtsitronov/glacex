@@ -6,6 +6,10 @@ impl Ui {
         self.input.pressed.contains(&key)
     }
 
+    pub fn key_released(&self, key: Key) -> bool {
+        self.input.released.contains(&key)
+    }
+
     pub fn key_down(&self, key: Key) -> bool {
         self.input.held.contains(&key)
     }

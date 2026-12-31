@@ -10,6 +10,7 @@ use crate::text_edit::CaretSide;
 use crate::widget::Axis;
 use std::collections::HashSet;
 use std::ops::Range;
+use winit::keyboard::PhysicalKey;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum FocusRequest {
@@ -134,6 +135,8 @@ pub(crate) struct Focus {
     reveal_deltas: Vec<(Id, Point)>,
     taken_presses: Vec<(Id, usize, KeyPress)>,
     untaken_keys: Vec<(Option<Id>, Key)>,
+    app_keys: Vec<(PhysicalKey, Key)>,
+    released_keys: Vec<Key>,
     field_events: Vec<(Id, usize, FieldInput)>,
     dragging: Option<Id>,
     text_fields: Vec<Id>,
@@ -176,6 +179,7 @@ impl Focus {
         self.scrolls.clear();
         self.taken_presses.clear();
         self.untaken_keys.clear();
+        self.released_keys.clear();
         self.field_events
             .retain(|(_, _, event)| *event == FieldInput::Composition(CompositionEvent::Finished));
         for (_, after_presses, _) in &mut self.field_events {
@@ -250,6 +254,15 @@ impl Focus {
 
     pub(crate) fn untaken_keys(&self) -> impl Iterator<Item = Key> {
         self.untaken_keys.iter().map(|(_, key)| *key)
+    }
+
+    pub(crate) fn released_keys(&self) -> &[Key] {
+        &self.released_keys
+    }
+
+    fn release_app_keys(&mut self, is_released: impl Fn(PhysicalKey) -> bool) {
+        let released = self.app_keys.extract_if(.., |(held, _)| is_released(*held));
+        self.released_keys.extend(released.map(|(_, key)| key));
     }
 
     pub(crate) fn left_key(&self, id: Id, key: Key) -> bool {
@@ -405,6 +418,7 @@ impl Focus {
             TypedEvent::Keyboard(KeyboardEvent::Key(event)) => self.handle_key(event, hits),
             TypedEvent::Keyboard(KeyboardEvent::Cancelled) => {
                 self.end_space_press();
+                self.release_app_keys(|_| true);
             }
             TypedEvent::InputMethod(event) => self.handle_input_method(event),
         }
@@ -470,8 +484,15 @@ impl Focus {
                 return;
             }
             let focused = self.focused;
-            let key = event.logical_key.map(|key| (focused, key));
-            self.untaken_keys.extend(key);
+            if let Some(key) = event.logical_key {
+                self.untaken_keys.push((focused, key));
+                let held = (event.physical_key, key);
+                if !self.app_keys.contains(&held) {
+                    self.app_keys.push(held);
+                }
+            }
+        } else {
+            self.release_app_keys(|held| held == event.physical_key);
         }
         match (event.logical_key, event.state) {
             (Some(Key::Tab), KeyState::Pressed) if event.modifiers.only_shift_or_none() => {

@@ -399,6 +399,7 @@ impl Engine {
             focused: self.focus.focused(),
             modifiers: self.keyboard.modifiers(),
             pressed: self.focus.untaken_keys().collect(),
+            released: self.focus.released_keys().to_vec(),
             held: if self.focus.is_composing() {
                 Vec::new()
             } else {
@@ -2033,6 +2034,129 @@ mod tests {
         engine.begin_frame(ui.store.get_mut());
         ui.input = engine.input_snapshot();
         assert!(!ui.key_pressed(Key::Tab) && ui.key_down(Key::Tab));
+    }
+
+    #[test]
+    fn every_shortcut_gives_its_own_part_of_the_interaction() {
+        let mut ui = Ui::default();
+        let mut engine = Engine::default();
+        let tree = CursorProbe {
+            id: Some(Id::new("box")),
+            ..cursor_probe(None)
+        };
+        let mut seen = Vec::new();
+        type Step<'a> = (f32, &'a dyn Fn(&mut Mouse));
+        let steps: [Step<'_>; 8] = [
+            (10.0, &|_| {}),
+            (10.0, &|mouse| mouse.set_left(true, Instant::now())),
+            (10.0, &|mouse| mouse.set_left(false, Instant::now())),
+            (10.0, &|mouse| {
+                mouse.set_left(true, Instant::now());
+                mouse.set_left(false, Instant::now());
+            }),
+            (10.0, &|mouse| {
+                mouse.set_right(true);
+                mouse.set_right(false);
+            }),
+            (10.0, &|mouse| mouse.set_left(true, Instant::now())),
+            (30.0, &|_| {}),
+            (30.0, &|mouse| mouse.set_left(false, Instant::now())),
+        ];
+        frame_with(&mut engine, &ui.store, &tree);
+        for (x, change) in steps {
+            engine.mouse.move_to(Point { x, y: 10.0 });
+            change(&mut engine.mouse);
+            engine.begin_frame(ui.store.get_mut());
+            let expected = *ui.expect::<Interaction>("box");
+            let view: &Ui = &ui;
+            let shortcuts = [
+                view.clicked("box"),
+                view.double_clicked("box"),
+                view.right_clicked("box"),
+                view.pressed("box"),
+                view.released("box"),
+                view.hovered("box"),
+                view.held("box"),
+                view.dragging("box"),
+            ];
+            assert_eq!(
+                shortcuts,
+                [
+                    expected.clicked(),
+                    expected.double_clicked(),
+                    expected.right_clicked(),
+                    expected.pressed(),
+                    expected.released(),
+                    expected.hovered(),
+                    expected.held(),
+                    expected.dragging(),
+                ]
+            );
+            assert_eq!(view.drag_delta("box"), expected.drag_delta());
+            seen.push(shortcuts);
+            frame_without_input(&mut engine, &ui, &tree);
+        }
+        let column = |index: usize| seen.iter().map(|frame| frame[index]).collect::<Vec<_>>();
+        for first in 0..8 {
+            for second in first + 1..8 {
+                assert_ne!(column(first), column(second), "{first} {second}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_key_is_released_for_the_app_only_if_the_app_got_its_press() {
+        let mut ui = Ui::default();
+        let mut engine = Engine::default();
+        frame_with(&mut engine, &ui.store, &two_inputs());
+        let mut released_after = |change: &dyn Fn(&mut Engine)| {
+            change(&mut engine);
+            engine.begin_frame(ui.store.get_mut());
+            ui.input = engine.input_snapshot();
+            let released = ui.input.released.clone();
+            assert!(released.iter().all(|key| ui.key_released(*key)));
+            frame_without_input(&mut engine, &ui, &two_inputs());
+            released
+        };
+        let press: &dyn Fn(&mut Engine) = &|engine| type_letter(engine, "x");
+        let release: &dyn Fn(&mut Engine) =
+            &|engine| engine.keyboard.release(PhysicalKey::Code(KeyCode::KeyA));
+        let focus: &dyn Fn(&mut Engine) =
+            &|engine| engine.request_focus(vec![FocusRequest::Focus(Id::new("a"))]);
+        let blur: &dyn Fn(&mut Engine) = &|engine| engine.request_focus(vec![FocusRequest::Blur]);
+        let escape: &dyn Fn(&mut Engine) = &|engine| {
+            press_key(engine, NamedKey::Escape, KeyCode::Escape, false);
+            engine.keyboard.release(PhysicalKey::Code(KeyCode::Escape));
+        };
+        let x = [Key::Character('x')];
+        for (change, expected) in [
+            (press, [].as_slice()),
+            (press, &[]),
+            (release, &x),
+            (&|_| {}, &[]),
+            (press, &[]),
+            (focus, &[]),
+            (release, &x),
+            (press, &[]),
+            (blur, &[]),
+            (release, &[]),
+            (press, &[]),
+            (&|engine| engine.set_window_active(false), &x),
+            (release, &[]),
+            (
+                &|engine| {
+                    press(engine);
+                    release(engine);
+                },
+                &x,
+            ),
+            (press, &[]),
+            (escape, &[Key::Escape]),
+            (&|engine| type_letter(engine, "?"), &[]),
+            (release, &[Key::Character('x'), Key::Character('?')]),
+        ] {
+            assert_eq!(released_after(change), expected);
+        }
     }
 
     type Wheel = Rc<Cell<Point>>;

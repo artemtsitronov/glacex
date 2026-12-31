@@ -40,6 +40,10 @@ impl Store {
             .downcast_mut::<S>()
     }
 
+    pub(crate) fn peek<S: 'static>(&self, id: Id) -> Option<&S> {
+        self.map.get(&(id, TypeId::of::<S>()))?.downcast_ref::<S>()
+    }
+
     /// Look for it, if it doesn't exist, init it.
     pub fn get_or_insert_with<S: 'static>(&mut self, id: Id, init: impl FnOnce() -> S) -> &mut S {
         self.map

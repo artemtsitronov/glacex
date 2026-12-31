@@ -71,17 +71,25 @@ fn id_label(id: Id) -> String {
 }
 
 fn missing_message<S: 'static>(store: &Store, id: Id) -> String {
-    let message = format!("no {} with id {}", type_label::<S>(), id_label(id));
     #[cfg(debug_assertions)]
-    if let Some(suggestion) = id
-        .name()
-        .and_then(|name| nearest(name, store.ids_of::<S>().filter_map(|known| known.name())))
-    {
-        return format!("{message}. Did you mean '{suggestion}'?");
+    if let Some(message) = typo_message::<S>(store, id) {
+        return message;
     }
     #[cfg(not(debug_assertions))]
     let _ = store;
-    message
+    unknown_message::<S>(id)
+}
+
+fn unknown_message<S: 'static>(id: Id) -> String {
+    format!("no {} with id {}", type_label::<S>(), id_label(id))
+}
+
+#[cfg(debug_assertions)]
+pub(super) fn typo_message<S: 'static>(store: &Store, id: Id) -> Option<String> {
+    let known_names = store.ids_of::<S>().filter_map(|known| known.name());
+    let suggestion = nearest(id.name()?, known_names)?;
+    let message = unknown_message::<S>(id);
+    Some(format!("{message}. Did you mean '{suggestion}'?"))
 }
 
 #[cfg(debug_assertions)]
