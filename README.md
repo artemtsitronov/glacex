@@ -20,7 +20,7 @@ If you have any questions or problems, just email me at <artemtsitronov@gmail.co
 
 </div>
 
-> **Status**: 0.2.x are a lot more stable than 0.1.x. It isn't a 100% stable release yet, but it's way more usable and reliable now.
+> **Status**: Glacex 0.3.0 is coming in early 2027, and I am actively working on it! Just give me some time! It will have breaking changes, and the architecture, internal and external API is going to change!
 
 ## Table of Contents
 
